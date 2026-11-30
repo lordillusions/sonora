@@ -349,3 +349,8 @@ details > div { padding: 0 0 18px; color: var(--text-muted); max-width: 48em; }
 .studio-breakdown .card a { font-size: 14px; }
 .card .listen-example { border-left: 2px solid #b7f36b; padding-left: 10px; color: var(--text); }
 @media (max-width: 850px) { .studio-grid { grid-template-columns: 1fr; } .studio-intro .lede { max-width: 34em; } }
+
+.film-language { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 7px 0; }
+.film-language a { display: inline-flex; align-items: center; min-height: 32px; padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--text-muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.film-language a[aria-current] { color: var(--text); background: var(--bg-raised); border-color: var(--line-strong); text-decoration: none; }
+.film-language a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

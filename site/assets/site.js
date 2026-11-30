@@ -113,6 +113,62 @@
         }
     }
 
+
+    // Every demo has two picture edits, both with matching captions and the same soundtrack.
+    var selectors = document.querySelectorAll(".film-language");
+    if (selectors.length) {
+        var preference = new URLSearchParams(location.search).get("lang");
+        if (preference !== "en" && preference !== "pt") {
+            try { preference = sessionStorage.getItem("demo-language"); } catch (_) {}
+        }
+        if (preference !== "en" && preference !== "pt") preference = /^pt/i.test(navigator.language) ? "pt" : "en";
+
+        function chooseLanguage(menu, language) {
+            var video = document.getElementById(menu.dataset.film);
+            var link = menu.querySelector('[data-lang="' + language + '"]');
+            var source = video.querySelector("source");
+            if (source.getAttribute("src") === link.getAttribute("href")) return;
+            var pending = video._languageResume;
+            var resume = pending || { time: video.currentTime, playing: !video.paused && !video.ended,
+                captions: video.textTracks.length && video.textTracks[0].mode === "showing" };
+            var url = link.getAttribute("href");
+            var oldTrack = video.querySelector("track");
+            var track = document.createElement("track");
+            track.kind = "captions";
+            track.srclang = language === "pt" ? "pt-BR" : "en";
+            track.label = link.textContent;
+            track.src = url.replace(/\.mp4$/, ".vtt");
+            track.default = !!resume.captions;
+            video.replaceChild(track, oldTrack);
+            video.poster = "assets/img/" + (language === "pt" ? "pt/" : "") + "demo-" + menu.dataset.film.slice(5) + ".webp";
+            source.setAttribute("src", url);
+            video.querySelector("a").setAttribute("href", url);
+            menu.querySelectorAll("[data-lang]").forEach(function (item) {
+                if (item === link) item.setAttribute("aria-current", "true");
+                else item.removeAttribute("aria-current");
+            });
+            video._languageResume = resume;
+            video.onloadedmetadata = function () {
+                video.onloadedmetadata = null;
+                video._languageResume = null;
+                if (resume.time > 0 && isFinite(video.duration)) video.currentTime = Math.min(resume.time, video.duration);
+                if (resume.playing) video.play().catch(function () {});
+            };
+            video.load();
+        }
+        selectors.forEach(function (menu) {
+            chooseLanguage(menu, preference);
+            menu.addEventListener("click", function (event) {
+                var link = event.target.closest("[data-lang]");
+                if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                var lang = link.dataset.lang;
+                try { sessionStorage.setItem("demo-language", lang); } catch (_) {}
+                selectors.forEach(function (other) { chooseLanguage(other, lang); });
+            });
+        });
+    }
+
     // A click on a release file counts as a "download/<file name>" event in GoatCounter (version included).
     document.addEventListener("click", function (e)
     {
