@@ -1,8 +1,6 @@
 # Sonora — features
 
-Sonora is in **Alpha**: the features below work today, but expect rough edges and keep backups of your sets.
-
-Sonora is an open-source (AGPL-3.0) digital audio workstation for macOS. This page lists only what it does today.
+Sonora is an open-source (AGPL-3.0) digital audio workstation for macOS, Windows and Linux. This page describes the current release.
 
 ## Projects & file compatibility
 
