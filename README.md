@@ -19,7 +19,7 @@ Latest version: **0.1.56**
 
 [![Watch an eight-track psytrance arrangement playing in Sonora DAW](site/assets/img/demo-daw.webp)](https://sonoradaw.com/#studio-demo)
 
-One kick and three short bass notes make the rolling pattern. Follow the notes in the piano roll, bring in the drums and hear the full arrangement at 146 BPM. [Watch in English](https://sonoradaw.com/?lang=en#studio-demo) · [Assistir em português](https://sonoradaw.com/?lang=pt#studio-demo).
+One kick and three short bass notes make the rolling pattern. Follow the notes in the piano roll and hear the eight-track Sonora DAW Demo Prog Psytrance project move from Straight Drop to Triplet Climax at 138 BPM. [Watch in English](https://sonoradaw.com/?lang=en#studio-demo) · [Assistir em português](https://sonoradaw.com/?lang=pt#studio-demo).
 
 ## Free instruments and effects
 
@@ -27,11 +27,11 @@ All ten run inside Sonora DAW. Each link opens a sound demo in English or Brazil
 
 | Plug-in | Listen for |
 | --- | --- |
-| [Phase Align](https://sonoradaw.com/download.html#phase-align) | The low end of a rolling bass against its kick, before and after native sidechain alignment. |
-| [Kickstract](https://sonoradaw.com/download.html#kickstract) | The extracted kick and delta from two bars of Ghost Rider’s “Speed of Soul”, using factory settings. |
+| [Phase Align](https://sonoradaw.com/download.html#phase-align) | A controlled bass-polarity test on Straight Drop, before and after native phase alignment against the kick. |
+| [Kickstract](https://sonoradaw.com/download.html#kickstract) | The extracted kick and delta from two bars of “Yellow” by Morten Granau & Phaxe, using factory settings. |
 | [Stutter](https://sonoradaw.com/download.html#stutter) | A solo vocal retriggered in eighths and sixteenths, with the dry phrase for comparison. |
 | [Prism](https://sonoradaw.com/download.html#prism) | A wavetable arpeggio opening into unison. |
-| [Curve LFO](https://sonoradaw.com/download.html#curve-lfo) | A drawn volume curve giving a sustained pad a pulse. |
+| [Curve LFO](https://sonoradaw.com/download.html#curve-lfo) | Rolling-bass ducking, a stereo auto-pan on the arp and a sixteenth-note trance gate on the pad. |
 | [Hush](https://sonoradaw.com/download.html#hush) | Soft-mode resonance reduction on warm keys, compared at the same gain. |
 | [Correlation](https://sonoradaw.com/download.html#correlation) | A wide lead folding down to mono over a centred kick. |
 | [Sweep](https://sonoradaw.com/download.html#sweep) | A two-bar riser switching between white noise and supersaw. |
