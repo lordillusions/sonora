@@ -1,6 +1,7 @@
 #include "io/als/AlsTemplates.h"
 #include "core/WavetableFormat.h"
 #include "core/DeviceCatalog.h"
+#include "io/als/MediaSearch.h"
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
@@ -115,18 +116,18 @@ std::unique_ptr<XmlElement> freshSamplePart(const model::SamplePart& part)
     }
     auto* sample = p->createNewChildElement("SampleRef");
     auto* ref = sample->createNewChildElement("FileRef");
-    const juce::File file(juce::String(part.sample.absolutePath));
+    const juce::File file(juce::String::fromUTF8(part.sample.absolutePath.c_str()));
+    const auto identity = part.sample.absolutePath.empty() ? FileIdentity{} : fileIdentity(file);
     value(*ref, "RelativePathType", "0");
     value(*ref, "RelativePath", "");
     value(*ref, "Path", "");
     value(*ref, "Type", "2");
     value(*ref, "LivePackName", "");
     value(*ref, "LivePackId", "");
-    value(*ref, "OriginalFileSize", juce::String(part.sample.absolutePath.empty() ? (juce::int64) 0 : file.getSize()));
-    value(*ref, "OriginalCrc", "0");
+    value(*ref, "OriginalFileSize", juce::String(identity.size));
+    value(*ref, "OriginalCrc", juce::String(identity.crc));
     value(*ref, "SourceHint", "");
-    value(*sample, "LastModDate", juce::String(part.sample.absolutePath.empty() || ! file.existsAsFile() ? (juce::int64) 0
-                                                                                                           : file.getLastModificationTime().toMilliseconds() / 1000));
+    value(*sample, "LastModDate", juce::String(identity.modDate));
     sample->createNewChildElement("SourceContext");
     value(*sample, "SampleUsageHint", "0");
     value(*sample, "DefaultDuration", "0");
@@ -264,11 +265,13 @@ std::string audioClipTemplate(const model::Clip& clip)
     value(*ref, "Type", "1");
     value(*ref, "LivePackName", "");
     value(*ref, "LivePackId", "");
-    value(*ref, "OriginalFileSize", "0");
-    value(*ref, "OriginalCrc", "0");
+    // LIB-6: what the reference uses to find the file again if it moves.
+    const auto identity = clip.sample.absolutePath.empty() ? FileIdentity{} : fileIdentity(juce::File(juce::String::fromUTF8(clip.sample.absolutePath.c_str())));
+    value(*ref, "OriginalFileSize", juce::String(identity.size));
+    value(*ref, "OriginalCrc", juce::String(identity.crc));
     value(*sample, "DefaultDuration", juce::String(clip.lengthSamples));
     value(*sample, "DefaultSampleRate", juce::String((int) clip.sampleRate));
-    value(*sample, "LastModDate", "0");
+    value(*sample, "LastModDate", juce::String(identity.modDate));
     sample->createNewChildElement("SourceContext");
     auto* markers = root.createNewChildElement("WarpMarkers");
     const double seconds = clip.sampleRate > 0 ? (double) clip.lengthSamples / clip.sampleRate : clip.loop.loopEnd;

@@ -19,10 +19,10 @@ for starting new tracks, especially electronic music, and it can also open and s
 > breaks: the idea is to build it together with the people who use it.
 
 - Website: <https://sonoradaw.com>
-- Latest version: **0.1.55** — [macOS](https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora-0.1.55.dmg) ·
-  [Windows](https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora-0.1.55-windows-x64-setup.exe) ·
-  [Linux .deb](https://github.com/lordillusions/sonora/releases/download/v0.1.55/sonora_0.1.55_amd64.deb) ·
-  [AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora-0.1.55-x86_64.AppImage)
+- Latest version: **0.1.56** — [macOS](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56.dmg) ·
+  [Windows](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-windows-x64-setup.exe) ·
+  [Linux .deb](https://github.com/lordillusions/sonora/releases/download/v0.1.56/sonora_0.1.56_amd64.deb) ·
+  [AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-x86_64.AppImage)
 - Older downloads: [Releases](https://github.com/lordillusions/sonora/releases)
 - Everything it does today: [docs/ROADMAP.md](docs/ROADMAP.md)
 - User guide: [docs/UI_GUIDE.md](docs/UI_GUIDE.md)

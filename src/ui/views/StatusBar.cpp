@@ -22,6 +22,19 @@ Rect StatusBar::overviewBounds() const
     const float w = std::min(155.0f, r.w * 0.53f);
     return {r.right() - w - 2, r.y + 1, w, r.h - 2};
 }
+Rect StatusBar::messageBounds() const
+{
+    const auto& m = ctx().theme.metrics;
+    Rect r{m.outerMargin + 22, m.panelGap, 0, height() - m.panelGap - 6};
+    r.w = std::max(0.0f, navigationBounds().x - 8 - r.x);
+    return r;
+}
+bool StatusBar::showsMissingAlert() const
+{
+    const auto& x = ctx();
+    return x.missingMedia.missing > 0 && ! x.missingMediaOpen && x.currentBusy() == nullptr && logIndex_ < 0
+           && juce::Time::getMillisecondCounterHiRes() >= alertMessageUntil_;
+}
 Rect StatusBar::mixerBounds() const { return {width() - ctx().theme.metrics.outerMargin - 36, 4, 36, height() - 8}; }
 void StatusBar::paint(SkCanvas& c, const Theme& t)
 {
@@ -55,6 +68,13 @@ void StatusBar::paint(SkCanvas& c, const Theme& t)
     }
     ctl::triangle(c, mixer.right() - 5, mixer.centreY(), 7, 6, ctl::Dir::Down, t.color("TextDisabled"));
     r.w = std::max(0.0f, nav.x - 8 - r.x);
+    if (showsMissingAlert())
+    {
+        paint::fillRounded(c, r, 3, t.color("ChosenAlert"));
+        paint::text(c, "Media files are missing. Please click here to learn more.", r.reduced(8, 0),
+                    paint::contrastText(t.color("ChosenAlert")), m.fontSize);
+        return;
+    }
     paint::fillRounded(c, r, 3, t.color("SurfaceBackground"));
     std::string text = x.statusText;
     if (busy)
@@ -83,7 +103,22 @@ void StatusBar::paint(SkCanvas& c, const Theme& t)
 }
 void StatusBar::tick()
 {
-    if (ctx().currentBusy()) repaint(); // animates the activity bars
+    auto& x = ctx();
+    if (x.currentBusy()) repaint(); // animates the activity bars
+    if (x.missingMedia.missing > 0 && x.statusText != alertSeenText_)
+    {
+        // A new message (an edit, a save...) shows over the missing-media alert for a while.
+        if (! alertSeenText_.empty() || alertMessageUntil_ > 0) alertMessageUntil_ = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+        else alertMessageUntil_ = 1; // the message of the load itself: the alert takes the field at once
+        alertSeenText_ = x.statusText;
+        repaint();
+    }
+    else if (x.missingMedia.missing == 0) { alertSeenText_.clear(); alertMessageUntil_ = 0; }
+    if (alertMessageUntil_ > 1 && juce::Time::getMillisecondCounterHiRes() >= alertMessageUntil_)
+    {
+        alertMessageUntil_ = 1;
+        repaint();
+    }
 }
 void StatusBar::navigate(float x)
 {
@@ -144,6 +179,12 @@ void StatusBar::mouseDown(const MouseEvent& e)
             }
         }
         if (parent_) parent_->layout();
+    }
+    else if (showsMissingAlert() && messageBounds().contains(e.x, e.y))
+    {
+        x.missingMediaOpen = true; // LIB-6: the alert opens File Manager > Missing Media Files
+        if (parent_) parent_->layout();
+        if (x.layoutChanged) x.layoutChanged();
     }
     else
     {

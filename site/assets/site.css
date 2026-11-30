@@ -145,6 +145,13 @@ section + section { border-top: 1px solid var(--line); }
 .shot.tall { max-width: 420px; }
 .feature > .shot.tall { justify-self: center; width: 100%; }
 
+/* Native, user-initiated playback keeps the audio demos usable without JavaScript. */
+.product-demo { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #101316; }
+.dl-card .product-demo { border: 1px solid var(--line); border-radius: var(--radius); }
+.dl-card .interface-shot { margin: 0 0 12px; border: 0; }
+.interface-shot summary { padding: 8px 24px 8px 0; color: var(--text-muted); font-size: 14px; }
+.interface-shot summary::after { top: 3px; }
+
 /* Fact strip */
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-top: clamp(40px, 6vw, 64px); }
 .fact { background: var(--bg); padding: 22px 20px; }

@@ -156,6 +156,14 @@ struct FileRef
     std::string relativePath;  // relative to the project folder when relativePathType == 3
     int relativePathType = 0;
     std::string sourceDirectory{}; // base of project-relative paths, retained by undo / Save As
+    // LIB-6: what the reference stored about the file when it was last found (FileRef/OriginalFileSize, FileRef/OriginalCrc,
+    // SampleRef/LastModDate); 0 = not known. Missing-media search ranks candidates with them (io/MediaSearch.h).
+    int64_t originalFileSize = 0;
+    int originalCrc = 0;
+    int64_t lastModDate = 0;
+    // LIB-6: the same media found at another place (Locate Missing Media). The writer then rewrites only the path nodes
+    // and keeps the sample's analysis (warp markers, onsets, duration) instead of treating it as a replaced sample.
+    bool relinked = false;
 };
 
 struct LoopSettings

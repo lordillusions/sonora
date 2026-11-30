@@ -285,6 +285,9 @@ Clip readAudioClip(const XmlElement* x)
     c.sample.absolutePath = str(x, "SampleRef/FileRef/Path").toStdString();
     c.sample.relativePath = str(x, "SampleRef/FileRef/RelativePath").toStdString();
     c.sample.relativePathType = integer(x, "SampleRef/FileRef/RelativePathType", 0);
+    c.sample.originalFileSize = (int64_t) num(x, "SampleRef/FileRef/OriginalFileSize", 0.0);
+    c.sample.originalCrc = integer(x, "SampleRef/FileRef/OriginalCrc", 0);
+    c.sample.lastModDate = (int64_t) num(x, "SampleRef/LastModDate", 0.0);
     c.sampleRate = num(x, "SampleRef/DefaultSampleRate", 0.0);
     c.lengthSamples = (int64_t) num(x, "SampleRef/DefaultDuration", 0.0);
 
@@ -458,6 +461,9 @@ std::vector<SamplePart> readSampleParts(const XmlElement* device)
         sp.sample.absolutePath = str(p, "SampleRef/FileRef/Path").toStdString();
         sp.sample.relativePath = str(p, "SampleRef/FileRef/RelativePath").toStdString();
         sp.sample.relativePathType = integer(p, "SampleRef/FileRef/RelativePathType", 0);
+    sp.sample.originalFileSize = (int64_t) num(p, "SampleRef/FileRef/OriginalFileSize", 0.0);
+    sp.sample.originalCrc = integer(p, "SampleRef/FileRef/OriginalCrc", 0);
+    sp.sample.lastModDate = (int64_t) num(p, "SampleRef/LastModDate", 0.0);
         sp.sampleRate = num(p, "SampleRef/DefaultSampleRate", 0.0);
         sp.lengthSamples = (int64_t) num(p, "SampleRef/DefaultDuration", 0.0);
         // Simpler slicing (DEV-4c) and the sample's warp properties.

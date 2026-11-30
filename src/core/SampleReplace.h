@@ -10,6 +10,7 @@
 
 #include "core/Edit.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -44,5 +45,27 @@ Clip withReplacedSample(const Clip& clip, const SampleFile& replacement);
 // One undo step replacing the sample of every clip `clipsUsingSample` lists. No apply when nothing can be replaced
 // (not an audio clip, the file is the one already used, or the replacement has no frames). `replaced` receives the count.
 EditCommand replaceClipSample(const Song&, ClipLocation location, const SampleFile& replacement, SampleScope, int* replaced = nullptr);
+
+// ---- LIB-6 Locate Missing Media (the reference's File Manager > Missing Media Files)
+
+// Calls `visit` for every sample reference a track plays, in a fixed order: audio clips in the Arrangement, the Session
+// slots and the take lanes, then the zones of every Simpler / Sampler in its device chain (rack chains included, depth
+// first). `device` tells a zone from a clip. Frozen renders are not included (a missing one falls back to the original).
+void forEachSampleRef(Track& track, const std::function<void(FileRef&, bool device)>& visit);
+void forEachSampleRef(const Track& track, const std::function<void(const FileRef&, bool device)>& visit);
+
+// Every track that can hold samples, in trackAt() order (tracks, returns, Main).
+int sampleTrackCount(const Song& song);
+
+struct SampleRelink
+{
+    FileRef missing; // identifies the references to repoint (sameSampleFile)
+    FileRef found;   // absolutePath set; relativePath / type 3 when it lies in the project folder
+};
+
+// One undo step pointing every reference to each `missing` file at its `found` file. The new references are marked
+// `relinked`, so the writer keeps the sample's analysis. `relinked` receives the count of references changed; no apply when
+// nothing matched.
+EditCommand relinkSamples(const Song& song, const std::vector<SampleRelink>& relinks, int* relinked = nullptr);
 
 } // namespace sonora::model

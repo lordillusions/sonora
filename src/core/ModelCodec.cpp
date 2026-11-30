@@ -295,6 +295,10 @@ template <class IO> void visit(IO& io, FileRef& f)
     io.v(f.relativePath);
     io.v(f.relativePathType);
     io.v(f.sourceDirectory);
+    io.v(f.originalFileSize); // 10 (LIB-6)
+    io.v(f.originalCrc);
+    io.v(f.lastModDate);
+    io.v(f.relinked);
 }
 
 template <class IO> void visit(IO& io, LoopSettings& l)
@@ -746,7 +750,7 @@ template <class F> void decodeWith(std::string_view bytes, F&& body)
 
 #if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION)
 // A new model field changes these sizes: add it to the visitors above (and to the live/identity split), then update.
-static_assert(sizeof(Clip) == 520, "model::Clip changed: update ModelCodec");
+static_assert(sizeof(Clip) == 552, "model::Clip changed: update ModelCodec");
 static_assert(sizeof(Device) == 656, "model::Device changed: update ModelCodec");
 static_assert(sizeof(Device::Chain) == 128, "model::Device::Chain changed: update ModelCodec");
 static_assert(sizeof(Track) == 1144, "model::Track changed: update ModelCodec");
@@ -754,7 +758,7 @@ static_assert(sizeof(Mixer) == 200, "model::Mixer changed: update ModelCodec");
 // Song::patchSourcePath (PRJ-4) is left out on purpose: a recovery copy on this machine, never part of a session.
 static_assert(sizeof(Song) == 1552, "model::Song changed: update ModelCodec");
 static_assert(sizeof(MidiNote) == 48, "model::MidiNote changed: update ModelCodec");
-static_assert(sizeof(SamplePart) == 440, "model::SamplePart changed: update ModelCodec");
+static_assert(sizeof(SamplePart) == 472, "model::SamplePart changed: update ModelCodec");
 static_assert(sizeof(PluginInfo) == 184, "model::PluginInfo changed: update ModelCodec");
 static_assert(sizeof(Parameter) == 80, "model::Parameter changed: update ModelCodec");
 static_assert(sizeof(TakeLane) == 104, "model::TakeLane changed: update ModelCodec");

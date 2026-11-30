@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FAQ · Sonora DAW</title>
+<title>FAQ · Sonora, the free open-source DAW</title>
 <meta name="description" content="Answers about Sonora: what it is, why it looks familiar, opening Live sets, the alpha, instruments, collaboration, AI and privacy, and the license.">
 <link rel="canonical" href="https://sonoradaw.com/faq.html">
 <meta name="theme-color" content="#0b0b0c">
@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Sonora DAW">
 <meta property="og:url" content="https://sonoradaw.com/faq.html">
-<meta property="og:title" content="FAQ · Sonora DAW">
+<meta property="og:title" content="FAQ · Sonora, the free open-source DAW">
 <meta property="og:description" content="Answers about Sonora: what it is, why it looks familiar, opening Live sets, the alpha, instruments, collaboration, AI and privacy, and the license.">
 <meta property="og:image" content="https://sonoradaw.com/assets/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -21,6 +21,262 @@
 <link rel="icon" href="assets/brand/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/site.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "What is Sonora?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Sonora is a free, open-source digital audio workstation (DAW) for the Mac. You can record, program, arrange, mix and export music with it, alone or together with other people. It's made for starting new music, especially electronic music like trance, house and techno."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is Sonora a copy of Ableton Live?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. Sonora is a completely new program, written from scratch, with its own audio engine, devices and interface. It contains no Ableton code, presets, samples or fonts. It is not made by Ableton, and it isn't affiliated with or endorsed by Ableton."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Then why does it look so much like Live?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "On purpose. Many producers learned on Live's Session and Arrangement workflow. Following the same layout, shortcuts and colors means you can start working in Sonora right away, without learning a new program."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Why is it free?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Because everyone should be able to make music, whatever they can afford. Sonora is open source, so it can be built, fixed and improved by the people who use it."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Should I buy Ableton Live instead?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "If you're a professional, or you have the money, yes: Ableton Live is amazing software, and you'll get support with it. If not, give Sonora a try."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Who makes Sonora?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Sonora was started by a long-time enterprise architect who makes music as a hobby, and it's built in the open with everyone who wants to help. Read more on the About page."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Which computers does it run on?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Macs with Apple silicon on macOS 13 or later. There are early alpha builds for Windows x64 and Linux x64 too, but they're even less tested. Intel Macs aren't supported. See platforms."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What does \"alpha\" mean here?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "It means very early. Some features are unfinished, and things change quickly between versions. Save often and keep backups, and don't rely on it for deadlines yet."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How often is it updated?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Often. On the Mac, Sonora updates itself with small delta updates that download only what changed, and it never restarts while you're playing or recording. See updates."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Where do I report a bug?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "On GitHub Issues. The Community page explains what to include so we can fix it quickly."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Can Sonora open my Live projects?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "It can open sets saved by Live 12, edit them and save them back. But that isn't what we recommend Sonora for: it's made for new music. A set may sound different or be missing devices. See Opening Live sets."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Will an opened set sound exactly the same?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Not always. Your plug-ins are the same plug-ins with the same saved state, but Sonora's native devices are original implementations and may sound different. Some devices aren't supported at all. The device status table shows where each one stands."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What happens to things Sonora doesn't support?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The set still opens. Unsupported parts are skipped and listed in the load report. They stay in the file when you save, so nothing is thrown away."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does Sonora overwrite my original set?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Only when you choose Save, and Sonora keeps a backup copy of the previous version. Use Save As to keep the original untouched."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I need Live installed?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. Sonora doesn't use any part of Live."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What is Sonora Prism?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Sonora's own wavetable synth: three wavetable oscillators, sub and noise, two filters, four envelopes, ten LFOs, a 64-slot modulation matrix with drag-to-modulate, macros, an arpeggiator and an effects rack. It saves its own .prism presets, and it's free."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Can I use Sonora's instruments and effects in another DAW?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes, on Apple silicon Macs: Sonora Prism (wavetable synth), Sonora Curve LFO (drawn modulation), Sonora Hush (resonance suppressor), Sonora Kickstract (pulls the clean kick out of a drum loop) Sonora Stutter (vocal stutters and retriggers) Sonora Phase Align (keeps the bass in phase with the kick), Sonora Sweep (risers and downlifters), Sonora Correlation (stereo correlation meter, and kick against bass phase), Sonora Phrase (melody generator: arps, chord stabs, pads and bass lines over your chords) and Sonora Seraph (choir instrument) are free VST3 plug-ins. Install them from the download page, then rescan plug-ins in your DAW. They're alpha too, so please report problems."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What does Sonora Resynth do?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "It listens to a recorded bass line or melody, creates editable MIDI from it, and builds an instrument that resynthesizes the sound from harmonics and modeled noise. You can then play new notes and reshape the sound like a synth. It works best on dry parts with one note at a time. Everything runs on your Mac."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is Resynth available as a plug-in?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Not yet. Sonora Resynth works inside Sonora only for now."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How does collaboration work?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The host shares a session and sends an invite link, or guests on the same network find it and ask to join. Everyone edits the same project at the same time and sees each other's cursors. Samples are sent to guests automatically."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does it work over the internet?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes, through a relay server that helps the computers connect. The relay is open source and you can run your own. A public relay isn't online yet, so for now internet sessions need a relay you host. On a local network no relay is needed."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do my collaborators need the same plug-ins?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. Each person's Sonora runs the plug-ins on their own Mac. If someone is missing a plug-in, its settings are kept so nothing is lost."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is there voice or video chat?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Not yet. Voice is planned. Use your favorite call app alongside Sonora for now."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does Sonora collect data about me?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. There's no telemetry, no analytics and no account. Sonora goes online only for the update check (which you can turn off), an AI provider you set up yourself, and collaboration sessions you start or join. This website is separate: it counts visits and download clicks with GoatCounter, which sets no cookies and keeps no personal data (only the page, the site you came from, your country and the file name)."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I have to use the AI features?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. The built-in assistant stays off until you configure a provider and a key. Outside agents can't reach a project until you tick \"Allow MCP access to this project\"."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Which AI providers work?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "OpenAI, Anthropic, Gemini, DeepSeek, GLM, OpenRouter, or any endpoint with a compatible API. You pay your provider directly, and your key is stored in the macOS Keychain. Your prompts and the project data the assistant looks at are sent to the provider you choose. No audio is uploaded."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What is MCP control?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "MCP is an open protocol that lets AI agents use tools. Sonora's MCP bridge lets an agent such as Claude or Codex, running on your own Mac, work on the project you allowed: create tracks, write MIDI and automation, add devices and change parameters, mix, play, save and export. Every change is checked, edits can be undone, and access ends when you switch projects or quit. Setting it up is a developer task for now."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is Sonora really free?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. Sonora is free software under the GNU Affero General Public License, version 3 or later. Use it for any music, commercial or not, read the code, change it, and share it under the same license. If you'd like to help with hosting, servers and development time, you can buy me a coffee; it's always optional."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Will I ever need a subscription?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Making, opening, saving, exporting and updating music in Sonora will never need an account or a subscription."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Who owns the music I make?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "You do. The license covers Sonora's code, not what you create with it."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Can I contribute?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Please do. See the Community page."
+   }
+  }
+ ]
+}
+</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -115,7 +371,7 @@
 
     <div class="faq-group" id="privacy">
       <h2>AI and privacy</h2>
-      <details><summary>Does Sonora collect data about me?</summary><div><p>No. There's no telemetry, no analytics and no account. Sonora goes online only for the update check (which you can turn off), an AI provider you set up yourself, and collaboration sessions you start or join.</p></div></details>
+      <details><summary>Does Sonora collect data about me?</summary><div><p>No. There's no telemetry, no analytics and no account. Sonora goes online only for the update check (which you can turn off), an AI provider you set up yourself, and collaboration sessions you start or join. This website is separate: it counts visits and download clicks with GoatCounter, which sets no cookies and keeps no personal data (only the page, the site you came from, your country and the file name).</p></div></details>
       <details><summary>Do I have to use the AI features?</summary><div><p>No. The built-in assistant stays off until you configure a provider and a key. Outside agents can't reach a project until you tick "Allow MCP access to this project".</p></div></details>
       <details><summary>Which AI providers work?</summary><div><p>OpenAI, Anthropic, Gemini, DeepSeek, GLM, OpenRouter, or any endpoint with a compatible API. You pay your provider directly, and your key is stored in the macOS Keychain. Your prompts and the project data the assistant looks at are sent to the provider you choose. No audio is uploaded.</p></div></details>
       <details><summary>What is MCP control?</summary><div><p>MCP is an open protocol that lets AI agents use tools. Sonora's MCP bridge lets an agent such as Claude or Codex, running on your own Mac, work on the project you allowed: create tracks, write MIDI and automation, add devices and change parameters, mix, play, save and export. Every change is checked, edits can be undone, and access ends when you switch projects or quit. Setting it up is a developer task for now.</p></div></details>
@@ -143,7 +399,7 @@
       </div>
       <div>
         <h2 class="footer-h">Product</h2>
-        <ul><li><a href="features.html">Features</a></li><li><a href="compatibility.html">Compatibility</a></li><li><a href="download.html">Download</a></li><li><a href="faq.html">FAQ</a></li></ul>
+        <ul><li><a href="features.html">Features</a></li><li><a href="compatibility.html">Compatibility</a></li><li><a href="download.html">Download</a></li><li><a href="faq.html">FAQ</a></li><li><a href="ableton-live-alternative.html">Free Ableton Live alternative</a></li></ul>
       </div>
       <div>
         <h2 class="footer-h">Project</h2>
@@ -159,6 +415,7 @@
   </div>
 </footer>
 
+<script data-goatcounter="https://sonoradaw.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script src="assets/site.js" defer></script>
 </body>
 </html>

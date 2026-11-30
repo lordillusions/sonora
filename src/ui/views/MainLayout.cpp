@@ -16,6 +16,7 @@
 #include "ui/views/CollabPanel.h"
 #include "ui/views/CollabVideo.h"
 #include "ui/views/CpuPanel.h"
+#include "ui/views/MissingMediaPanel.h"
 #include "ui/views/ExportPanel.h"
 #include "ui/views/SessionView.h"
 #include "ui/views/StatusBar.h"
@@ -71,6 +72,7 @@ MainLayout::MainLayout(UiContext& ctx) : RootWidget(ctx)
         markDirty();
     };
     detailSplit_->finished = [this] { if (context().layoutChanged) context().layoutChanged(); };
+    missing_ = add<MissingMediaPanel>(); // LIB-6: docked at the right of the main view
     video_ = add<CollabVideoTiles>(); // over the views, under the modal panels
     prefs_ = add<PreferencesPanel>();
     collab_ = add<CollabPanel>();
@@ -196,6 +198,15 @@ void MainLayout::layout()
     }
     browserSplit_->visible = browser_->visible;
 
+    // LIB-6: the File Manager's Missing Media Files view docks at the right, like the reference's.
+    missing_->visible = context().missingMediaOpen && r.w > MissingMediaPanel::kWidth + 200;
+    if (missing_->visible)
+    {
+        missing_->setBounds(r.removeFromRight(MissingMediaPanel::kWidth));
+        missing_->cornerRadius = m.panelRadius;
+        r.removeFromRight(m.panelGap);
+    }
+
     sessionButton_->setBounds({width() - m.outerMargin - 48, 6, 22, 18});
     arrangementButton_->setBounds({width() - m.outerMargin - 24, 6, 22, 18});
 
@@ -229,6 +240,7 @@ void MainLayout::layout()
     if (const auto box = top_->cpuBounds(); box.w > 0) context().cpuAnchor = box.translated(top_->bounds().x, top_->bounds().y);
     cpu_->setBounds(r0);
     lastCpu_ = context().cpuPanelOpen;
+    lastMissing_ = context().missingMediaOpen;
     lastPrefs_ = context().preferencesOpen;
     lastExport_ = context().exportOpen;
     lastCollab_ = context().collabOpen;
@@ -365,7 +377,7 @@ void MainLayout::tick()
     auto& x = context();
     const auto zoneTarget = sampler::zoneEditorTarget(x);
     if ((zoneTarget.device != nullptr ? zoneTarget.device->id : -1) != lastZoneDevice_ || compactDevices() != lastCompact_ || hasResynthEditor() != lastResynth_ || x.detailTab != lastTab_ || x.mainView != lastView_ || x.browserVisible != lastBrowser_ || x.detailVisible != lastDetail_
-        || x.preferencesOpen != lastPrefs_ || x.exportOpen != lastExport_ || x.collabOpen != lastCollab_ || x.cpuPanelOpen != lastCpu_
+        || x.preferencesOpen != lastPrefs_ || x.exportOpen != lastExport_ || x.collabOpen != lastCollab_ || x.cpuPanelOpen != lastCpu_ || x.missingMediaOpen != lastMissing_
         || x.collab.videoTiles.size() != lastVideoTiles_ || x.collab.showVideo != lastShowVideo_)
     {
         layout();

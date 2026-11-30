@@ -26,6 +26,7 @@
 #include "engine/SoundSimilarity.h"
 #include "io/als/AlsReader.h"
 #include "io/als/AlsWriter.h"
+#include "io/als/MediaSearch.h"
 #include "io/recovery/RecoveryStore.h"
 #include "devices/DeviceFactory.h"
 #include "midi/MidiClockOut.h"
@@ -500,6 +501,26 @@ private:
     juce::ThreadPool peakPool_{1}; // declared after peaks_: its jobs finish first
 
     std::unique_ptr<juce::FileChooser> chooser_;
+    // LIB-6 Missing Media Files (AppMissingMedia.cpp). missingEntries_ are the view's first rows, resolvedMedia_ the rest.
+    void setUpMissingMedia();
+    void saveMissingMediaOptions();
+    void missingMediaSongInstalled();
+    void refreshMissingMedia();
+    std::vector<std::pair<std::string, std::string>> missingMediaRoots() const; // searched folders with their location label
+    void startMissingMediaSearch(bool onOpen);
+    void finishMissingMediaSearch(std::vector<io::MissingMedia> entries, const std::vector<std::pair<std::string, std::string>>& roots,
+                                  bool onOpen, double ms);
+    void useMissingMediaFile(int row, const std::string& path);
+    struct ResolvedMedia
+    {
+        model::FileRef ref;                       // the file the set uses now
+        ui::UiContext::MissingMediaView::Row row;
+        model::FileRef original;                  // the missing reference (what the set remembered about the file)
+    };
+    std::vector<io::MissingMedia> missingEntries_;
+    std::vector<ResolvedMedia> resolvedMedia_;
+    std::shared_ptr<std::atomic<bool>> missingSearchCancel_;
+    std::unique_ptr<juce::FileChooser> missingChooser_;
     juce::OwnedArray<juce::DocumentWindow> pluginWindows_;
     juce::OwnedArray<juce::DocumentWindow> wavetableWindows_; // UI-27, survive device edits (unlike pluginWindows_)
     juce::OwnedArray<juce::DocumentWindow> hushWindows_;      // PLG-14g, like wavetableWindows_
@@ -537,6 +558,9 @@ private:
     // LIB-4c: the library sound index, one low-priority thread that sleeps between files. Not `background`: macOS throttles
     // that class's disk reads so hard that a library took over half an hour (448 files in 113 s, measured).
     std::shared_ptr<std::atomic<int>> soundIndexGeneration_ = std::make_shared<std::atomic<int>>(0);
+    // LIB-6: the missing-media search walks whole folders; low priority (not `background`, whose disk reads macOS throttles).
+    juce::ThreadPool missingSearchPool_{juce::ThreadPoolOptions{}.withThreadName("Sonora media search").withNumberOfThreads(1)
+                                            .withDesiredThreadPriority(juce::Thread::Priority::low)};
     juce::ThreadPool soundIndexPool_{juce::ThreadPoolOptions{}.withThreadName("Sonora sound index").withNumberOfThreads(1)
                                          .withDesiredThreadPriority(juce::Thread::Priority::low)}; // last: ends first
 };

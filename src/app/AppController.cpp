@@ -502,6 +502,7 @@ AppController::AppController() : engine_(host_, midi_)
 
 AppController::~AppController()
 {
+    if (missingSearchCancel_) missingSearchCancel_->store(true); // LIB-6: the search pool's job ends at once
     collabTimer_.stopTimer();
     if (collab_) collab_->leave(); // tells the others before the links close
     engine_.transport().requestHook = nullptr;
@@ -980,6 +981,7 @@ void AppController::installSong(std::unique_ptr<model::Song> song)
     if (! isUntitled() && ! collabGuest())
         addProjectFolder(juce::File(juce::String::fromUTF8(song_->sourcePath.c_str())).getParentDirectory());
     offerNativeReplacements();
+    missingMediaSongInstalled(); // LIB-6: the missing-media alert, and the search on open
     runAutosaveAutotest();
     runPlayAutotest();
     runDeviceDragAutotest();
@@ -1020,6 +1022,7 @@ void AppController::wirePreferences()
     setUpSamplePacks();
     setUpSplice();
     setUpSampleFiles();
+    setUpMissingMedia(); // LIB-6
     ui_.temporaryProjectPath = untitledRoot().getFullPathName().toStdString();
     ui_.settingsPath = settings().getFile().getParentDirectory().getFullPathName().toStdString();
     ui_.pluginCachePath = plugins::PluginHost::cacheFile().getFullPathName().toStdString();
@@ -1389,6 +1392,8 @@ void AppController::afterEdit(const std::vector<int>& tracks, bool songLevel, bo
         ui_.modelChanged();
     if (ui_.requestRepaint)
         ui_.requestRepaint();
+    // LIB-6: an edit can remove the last clip of a missing file, an undo can take a relink back.
+    if (ui_.missingMedia.missing > 0 || ! resolvedMedia_.empty()) refreshMissingMedia();
     queueDeferredSong();
     ensureAudioInputs();
 }

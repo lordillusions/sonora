@@ -35,6 +35,7 @@ enum MenuIds
     SaveFileAs,
     SaveCopy,
     CollectAllAndSave,
+    MissingMediaFiles, // LIB-6
     ExportAudio,
     ExportMidiClip,
     Undo,
@@ -433,6 +434,7 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
         m.addItem(SaveFileAs, "Save Set As...    (Shift+Cmd+S)", loaded);
         m.addItem(SaveCopy, "Save a Copy...", loaded);
         m.addItem(CollectAllAndSave, "Collect All and Save", loaded);
+        m.addItem(MissingMediaFiles, "Missing Media Files...", loaded);
         unavailable(m, {"Save Set As Template...", "Save Set As Default Set..."});
         m.addSeparator();
         m.addItem(ExportAudio, "Export Audio...    (Shift+Cmd+R)", loaded && ! app_.exporting());
@@ -786,6 +788,7 @@ void MainWindow::menuItemSelected(int itemId, int)
         case SaveCopy: app_.saveCopy(); break;
         case ExportMidiClip: app_.exportMidiClip(); break;
         case CollectAllAndSave: app_.collectAllAndSave(); break;
+        case MissingMediaFiles: ui.missingMediaOpen = true; if (ui.requestRepaint) ui.requestRepaint(); break;
         case ExportAudio: if (ui.song != nullptr) ui.exportOpen = true; break;
         case ShareSession: ui.collabOpen = ! ui.collabOpen; if (ui.requestRepaint) ui.requestRepaint(); break;
         case JoinSession: app_.joinSessionDialog(); break;

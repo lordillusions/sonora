@@ -66,10 +66,11 @@ private:
     ExportPanel* export_;
     class CollabPanel* collab_ = nullptr;
     class CpuPanel* cpu_ = nullptr; // UI-82
+    class MissingMediaPanel* missing_ = nullptr; // LIB-6
     class CollabVideoTiles* video_ = nullptr; // COL-8
     size_t lastVideoTiles_ = 0;
     bool lastShowVideo_ = true;
-    bool lastExport_ = false, lastCollab_ = false, lastCpu_ = false;
+    bool lastExport_ = false, lastCollab_ = false, lastCpu_ = false, lastMissing_ = false;
     Rect mainBounds_;
     bool lastPrefs_ = false;
     DetailTab lastTab_ = DetailTab::Devices;

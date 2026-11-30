@@ -4,6 +4,7 @@
 
 #include "io/als/AlsReader.h"
 #include "io/als/AlsTemplates.h"
+#include "io/als/MediaSearch.h"
 #include "core/Edit.h"
 #include "core/TimeUtils.h"
 
@@ -268,8 +269,30 @@ void ensureSidechainXml(XmlElement* x)
     knob(side, "DryWet", "0", "1");
 }
 
+// LIB-6: a missing file found again (Locate Missing Media): the reference reads Path for absolute references (type 0/1 also
+// keep RelativePath, which it resolves against the set's folder) and RelativePath for project references (type 3).
+void patchRelinkedFileRef(XmlElement* ref, const model::FileRef& sample)
+{
+    if (ref == nullptr) return;
+    auto node = [ref](const char* tag) { auto* e = child(ref, tag); return e ? e : ref->createNewChildElement(tag); };
+    setValueAttr(node("Path"), juce::String::fromUTF8(sample.absolutePath.c_str()));
+    setValueAttr(node("RelativePath"), juce::String::fromUTF8(sample.relativePath.c_str()));
+    setNumber(node("RelativePathType"), sample.relativePathType);
+}
+
 void patchDevice(XmlElement* x, const model::Device& d)
 {
+    if (! d.samplePartsEdited) // relinked zones of an untouched sample map are patched in place
+        if (auto* parts = at(x, "Player/MultiSampleMap/SampleParts"))
+        {
+            size_t index = 0;
+            for (auto* part : parts->getChildWithTagNameIterator("MultiSamplePart"))
+            {
+                if (index >= d.sampleParts.size()) break;
+                const auto& sample = d.sampleParts[index++].sample;
+                if (sample.relinked) patchRelinkedFileRef(at(part, "SampleRef/FileRef"), sample);
+            }
+        }
     if (d.sidechain.edited && takesSidechainXml(d.type)) ensureSidechainXml(x);
     if (d.sidechain.edited)
     {
@@ -800,7 +823,10 @@ void patchClip(XmlElement* x, const model::Clip& c)
             x->insertChildElement(newFades, index); // before PitchCoarse like Live; appended when the clip has no such element
         }
         auto* ref = at(x, "SampleRef/FileRef");
-        const bool sampleReplaced = ref && child(ref, "Path") && child(ref, "Path")->getStringAttribute("Value").toStdString() != c.sample.absolutePath;
+        const bool pathChanged = ref && child(ref, "Path") && child(ref, "Path")->getStringAttribute("Value").toStdString() != c.sample.absolutePath;
+        if (pathChanged && c.sample.relinked) // LIB-6: the same media at a new place: only where it lives changes
+            patchRelinkedFileRef(ref, c.sample);
+        const bool sampleReplaced = pathChanged && ! c.sample.relinked;
         if (sampleReplaced)
         {
             setValueAttr(child(ref, "Path"), juce::String::fromUTF8(c.sample.absolutePath.c_str()));
@@ -808,11 +834,12 @@ void patchClip(XmlElement* x, const model::Clip& c)
             setNumber(child(ref, "RelativePathType"), c.sample.relativePathType);
             setValueAttr(child(ref, "LivePackName"), "");
             setValueAttr(child(ref, "LivePackId"), "");
-            setNumber(child(ref, "OriginalFileSize"), 0);
-            setNumber(child(ref, "OriginalCrc"), 0);
+            const auto identity = fileIdentity(juce::File(juce::String::fromUTF8(c.sample.absolutePath.c_str()))); // LIB-6
+            setNumber(child(ref, "OriginalFileSize"), (double) identity.size);
+            setNumber(child(ref, "OriginalCrc"), identity.crc);
             setNumber(at(x, "SampleRef/DefaultDuration"), (double) c.lengthSamples);
             setNumber(at(x, "SampleRef/DefaultSampleRate"), c.sampleRate);
-            setNumber(at(x, "SampleRef/LastModDate"), 0);
+            setNumber(at(x, "SampleRef/LastModDate"), (double) identity.modDate);
             if (auto* context = at(x, "SampleRef/SourceContext")) context->deleteAllChildElements();
             if (! c.warped)
             {

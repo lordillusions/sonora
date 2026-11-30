@@ -74,6 +74,7 @@
 #include "include/encode/SkPngEncoder.h"
 #include "include/core/SkString.h"
 #include "io/als/AlsReader.h"
+#include "io/als/MediaSearch.h"
 #include "midi/MappingStore.h"
 #include "midi/MidiManager.h"
 #include "plugins/NativeReplacement.h"
@@ -155,6 +156,8 @@ int main(int argc, char** argv)
     double deviceDemoBeats = 0;
     std::string collabMode;
     bool cpuDetails = false;
+    std::string missingMode;               // LIB-6: alert | open
+    std::vector<std::string> missingRoots; // --missing-search DIR (repeatable): run the real search first
     float fileDragX = -1, fileDragY = -1;
     std::vector<std::string> fileDragPaths;
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -422,6 +425,10 @@ int main(int argc, char** argv)
             collabMode = next();
         else if (a == "--cpu")
             cpuDetails = true;
+        else if (a == "--missing") // LIB-6: the set's real missing files: alert (status bar) | open (Missing Media Files view)
+            missingMode = next();
+        else if (a == "--missing-search") // with --missing: search this folder first and show the results as found
+            missingRoots.push_back(next());
         else if (a == "--export") // Export dialog: idle | running | done | failed
         {
             const auto phase = next();
@@ -756,6 +763,48 @@ int main(int argc, char** argv)
             }
             if (collabMode == "presence") v.unread = 12;
         }
+    }
+
+    if (! missingMode.empty() && ctx.song)
+    {
+        // LIB-6: what AppController fills (app/AppMissingMedia.cpp), from the set's real references and a real search.
+        auto report = io::findMissingMedia(*ctx.song);
+        auto& v = ctx.missingMedia;
+        v.referenced = report.referenced;
+        std::vector<ui::UiContext::MissingMediaView::Row> found;
+        if (! missingRoots.empty())
+        {
+            io::MediaSearchOptions search;
+            search.roots = missingRoots;
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const int resolved = io::searchMissingMedia(report.missing, search);
+            std::fprintf(stderr, "missing media: %zu missing, %d found in %.0f ms\n", report.missing.size(), resolved,
+                         juce::Time::getMillisecondCounterHiRes() - t0);
+            v.result = "Found " + std::to_string(resolved) + " of " + std::to_string(report.missing.size()) + " files.";
+        }
+        for (const auto& entry : report.missing)
+        {
+            ui::UiContext::MissingMediaView::Row row;
+            row.name = entry.name;
+            row.expectedPath = entry.expectedPath;
+            for (const auto& c : entry.candidates) row.candidates.push_back({c.path, c.sizeMatches, c.crcMatches, c.dateMatches});
+            for (const auto& use : entry.uses) row.uses.push_back(use.trackName + " > " + use.owner);
+            if (entry.chosen >= 0)
+            {
+                row.resolved = true;
+                row.location = "Search Folder";
+                row.foundPath = entry.candidates[(size_t) entry.chosen].path;
+                found.push_back(row);
+            }
+            else v.rows.push_back(row);
+            std::fprintf(stderr, "  %s %s: %zu candidates, %zu uses\n", entry.chosen >= 0 ? "found" : "missing", entry.name.c_str(),
+                         entry.candidates.size(), entry.uses.size());
+        }
+        v.missing = (int) v.rows.size();
+        v.rows.insert(v.rows.end(), found.begin(), found.end());
+        v.searchFolder = missingRoots.empty() ? std::string("/Users/me/Splice") : missingRoots.front();
+        v.searchFolderOn = true;
+        ctx.missingMediaOpen = missingMode == "open";
     }
 
     if (cpuDetails)

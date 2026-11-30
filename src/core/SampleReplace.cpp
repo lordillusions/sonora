@@ -113,4 +113,95 @@ EditCommand replaceClipSample(const Song& song, ClipLocation location, const Sam
     return compose(count == 1 ? "Replace Sample" : "Replace Sample in " + std::to_string(count) + " Clips", std::move(parts));
 }
 
+namespace
+{
+template <class TrackT, class Visit> void visitSampleRefs(TrackT& track, Visit&& visit)
+{
+    auto clip = [&](auto& c) { if (c.kind == Clip::Kind::Audio) visit(c.sample, false); };
+    for (auto& c : track.arrangementClips) clip(c);
+    for (auto& slot : track.slots)
+        if (slot.clip) clip(*slot.clip);
+    for (auto& lane : track.takeLanes)
+        for (auto& c : lane.clips) clip(c);
+    std::function<void(decltype((track.devices)))> devices = [&](auto& list) {
+        for (auto& device : list)
+        {
+            for (auto& part : device.sampleParts) visit(part.sample, true);
+            for (auto& chain : device.chains) devices(chain.devices);
+        }
+    };
+    devices(track.devices);
+}
+} // namespace
+
+void forEachSampleRef(Track& track, const std::function<void(FileRef&, bool)>& visit) { visitSampleRefs(track, visit); }
+void forEachSampleRef(const Track& track, const std::function<void(const FileRef&, bool)>& visit) { visitSampleRefs(track, visit); }
+
+int sampleTrackCount(const Song& song) { return (int) (song.tracks.size() + song.returns.size()) + 1; }
+
+EditCommand relinkSamples(const Song& song, const std::vector<SampleRelink>& relinks, int* relinked)
+{
+    if (relinked) *relinked = 0;
+    struct Change
+    {
+        int track = -1;
+        size_t ordinal = 0; // position in forEachSampleRef order
+        FileRef before, after;
+    };
+    std::vector<Change> changes;
+    std::vector<int> tracks;
+    bool devices = false, takes = false;
+    for (int index = 0; index < sampleTrackCount(song); ++index)
+    {
+        const auto* track = trackAt(song, index);
+        if (track == nullptr) continue;
+        size_t ordinal = 0;
+        bool touched = false;
+        forEachSampleRef(*track, [&](const FileRef& ref, bool device) {
+            const auto at = ordinal++;
+            for (const auto& relink : relinks)
+                if (sameSampleFile(ref, relink.missing) && ! relink.found.absolutePath.empty() && ref.absolutePath != relink.found.absolutePath)
+                {
+                    auto after = relink.found;
+                    after.relinked = true;
+                    after.originalFileSize = ref.originalFileSize;
+                    after.originalCrc = ref.originalCrc;
+                    after.lastModDate = ref.lastModDate;
+                    if (after.sourceDirectory.empty()) after.sourceDirectory = ref.sourceDirectory;
+                    changes.push_back({index, at, ref, after});
+                    touched = true;
+                    devices |= device;
+                    break;
+                }
+        });
+        if (touched) tracks.push_back(index);
+        takes |= touched && ! track->takeLanes.empty();
+    }
+    if (changes.empty()) return {};
+    if (relinked) *relinked = (int) changes.size();
+    EditCommand command;
+    command.label = "Locate Missing Media";
+    command.tracks = tracks;
+    command.devicesChanged = devices;
+    auto shared = std::make_shared<std::vector<Change>>(std::move(changes));
+    auto set = [shared, takes](Song& s, bool forward) {
+        for (int index = 0; index < sampleTrackCount(s); ++index)
+        {
+            auto* track = trackAt(s, index);
+            if (track == nullptr) continue;
+            size_t ordinal = 0;
+            bool touched = false;
+            forEachSampleRef(*track, [&](FileRef& ref, bool) {
+                for (const auto& change : *shared)
+                    if (change.track == index && change.ordinal == ordinal) { ref = forward ? change.after : change.before; touched = true; }
+                ++ordinal;
+            });
+            if (touched && takes && ! track->takeLanes.empty()) track->takeLanesNeedPatch = true;
+        }
+    };
+    command.apply = [set](Song& s) { set(s, true); };
+    command.revert = [set](Song& s) { set(s, false); };
+    return command;
+}
+
 } // namespace sonora::model

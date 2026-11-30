@@ -1,5 +1,7 @@
-// Sonora website: mobile menu, screenshot lightbox and the download for the visitor's system. No tracking, no external
-// requests: the system is read from the browser and only picks which link is shown first.
+// Sonora website: mobile menu, screenshot lightbox, the download for the visitor's system and download counting.
+// The system is read from the browser and only picks which link is shown first. Visits and download clicks are counted
+// by GoatCounter (count.js, loaded by each page): no cookies, no personal data, only page, referrer, country and the
+// file name. When count.js is blocked, the counting below does nothing.
 (function ()
 {
     var toggle = document.querySelector(".nav-toggle");
@@ -110,4 +112,13 @@
             document.getElementById("dl-note").textContent = systems[system].note + " Not your system? See all downloads below.";
         }
     }
+
+    // A click on a release file counts as a "download/<file name>" event in GoatCounter (version included).
+    document.addEventListener("click", function (e)
+    {
+        var link = e.target.closest && e.target.closest('a[href*="/releases/download/"]');
+        if (!link || !window.goatcounter || !window.goatcounter.count) return;
+        var file = link.href.split("/").pop();
+        window.goatcounter.count({ path: "download/" + file, title: "Download " + file, event: true });
+    });
 })();

@@ -75,6 +75,7 @@ add_library(sonora_core STATIC
     io/als/LiveCompat.cpp
     io/als/AlsNewSet.cpp
     io/als/SampleDrop.cpp
+    io/als/MediaSearch.cpp
     io/als/DevicePresets.cpp
     io/midi/MidiFileExport.cpp
     io/recovery/RecoveryStore.cpp
@@ -281,6 +282,7 @@ add_library(sonora_ui STATIC
     ui/widgets/Fader.cpp
     ui/views/TopBar.cpp
     ui/views/CpuPanel.cpp
+    ui/views/MissingMediaPanel.cpp
     ui/views/BrowserPanel.cpp
     ui/views/SessionView.cpp
     ui/views/InputControls.cpp
@@ -642,6 +644,7 @@ target_sources(Sonora PRIVATE
     app/AppSamplePacks.cpp
     app/AppSplice.cpp
     app/AppSampleFiles.cpp
+    app/AppMissingMedia.cpp
     app/AppDevicePresets.cpp
     app/AppDeviceGroups.cpp
     app/AppStems.cpp

@@ -213,6 +213,11 @@ Sample resolution (`resolveSamplePath`): retained source project folder + `Relat
 The retained origin survives Save As/undo. App Save As anchors resolvable project-relative refs to absolute
 paths when moving the set; it references existing media rather than copying it.
 Paths may be stale or Windows paths from other machines.
+File identity (LIB-6) ✅: `FileRef/OriginalFileSize` (bytes), `FileRef/OriginalCrc` = CRC-16, polynomial 0x8005, initial 0,
+not reflected, no final xor (CRC-16/UMTS), over the file's first 16384 bytes (verified on 150 files of real sets), and
+`SampleRef/LastModDate` (seconds since 1970, the file's mtime when it was last found). Sonora reads them to rank
+missing-file candidates and writes them for samples it places or replaces. `SampleRef/SourceContext/.../OriginalFileRef`
+records where a sample was imported from; it is not media and is never resolved.
 
 Usage in the real-world test sets: warped Beats ≈ 2,000 clips, Complex 188, Complex Pro 14, Re-Pitch 124,
 unwarped ≈ 8,000.

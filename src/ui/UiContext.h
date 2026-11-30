@@ -529,6 +529,37 @@ struct UiContext
     };
     CpuView cpu;
     bool cpuPanelOpen = false;
+    // LIB-6 File Manager > Missing Media Files (MissingMediaPanel, docked at the right like the reference's), filled by
+    // AppController (app/AppMissingMedia.cpp). The status bar shows the reference's alert while `missing` > 0; a click opens it.
+    struct MissingMediaView
+    {
+        struct Candidate { std::string path; bool sizeMatches = false, crcMatches = false, dateMatches = false; };
+        struct Row
+        {
+            std::string name, expectedPath;
+            std::string location = "Missing"; // or where it was found: "Project", "Search Folder", "Library", "Chosen"
+            std::string foundPath;            // the file the set uses now (resolved rows)
+            std::vector<Candidate> candidates;
+            std::vector<std::string> uses;    // "Track > clip / device"
+            bool resolved = false;
+        };
+        std::vector<Row> rows;            // missing files first, then the ones found since the set opened
+        int referenced = 0, missing = 0;  // distinct sample files the set references / of them missing now
+        bool searching = false;
+        int scanned = 0;                  // files looked at by the running search
+        std::string result;               // what the last search did ("Found 21 of 22 files")
+        std::string searchFolder;         // "Search Folder" (Set Folder...), persisted
+        bool searchFolderOn = false, searchProjectOn = true, searchLibraryOn = true;
+        bool searchOnOpen = true;         // Sonora: search on its own when a set opens (verified matches only)
+    };
+    MissingMediaView missingMedia;
+    bool missingMediaOpen = false;
+    std::function<void()> missingMediaSearch;                        // Go
+    std::function<void()> missingMediaSetFolder;                     // Set Folder (a native folder chooser)
+    std::function<void()> missingMediaOptionsChanged;                // a Yes / No switch changed (persisted)
+    std::function<void(int row, int candidate)> missingMediaChoose;  // use this candidate for the row
+    std::function<void(int row)> missingMediaLocate;                 // the row's hot-swap button: choose the file by hand
+    std::function<void(int row, const std::string& path)> missingMediaUseFile; // a browser sample dropped on the row
     Rect cpuAnchor; // the CPU box in root coordinates (the panel opens under it)
     std::function<void()> resetCpuStats;
     std::function<void(bool)> setMultiCore;
