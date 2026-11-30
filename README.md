@@ -1,43 +1,52 @@
-# Sonora
+# Sonora DAW
 
-<p align="center">
-  <a href="https://sonoradaw.com"><img src="docs/screenshots/sonora-timelapse.gif" width="900" alt="A track coming together in Sonora: tracks and clips appear, EQ Eight, Compressor, Sonora Prism, Echo, Delay and Reverb drop into the device chains, then the song plays."></a>
-</p>
+Record audio, program MIDI and mix a track in a free, open-source studio for macOS, Windows and Linux. Work in Arrangement or launch clips in Session, play your own plug-ins, and invite another producer into the same project.
 
-<p align="center">
-  <a href="https://sonoradaw.com/download.html"><b>Download</b></a> ·
-  <a href="https://sonoradaw.com">Website</a> ·
-  <a href="docs/ROADMAP.md">Features</a> ·
-  <a href="https://ko-fi.com/lordillusions">☕ Buy me a coffee</a>
-</p>
+## Download
 
-**Sonora DAW** is a free, open-source digital audio workstation for macOS, written from scratch. Its layout follows
-the workflow many producers already know, so you can start making music without learning a new program. It is built
-for starting new tracks, especially electronic music, and it can also open and save Ableton Live 12 sets.
+Latest version: **0.1.56**
 
-> **Alpha.** Sonora is very early software and will have bugs. Keep backups of your work, and please report what
-> breaks: the idea is to build it together with the people who use it.
+| Platform | Installer |
+| --- | --- |
+| macOS 13 or later · Apple silicon | [Download for Mac (.dmg)](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56.dmg) |
+| Windows 10 or 11 · x64 | [Download for Windows (.exe)](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-windows-x64-setup.exe) |
+| Debian / Ubuntu · x64 | [Download the Debian package (.deb)](https://github.com/lordillusions/sonora/releases/download/v0.1.56/sonora_0.1.56_amd64.deb) |
+| Other Linux distributions · x64 | [Download the AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-x86_64.AppImage) |
 
-- Website: <https://sonoradaw.com>
-- Latest version: **0.1.56** — [macOS](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56.dmg) ·
-  [Windows](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-windows-x64-setup.exe) ·
-  [Linux .deb](https://github.com/lordillusions/sonora/releases/download/v0.1.56/sonora_0.1.56_amd64.deb) ·
-  [AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-x86_64.AppImage)
-- Older downloads: [Releases](https://github.com/lordillusions/sonora/releases)
-- Everything it does today: [docs/ROADMAP.md](docs/ROADMAP.md)
-- User guide: [docs/UI_GUIDE.md](docs/UI_GUIDE.md)
+[Installation and first launch](https://sonoradaw.com/download.html#first-launch) · [Release notes, checksums and previous versions](https://github.com/lordillusions/sonora/releases)
 
-## Highlights
+## Hear Sonora in a real session
 
-- Arrangement and Session views, MIDI and audio editing, warping, automation, racks, groups and returns.
-- Built-in instruments, including **Sonora Prism** (also available as a VST3 plug-in for other hosts) and
-  **Sonora Resynth**.
-- VST3, VST2 and Audio Unit plug-ins, MIDI controllers and MIDI learn.
-- Real-time collaboration over the internet or the local network.
-- A built-in assistant, and an MCP server so external agents can work on the open project: tracks, MIDI, automation, devices, mixer, transport, save and export.
-- Updates itself on every system: small delta patches on the Mac, the full new version on Windows and Linux.
+[![Watch an eight-track psytrance arrangement playing in Sonora DAW](site/assets/img/demo-daw.webp)](https://sonoradaw.com/#studio-demo)
 
-<p align="center"><img src="site/assets/img/prism.webp" width="760" alt="Sonora Prism, the built-in wavetable synth: three oscillators, two filters, envelopes, LFOs and a modulation matrix."></p>
+One kick and three short bass notes make the rolling pattern. Follow the notes in the piano roll, bring in the drums and hear the full arrangement at 146 BPM. [Watch the 20-second studio demo with sound](https://sonoradaw.com/#studio-demo).
+
+## Free instruments and effects
+
+All ten run inside Sonora DAW. Each link opens a sound demo and the standalone VST3 installer for Apple silicon Macs.
+
+| Plug-in | Listen for |
+| --- | --- |
+| [Phase Align](https://sonoradaw.com/download.html#phase-align) | The low end of a rolling bass against its kick, before and after native sidechain alignment. |
+| [Kickstract](https://sonoradaw.com/download.html#kickstract) | A kick isolated from two bars of Ghost Rider’s “Speed of Soul”. |
+| [Stutter](https://sonoradaw.com/download.html#stutter) | A sung syllable caught, retriggered and reversed against the beat. |
+| [Prism](https://sonoradaw.com/download.html#prism) | A wavetable arpeggio opening into unison. |
+| [Curve LFO](https://sonoradaw.com/download.html#curve-lfo) | A drawn volume curve giving a sustained pad a pulse. |
+| [Hush](https://sonoradaw.com/download.html#hush) | The ringing frequencies removed from metallic percussion. |
+| [Correlation](https://sonoradaw.com/download.html#correlation) | A wide lead folding down to mono over a centred kick. |
+| [Sweep](https://sonoradaw.com/download.html#sweep) | A two-bar riser switching between white noise and supersaw. |
+| [Phrase](https://sonoradaw.com/download.html#phrase) | Generated MIDI parts moving over a chord progression. |
+| [Seraph](https://sonoradaw.com/download.html#seraph) | A solo voice becoming a choir and pulsing through a trance gate. |
+
+## Inside the studio
+
+- Record and edit audio and MIDI, warp clips to the project tempo, draw automation and mix through racks, groups and returns.
+- Open and save Ableton Live 12 sets. See which devices and plug-in formats transfer in the [compatibility guide](https://sonoradaw.com/compatibility.html).
+- Play built-in instruments including Prism and Resynth, host VST3, VST2 and macOS Audio Units, and map a MIDI controller.
+- Share a transport and edit a project together over a local network or an internet relay.
+- Connect the optional assistant or an MCP client to edit tracks, notes, devices and automation.
+
+[User guide](docs/UI_GUIDE.md) · [Feature list](https://sonoradaw.com/features.html) · [Roadmap](docs/ROADMAP.md)
 
 ## Support
 
@@ -64,7 +73,7 @@ organised: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Contributing
 
 Bug reports, feature requests and pull requests are welcome through GitHub Issues and Discussions. Please include
-your macOS version, what you did, and a small set that shows the problem when you can.
+your operating system and Sonora version, what you did, and a small set that shows the problem when you can.
 
 ## License and trademarks
 

@@ -84,8 +84,8 @@
     }
     var systems = {
         mac: { name: "Mac", note: "Sonora for Mac needs macOS 13 or later on an Apple silicon Mac (M1 or newer)." },
-        windows: { name: "Windows", note: "Early alpha for Windows 10 and 11, 64-bit. Windows will warn about an unknown publisher." },
-        linux: { name: "Linux", note: "Early alpha AppImage for 64-bit Linux. A .deb package for Debian and Ubuntu is below." }
+        windows: { name: "Windows", note: "Installer for 64-bit Windows 10 and 11." },
+        linux: { name: "Linux", note: "Debian package for 64-bit Linux. An AppImage is also available below." }
     };
     var system = detectSystem();
     document.querySelectorAll("[data-os-label]").forEach(function (link)

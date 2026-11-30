@@ -1,6 +1,4 @@
-/* Sonora website. Grayscale brand: black, white and grays only.
-   Colour comes from the product screenshots, not from the chrome. The one exception is amber, used only for
-   the alpha status so it can't be missed. */
+/* Shared dark theme. */
 
 :root {
     color-scheme: dark;
@@ -20,10 +18,10 @@
     --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
     --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
     --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --alpha: #f5b942;
-    --alpha-ink: #ffe2a6;
-    --alpha-bg: #1d1707;
-    --alpha-line: #5c4714;
+    --notice: #f5b942;
+    --notice-ink: #ffe2a6;
+    --notice-bg: #1d1707;
+    --notice-line: #5c4714;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -253,21 +251,16 @@ details > div { padding: 0 0 18px; color: var(--text-muted); max-width: 48em; }
 .legal { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); max-width: 60em; }
 @media (max-width: 820px) { .footer-grid { grid-template-columns: 1fr 1fr; } .footer-brand { grid-column: 1 / -1; } }
 
-/* Alpha status: a strip on every page, a badge, and a larger notice where it matters */
-.alpha-bar { background: var(--alpha-bg); border-bottom: 1px solid var(--alpha-line); color: var(--alpha-ink); font-size: 14px; line-height: 1.45; }
-.alpha-bar .wrap { padding-top: 9px; padding-bottom: 9px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; text-align: center; }
-.alpha-bar a { color: var(--alpha-ink); text-decoration-color: var(--alpha-line); }
-.alpha-bar a:hover { text-decoration-color: var(--alpha-ink); }
+/* Notice: a strip on every page, a badge, and a larger notice where it matters */
 .badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1; padding: 5px 9px; border-radius: 999px; vertical-align: 2px; }
-.badge-alpha { background: var(--alpha); color: #1a1300; }
 .badge-soft { border: 1px solid var(--line-strong); color: var(--text-muted); font-weight: 600; }
-.notice { border: 1px solid var(--alpha-line); background: var(--alpha-bg); border-radius: var(--radius); padding: clamp(22px, 4vw, 36px); }
-.notice h2, .notice h3 { color: var(--alpha-ink); }
+.notice { border: 1px solid var(--notice-line); background: var(--notice-bg); border-radius: var(--radius); padding: clamp(22px, 4vw, 36px); }
+.notice h2, .notice h3 { color: var(--notice-ink); }
 .notice p, .notice li { color: #e9dcc0; }
 .notice ul { padding-left: 20px; margin: 0 0 16px; }
 .notice li { margin-bottom: 6px; }
 .notice > :last-child { margin-bottom: 0; }
-.notice a { color: var(--alpha-ink); }
+.notice a { color: var(--notice-ink); }
 .notice .btn-row { margin-top: 20px; }
 
 /* Two-column lists such as "who it's for" */
@@ -340,3 +333,19 @@ details > div { padding: 0 0 18px; color: var(--text-muted); max-width: 48em; }
 .support-list strong { color: var(--text); }
 .support-note h2 { font-size: 22px; margin-bottom: 8px; }
 
+
+.studio-hero { padding: clamp(34px, 6vw, 85px) 0; border-bottom: 1px solid var(--line); }
+.studio-grid { display: grid; grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); gap: clamp(25px, 4vw, 62px); align-items: center; }
+.studio-intro h1 { font-size: clamp(50px, 5.4vw, 78px); letter-spacing: -.065em; line-height: .97; white-space: nowrap; }
+.studio-intro h1 span, .studio-intro .eyebrow { color: #b7f36b; }
+.studio-intro .lede { line-height: 1.45; font-size: clamp(18px, 1.6vw, 22px); margin: 22px 0 26px; }
+.studio-intro .btn-primary { background: #b7f36b; border-color: #b7f36b; color: #101319; }
+.studio-platforms { color: var(--text-muted); margin: 14px 0 0; font-size: 14px; }
+.studio-player, .download-preview { margin: 0; min-width: 0; }
+.studio-player video, .download-preview img { display: block; width: 100%; height: auto; background: #101319; border: 1px solid var(--line-strong); border-radius: 10px; }
+.studio-player figcaption { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 10px; font-size: 15px; }
+.studio-player figcaption span { color: var(--text-muted); font-size: 13px; }
+.studio-breakdown { padding: clamp(34px, 5vw, 75px) 0; }
+.studio-breakdown .card a { font-size: 14px; }
+.card .listen-example { border-left: 2px solid #b7f36b; padding-left: 10px; color: var(--text); }
+@media (max-width: 850px) { .studio-grid { grid-template-columns: 1fr; } .studio-intro .lede { max-width: 34em; } }
