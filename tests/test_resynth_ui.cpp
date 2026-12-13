@@ -46,12 +46,18 @@ TEST_CASE("resynth UI: source synth hybrid, imports, phrase action and mapped co
     CHECK(tagged > 50);
     for (const auto& pair : {std::pair{"Reference", 2}, std::pair{"Synth", 0}, std::pair{"Hybrid", 1}})
     { auto* control = button(*editor, pair.first); REQUIRE(control); click(root, control->bounds()); CHECK_NEAR(processor.getParameter(devices::Resynth::Mode), pair.second, 0); }
+    click(root, button(*editor, "Full range")->bounds()); CHECK_NEAR(processor.getParameter(devices::Resynth::AnalysisFocus), 1, 0);
+    click(root, button(*editor, "Bass first")->bounds()); CHECK_NEAR(processor.getParameter(devices::Resynth::AnalysisFocus), 0, 0);
     int imports = 0, phrases = 0;
     context.importResynth = [&](int track, int device, const auto& path, int chain, int child) {
         ++imports; CHECK(track == 2); CHECK(device == 3); CHECK(chain == 4); CHECK(child == 5); CHECK(path == "/tmp/own.wav");
     };
     context.createResynthPhrase = [&](int track, int device, int chain, int child) { ++phrases; CHECK(track == 2 && device == 3 && chain == 4 && child == 5); };
-    CHECK(editor->browserDrop({ui::BrowserDrag::Kind::Sample, "/tmp/own.wav", "Own"}, {})); CHECK(imports == 1);
+    const auto wave = editor->waveformBounds();
+    ui::MouseEvent drop; drop.x = wave.centreX(); drop.y = wave.centreY();
+    CHECK(root.dispatchFileDrop(drop, {"/tmp/own.wav"})); CHECK(imports == 1);
+    CHECK(! editor->browserDrop({ui::BrowserDrag::Kind::Sample, "/tmp/own.wav", "Own", {"/tmp/own.wav", "/tmp/two.wav"}}, {}));
+    CHECK(imports == 1);
     CHECK(! editor->browserDrop({ui::BrowserDrag::Kind::NativeDevice, "Utility", "Utility"}, {}));
     REQUIRE(button(*editor, "Create MIDI")); click(root, button(*editor, "Create MIDI")->bounds()); CHECK(phrases == 1);
     click(root, button(*editor, "Auto key map")->bounds()); CHECK_NEAR(processor.getParameter(devices::Resynth::Example), 1, 0);

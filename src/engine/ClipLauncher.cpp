@@ -1,4 +1,7 @@
 #include "engine/ClipLauncher.h"
+#include "devices/MidiGenerator.h"
+#include "devices/RackProcessor.h"
+#include <algorithm>
 #include <cmath>
 
 namespace sonora::engine
@@ -35,6 +38,16 @@ double clipQuantisationBeats(const model::Clip& clip, int global, int num, int d
 
 namespace
 {
+bool hasGenerator(const std::vector<std::unique_ptr<devices::DeviceProcessor>>& chain)
+{
+    return std::any_of(chain.begin(), chain.end(), [](const auto& device) {
+        if (dynamic_cast<const devices::MidiGenerator*>(device.get())) return true;
+        if (auto* rack = dynamic_cast<const devices::RackProcessor*>(device.get()))
+            return std::any_of(rack->chains().begin(), rack->chains().end(), [](const auto& child) { return hasGenerator(child.devices); });
+        return false;
+    });
+}
+
 TrackNode* sessionNode(EngineGraph& g, int track)
 {
     if (track < 0 || (size_t) track >= g.nodes.size())
@@ -168,16 +181,22 @@ void backToArrangement(EngineGraph& g)
             auto& c = (*g.controls)[(size_t) t];
             c.repeatSlot.store(TrackControls::kNoSlot, std::memory_order_release);
             c.queuedQuant.store(0.0, std::memory_order_relaxed);
-            c.queuedSlot.store(TrackControls::kQueuedStop, std::memory_order_release);
+            c.queuedSlot.store(TrackControls::kQueuedArrangement, std::memory_order_release);
             c.arrangementOn.store(true, std::memory_order_relaxed);
         }
 }
 
 bool arrangementOverridden(const EngineGraph& g)
 {
-    for (int t = 0; t < (int) g.nodes.size(); ++t)
-        if (g.nodes[(size_t) t].kind != model::TrackKind::Group && ! (*g.controls)[(size_t) t].arrangementOn.load())
+    for (size_t t = 0; t < g.nodes.size(); ++t)
+    {
+        const auto& node = g.nodes[t];
+        const auto& controls = (*g.controls)[t];
+        if (node.kind == model::TrackKind::Group) continue;
+        if (! controls.arrangementOn.load()
+            || (! controls.generatorPlayback.load(std::memory_order_relaxed) && hasGenerator(node.devices)))
             return true;
+    }
     return false;
 }
 

@@ -78,6 +78,15 @@ void WavetableModulationEditor::restoreViewState(ViewState state)
     view_ = state; view_.selectedSlot = std::clamp(view_.selectedSlot, 0, binding_.slots - 1);
     view_.page = std::clamp(view_.page, 0, pageCount() - 1); layout(); repaint();
 }
+void WavetableModulationEditor::revealSlot(int slot)
+{
+    view_.selectedSlot = std::clamp(slot, 0, binding_.slots - 1);
+    view_.page = view_.selectedSlot / rows_;
+    view_.curveOpen = false;
+    storeView();
+    layout();
+    repaint();
+}
 void WavetableModulationEditor::storeView() { if (binding_.onViewChange) binding_.onViewChange(view_); }
 int WavetableModulationEditor::pageCount() const { return (binding_.slots + rows_ - 1) / rows_; }
 std::vector<int> WavetableModulationEditor::visibleSlots() const
@@ -218,7 +227,11 @@ void WavetableModulationEditor::paint(SkCanvas& canvas, const Theme&)
         paint::text(canvas, labels[i], {4 + columns[i] * rowWidth, 3, (columns[i + 1] - columns[i]) * rowWidth, 19}, dim, 8, Align::Centre, true);
     for (int slot : visibleSlots())
     {
-        const auto row = rowCell(slot); paint::text(canvas, std::to_string(slot + 1), {row.x, row.y, row.w * columns[1], row.h}, dim, 9, Align::Centre);
+        const auto row = rowCell(slot);
+        const Rect index{row.x, row.y, row.w * columns[1], row.h};
+        const bool selected = slot == view_.selectedSlot;
+        if (selected) paint::fillRounded(canvas, index.reduced(1), 2, paint::withAlpha(cyan, 38));
+        paint::text(canvas, std::to_string(slot + 1), index, selected ? cyan : dim, 9, Align::Centre);
         for (int fieldIndex = 0; fieldIndex < static_cast<int>(Field::Count); ++fieldIndex)
         {
             const auto field = static_cast<Field>(fieldIndex); const auto bound = parameter(slot, field); const float current = value(bound);

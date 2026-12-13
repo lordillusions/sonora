@@ -27,7 +27,7 @@
 
 namespace sonora::model
 {
-enum class PhrasePart : uint8_t { Arp, Stabs, Pad, Bass, Count };
+enum class PhrasePart : uint8_t { Arp, Stabs, Pad, Bass, Piano, Count };
 enum class StepState : uint8_t { Rest, Note, Tie };
 
 inline constexpr int kPhraseSteps = 64, kPhraseSlots = 8, kPhraseFormMax = 16;
@@ -74,6 +74,7 @@ struct PhrasePattern
     uint8_t shimmer = 0;    // %
     uint8_t padVelocity = 80;
 
+    int lastNoteStep() const;
     double stepBeats() const { return grid::rateBeats(rate); }
     double lengthBeats() const { return std::max(1, (int) length) * stepBeats(); }
     bool operator==(const PhrasePattern&) const = default;

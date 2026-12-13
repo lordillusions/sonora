@@ -55,7 +55,7 @@ TEST_CASE("phrase plugin: the full face by mouse; tones, lanes, slots, form, pal
     juce::ScopedJuceInitialiser_GUI init;
     plugin::PhrasePlugin p;
     CHECK(p.acceptsMidi() && p.producesMidi() && ! p.isMidiEffect());
-    CHECK(p.getParameters().size() == P::NumParams);
+    CHECK(p.getParameters().size() == P::NumParams + 1);
     p.prepareToPlay(48000, 512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
     auto* window = dynamic_cast<plugin::PhrasePluginEditor*>(editor.get());
@@ -166,7 +166,7 @@ TEST_CASE("phrase plugin: the full face by mouse; tones, lanes, slots, form, pal
     CHECK(phrase.state().progression.slots[0].beats > 15.9); // Keep Chords was on: the edited progression stayed
 
     // Each part's face, rendered.
-    for (int part = 0; part < 4; ++part)
+    for (int part = 0; part < (int) model::PhrasePart::Count; ++part)
     {
         phrase.setParameter(P::Part, (float) part);
         view.tickTree();
@@ -268,8 +268,17 @@ TEST_CASE("phrase plugin: MIDI out, the audition voice, state round trip and the
     }
     CHECK(more > 0);
     CHECK(quiet < 1e-6f);
-    // State.
-    p.device().applyPreset(30);
+    // Older VST3 Part automation values retain their original modes.
+    p.getParameters()[P::Part]->setValue(2.0f / 3.0f);
+    CHECK(p.device().part() == model::PhrasePart::Pad);
+    auto* pianoMode = p.getParameters()[plugin::PhrasePlugin::kPianoMode];
+    pianoMode->setValue(1);
+    CHECK(p.device().part() == model::PhrasePart::Piano);
+    pianoMode->setValue(0);
+    CHECK(p.device().part() == model::PhrasePart::Pad);
+    pianoMode->setValue(1);
+    // State and Drag MIDI use the new part.
+    p.device().setParameter(P::Chords, P::FromProgression);
     p.device().setParameter(P::Density, 0.7f);
     juce::MemoryBlock state;
     p.getStateInformation(state);
@@ -277,6 +286,7 @@ TEST_CASE("phrase plugin: MIDI out, the audition voice, state round trip and the
     restored.setStateInformation(state.getData(), (int) state.getSize());
     CHECK(restored.buildLog.empty());
     CHECK(restored.device().state() == p.device().state());
+    CHECK(restored.device().part() == model::PhrasePart::Piano);
     CHECK_NEAR(restored.device().getParameter(P::Density), 0.7f, 1e-6f);
     // The Drag MIDI file holds the part.
     double length = 0;
@@ -322,6 +332,12 @@ TEST_CASE("phrase: the compact face in the chain, To Clip from the face, the win
     CHECK(phrase->getParameter(P::Density) < 0.9f);
     REQUIRE(click(root, face, "Dice"));
     CHECK(gfx::renderToPng(root, 1500, 900, 1.0f, testFile("sonora_phrase_chain.png").getFullPathName().toStdString()));
+    REQUIRE(click(root, face, "Piano"));
+    CHECK(phrase->part() == model::PhrasePart::Piano);
+    phrase->setParameter(P::Density, 1);
+    root.tickTree();
+    root.layout();
+    CHECK(gfx::renderToPng(root, 1500, 900, 1.0f, testFile("sonora_phrase_piano_chain.png").getFullPathName().toStdString()));
     // To Clip with no clip selected: a new clip at the playhead's bar, the device off afterwards.
     face.onToClip();
     REQUIRE(chain.song.tracks[0].arrangementClips.size() == 1);

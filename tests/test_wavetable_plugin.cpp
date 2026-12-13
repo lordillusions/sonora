@@ -97,6 +97,8 @@ TEST_CASE("wavetable plugin: state restores controls and native content into a f
     plugin::WavetablePlugin source;
     source.prepareToPlay(48000, 256);
     source.setParameterValue(W::oscParam(0, W::Level), 0.3f);
+    source.setParameterValue(W::filterK35Param(0), 1);
+    source.setParameterValue(W::HoldLegatoVelocity, 1);
     source.setParameterValue(W::filterParam(0, W::Cutoff), source.synth()->parameters()[(size_t) W::filterParam(0, W::Cutoff)].minValue);
     const auto table = ownTable();
     std::string error;
@@ -126,6 +128,38 @@ TEST_CASE("wavetable plugin: state restores controls and native content into a f
     CHECK(! restored.buildLog.empty());
     model::Device decoded;
     CHECK(! plugin::WavetablePlugin::decodeState(garbage, sizeof(garbage), decoded, error));
+}
+
+TEST_CASE("wavetable plugin: opening an installed Splice preset replaces the patch and plays the imported sound")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const juce::File bank("/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Presets/Splice");
+    const auto file = bank.getChildFile("Melodic Techno 4/DS_MT4_lead_swallow.SerumPreset");
+    if (! file.existsAsFile()) return;
+    plugin::WavetablePlugin p;
+    p.prepareToPlay(48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor(p.createEditor());
+    auto* prism = dynamic_cast<plugin::WavetablePluginEditor*>(editor.get());
+    REQUIRE(prism != nullptr);
+    prism->context().importWavetablePreset(0, 0, file.getFullPathName().toStdString(), -1, -1);
+    prism->rebuildNowIfPending();
+    CHECK(p.device().displayName == file.getFileNameWithoutExtension().toStdString());
+    REQUIRE(p.device().nativeContent);
+    CHECK(p.device().nativeContent->format == "serum2-preset");
+    CHECK(prism->context().statusText.starts_with("Loaded "));
+
+    juce::AudioBuffer<float> audio(2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), 0);
+    float loudest = 0;
+    for (int block = 0; block < 40; ++block)
+    {
+        audio.clear();
+        p.processBlock(audio, midi);
+        loudest = std::max(loudest, peak(audio, 0, 512));
+    }
+    CHECK(loudest > 1e-4f);
+    CHECK(loudest < 1e9f);
 }
 
 TEST_CASE("wavetable plugin: a note sounds in host blocks larger than prepared and across an instance swap")

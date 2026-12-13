@@ -1,5 +1,6 @@
 #include "plugins/PrismPreset.h"
 
+#include "core/DeviceCatalog.h"
 #include "devices/DeviceFactory.h"
 #include "plugins/SerumPatch.h"
 #include "plugins/Vst3PresetBuilder.h"
@@ -96,7 +97,7 @@ bool decodePrismPreset(std::span<const uint8_t> bytes, model::Device& device, st
     }
     auto result = devices::nativeDeviceModel("SonoraWavetable");
     result.id = device.id;
-    if (const auto name = state.getProperty(kName).toString(); name.isNotEmpty()) result.displayName = name.toStdString();
+    result.displayName = model::prismDisplayName(state.getProperty(kName).toString().toStdString());
     result.enabled = state.getProperty(kEnabled, true);
     for (const auto value : state.getChildWithName(kParameters))
     {

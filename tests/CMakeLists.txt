@@ -5,6 +5,7 @@ set(SONORA_TEST_SOURCES
     test_app_data_folder.cpp
     test_privacy.cpp
     test_als.cpp
+    test_production.cpp
     test_hand_edits.cpp
     test_freeze_recorder.cpp ../src/app/FreezeRecorder.cpp
     test_vst2_bank.cpp

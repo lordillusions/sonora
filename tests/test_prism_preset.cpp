@@ -68,6 +68,16 @@ TEST_CASE("prism preset: encode and decode keep controls, plain values, content 
     CHECK(prism->customTableName(1) == "Preset test table");
 }
 
+TEST_CASE("prism preset: restored state migrates the former instrument name")
+{
+    auto source = devices::nativeDeviceModel("SonoraWavetable");
+    source.displayName = "Sonora Wavetable";
+    model::Device restored;
+    std::string error;
+    REQUIRE(plugins::decodePrismPreset(plugins::encodePrismPreset(source), restored, error));
+    CHECK(restored.displayName == "Sonora Prism");
+}
+
 TEST_CASE("prism preset: files save and open under the file's name; damaged, foreign and newer data are refused")
 {
     auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("sonora_prism_preset_test");

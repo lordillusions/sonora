@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "control/ProductionEdits.h"
 #include "util/Log.h"
 #include "ui/TrackMenu.h"
 #include "ui/ClipAutomation.h"
@@ -93,8 +94,39 @@ enum MenuIds
     CheckForUpdates, AboutSonora,
     ShareSession, JoinSession, LeaveSession, SessionChat,
     ShowTrackAutomationOnly,
+    OpenProductionFolder, ReloadProductionPresets, SetProductionKey,
     RecentBase = 1000,
+    ProductionNewBase = 2000, ProductionMarkersBase = 2100, ProductionTemplateBase = 2200, ProductionBassBase = 2300,
+    ProductionReplaceBassBase = 2400, ProductionVoiceBase = 2500, ProductionEnd = 2600,
 };
+juce::PopupMenu productionStyles(const control::ProductionCatalog& catalog, int base, bool showTempo)
+{
+    juce::PopupMenu menu;
+    using Family = model::production::Family;
+    for (const auto family : {Family::FullOn, Family::ProgressivePsy, Family::ProgressiveTrance})
+    {
+        juce::PopupMenu presets;
+        for (size_t i = 0; i < catalog.styles.size(); ++i)
+        {
+            const auto& style = catalog.styles[i];
+            if (style.family != family) continue;
+            auto label = juce::String::fromUTF8(style.name.c_str()) + " (" + juce::String(style.bars()) + " bars";
+            if (showTempo) label += ", " + juce::String(style.tempo, std::abs(style.tempo - std::round(style.tempo)) < 1e-9 ? 0 : 1) + " BPM";
+            presets.addItem(base + static_cast<int>(i), label + ")");
+        }
+        menu.addSubMenu(juce::String(std::string(model::production::familyName(family))), presets, presets.getNumItems() > 0);
+    }
+    return menu;
+}
+
+juce::PopupMenu productionGrooves(const control::ProductionCatalog& catalog, int base)
+{
+    juce::PopupMenu menu;
+    for (size_t i = 0; i < catalog.bassPatterns.size(); ++i)
+        menu.addItem(base + static_cast<int>(i), juce::String::fromUTF8(catalog.bassPatterns[i].name.c_str()));
+    return menu;
+}
+
 class Workspace final : public juce::Component
 {
 public:
@@ -378,7 +410,7 @@ void MainWindow::closeButtonPressed()
 
 juce::StringArray MainWindow::getMenuBarNames()
 {
-    return {"File", "Edit", "Create", "Playback", "View", "Navigate", "Options", "Help"};
+    return {"File", "Edit", "Create", "Playback", "View", "Navigate", "Options", "Help", "Production"};
 }
 
 juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
@@ -404,6 +436,8 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
     if (index == 0)
     {
         m.addItem(NewProject, "New Set    (Cmd+N)");
+        m.addSubMenu("New from Production Template", productionStyles(app_.control().productionCatalog(), ProductionNewBase, true),
+                     ! ui.recording && ! ui.recordingRequested && ! app_.exporting());
         m.addItem(OpenFile, "Open Set...    (Cmd+O)");
         juce::PopupMenu recent;
         for (int i = 0; i < app_.recentSets().getNumFiles(); ++i)
@@ -664,6 +698,38 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
         m.addSeparator();
         m.addItem(AboutSonora, "About Sonora");
     }
+    else if (index == 8)
+    {
+        const bool editable = loaded && ! ui.recording && ! ui.recordingRequested && ! app_.exporting();
+        const auto& catalog = app_.control().productionCatalog();
+        m.addSubMenu("Add Arrangement Markers", productionStyles(catalog, ProductionMarkersBase, false), editable);
+        m.addSubMenu("Add Tracks and Arrangement", productionStyles(catalog, ProductionTemplateBase, false), editable);
+        const auto* track = ui.trackAt(ui.selectedTrack);
+        const bool midi = editable && track && track->kind == model::TrackKind::Midi && ! track->frozen;
+        const bool hasBassNotes = midi && std::any_of(track->arrangementClips.begin(), track->arrangementClips.end(),
+            [](const auto& clip) { return ! clip.notes.empty(); });
+        m.addSubMenu("Set Bass Groove on Selected Track", productionGrooves(catalog, ProductionReplaceBassBase), hasBassNotes);
+        m.addSubMenu("Insert Four-Bar Bass Clip", productionGrooves(catalog, ProductionBassBase), midi);
+        using Role = model::production::Role;
+        const auto voices = control::productionVoices();
+        bool hasProduction = false;
+        if (editable)
+            for (size_t i = 0; i < ui.song->tracks.size() && ! hasProduction; ++i)
+                hasProduction = control::productionTrackRole(*ui.song, static_cast<int>(i)) != Role::None;
+        m.addItem(SetProductionKey, "Set Key and Scale...", hasProduction);
+        for (const auto role : {Role::Lead, Role::Arpeggio, Role::Atmosphere})
+        {
+            juce::PopupMenu presets;
+            for (size_t i = 0; i < voices.size(); ++i)
+                if (voices[i].role == role) presets.addItem(ProductionVoiceBase + static_cast<int>(i),
+                    juce::String(std::string(voices[i].name)));
+            const bool hasTarget = hasProduction && control::productionVoiceTarget(*ui.song, ui.selectedTrack, role) >= 0;
+            m.addSubMenu(juce::String(std::string(model::production::roleName(role))) + " Presets", presets, hasTarget);
+        }
+        m.addSeparator();
+        m.addItem(OpenProductionFolder, "Open Production Presets Folder");
+        m.addItem(ReloadProductionPresets, "Reload Production Presets");
+    }
     juce::PopupMenu::MenuItemIterator iterator(m, true);
     while (iterator.next())
     {
@@ -756,6 +822,35 @@ void MainWindow::menuItemSelected(int itemId, int)
         if (file.existsAsFile()) app_.openFile(file);
         return;
     }
+    if (itemId >= ProductionNewBase && itemId < ProductionEnd)
+    {
+        const auto& catalog = app_.control().productionCatalog();
+        if (itemId >= ProductionVoiceBase)
+        {
+            const auto voices = control::productionVoices();
+            const auto index = static_cast<size_t>(itemId - ProductionVoiceBase);
+            if (index < voices.size()) app_.applyProductionVoice(voices[index].id);
+        }
+        else if (itemId >= ProductionBassBase)
+        {
+            const bool replace = itemId >= ProductionReplaceBassBase;
+            const auto index = static_cast<size_t>(itemId - (replace ? ProductionReplaceBassBase : ProductionBassBase));
+            if (index < catalog.bassPatterns.size()) app_.applyBassGroove(catalog.bassPatterns[index].id, replace);
+        }
+        else
+        {
+            const int base = itemId < ProductionMarkersBase ? ProductionNewBase
+                           : itemId < ProductionTemplateBase ? ProductionMarkersBase : ProductionTemplateBase;
+            const auto index = static_cast<size_t>(itemId - base);
+            if (index < catalog.styles.size())
+            {
+                const auto& style = catalog.styles[index];
+                if (base == ProductionNewBase) app_.newProject(&style);
+                else app_.addProduction(style.id, base == ProductionMarkersBase);
+            }
+        }
+        return;
+    }
     auto key = [this](int ch, bool cmd = false, bool shift = false) {
         return layout_->dispatchKey({.keyCode = ch, .textChar = (uint32_t) ch, .shift = shift, .cmd = cmd});
     };
@@ -782,6 +877,15 @@ void MainWindow::menuItemSelected(int itemId, int)
         case ConvertDrums: app_.convertAudioToMidi(ui.selectedClipLocation(), 2); break;
         case SliceMidi: app_.convertAudioToMidi(ui.selectedClipLocation(), 3); break;
         case NewProject: app_.newProject(); break;
+        case OpenProductionFolder:
+        {
+            const auto folder = control::productionPresetDirectory();
+            if (! folder.createDirectory() || ! folder.startAsProcess())
+                ui.statusText = "Could not open the Production Presets folder";
+            break;
+        }
+        case ReloadProductionPresets: app_.reloadProductionPresets(); break;
+        case SetProductionKey: app_.productionKeyDialog(); break;
         case OpenFile: app_.openFileDialog(); break;
         case SaveFile: app_.saveFile(); break;
         case SaveFileAs: app_.saveFileAs(); break;

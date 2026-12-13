@@ -192,11 +192,35 @@ TEST_CASE("Serum state: explicit raw CBOR and processor/controller identities")
         }
     rejectedCbor(document(map({}), "OtherProduct"), "product");
     rejectedCbor(document(map({}), "Serum2", "other"), "component");
-    rejectedCbor(map({{"product", text("Serum2")}, {"component", text("processor")}, {"version", number(10)}, {"productVersion", text("2.0.24")}}), "version");
+    rejectedCbor(map({{"product", text("Serum2")}, {"component", text("processor")}, {"version", number(12)}, {"productVersion", text("2.1.5")}}), "version");
     rejectedCbor(map({{"product", text("Serum2")}, {"component", text("processor")}, {"version", number(9)}, {"productVersion", text("2..24")}}), "productVersion");
     rejectedContainer(container(document(), metadata("OtherProduct")), "product");
     rejectedContainer(container(document(), metadata("Serum2FX")), "mismatch");
     rejectedContainer(container(document(), metadata("Serum2", "controller")), "mismatch");
+}
+
+TEST_CASE("Serum import: hosted version 11 retains the K35 filter, its shape and the controller state")
+{
+    using W = devices::WavetableSynth;
+    const auto source = container(map({{"product", text("Serum2")}, {"component", text("processor")},
+        {"version", number(11)}, {"productVersion", text("2.1.5")},
+        {"VoiceFilter0", map({{"plainParams", map({{"kParamEnable", number(1)}, {"kParamType", text("K35")},
+            {"kParamVar", number(65)}})}})}}),
+        R"({"product":"Serum2","component":"processor","version":11,"productVersion":"2.1.5"})");
+    const auto controller = container(map({{"product", text("Serum2")}, {"component", text("controller")},
+        {"version", number(11)}, {"productVersion", text("2.1.5")}}),
+        R"({"product":"Serum2","component":"controller","version":11,"productVersion":"2.1.5"})");
+    const auto imported = plugins::importSerumPatch(source, {}, controller);
+    REQUIRE(imported);
+    REQUIRE(imported.device.nativeContent);
+    CHECK(imported.device.nativeContent->data == source);
+    CHECK(imported.device.nativeContent->controllerData == controller);
+    const auto synth = devices::createNative(imported.device);
+    REQUIRE(synth);
+    CHECK_NEAR(synth->getParameter(W::filterParam(0, W::FilterOn)), 1, 0);
+    CHECK_NEAR(synth->getParameter(W::filterK35Param(0)), 1, 0);
+    CHECK_NEAR(synth->getParameter(W::filterK35Param(1)), 0, 0);
+    CHECK_NEAR(synth->getParameter(W::filterParam(0, W::FilterMorph)), 0.65, 1e-6);
 }
 
 TEST_CASE("Serum state: exact uint64, negative boundary, floating widths, arrays and Unicode")
@@ -351,7 +375,7 @@ TEST_CASE("Serum state: cumulative small-element arrays still respect the indepe
 
 TEST_CASE("Serum preset: explicit file identity preserves observed versions without accepting them as hosted state")
 {
-    for (int version = 3; version <= 7; ++version)
+    for (int version = 3; version <= 10; ++version)
     {
         const auto cbor = map({{"product", text("Serum2")}, {"fileType", text("SerumPreset")},
                                {"version", number(version)}, {"productVersion", text("2.0.24")},
@@ -376,12 +400,19 @@ TEST_CASE("Serum preset: metadata and payload versions must match and unknown fi
         return map({{"product", text("Serum2")}, {"fileType", text("SerumPreset")},
                      {"version", number(version)}, {"productVersion", text("2.0.24")}});
     };
-    const auto meta = "{\"product\":\"Serum2\",\"fileType\":\"SerumPreset\",\"version\":7,\"productVersion\":\"2.0.24\"}";
-    auto decoded = plugins::decodeSerumPreset(container(fixture(6), meta));
-    CHECK(! decoded);
-    CHECK(decoded.error.find("mismatch: version") != std::string::npos);
-    for (double version : {2.0, 3.5, 8.0, 9.0})
-        CHECK(! plugins::decodeSerumPreset(container(fixture(version), meta)));
+    const auto meta = [](double version) {
+        return "{\"product\":\"Serum2\",\"fileType\":\"SerumPreset\",\"version\":"
+             + std::to_string(version) + ",\"productVersion\":\"2.0.24\"}";
+    };
+    const auto mismatch = plugins::decodeSerumPreset(container(fixture(9), meta(10)));
+    CHECK(! mismatch);
+    CHECK(mismatch.error.find("mismatch: version") != std::string::npos);
+    for (double version : {2.0, 3.5, 11.0})
+    {
+        const auto decoded = plugins::decodeSerumPreset(container(fixture(version), meta(version)));
+        CHECK(! decoded);
+        CHECK(decoded.error.find("unsupported Serum preset format version") != std::string::npos);
+    }
 }
 
 TEST_CASE("Serum import: explicit native adapter preserves source and separates measured scalar domains")

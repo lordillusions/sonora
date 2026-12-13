@@ -18,7 +18,7 @@ public:
                  FilterAttack, FilterDecay, FilterSustain, FilterRelease, Drive,
                  LfoRate, LfoDepth, LfoShape, LfoDestination, LfoSync, PlayMode, BendRange,
                  NoiseLow, NoiseMid, NoiseHigh, NoiseAir, TimbreStart, ScanMode,
-                 Harmonic0, NumParams = Harmonic0 + model::ResynthFrame::harmonics };
+                 Harmonic0, AnalysisFocus = Harmonic0 + model::ResynthFrame::harmonics, NumParams };
     explicit Resynth(std::shared_ptr<const model::ResynthModel> model = {});
     std::string name() const override { return "Sonora Resynth"; }
     bool isInstrument() const override { return true; }

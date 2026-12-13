@@ -1,0 +1,342 @@
+{
+  "arrangements": [
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "full_on", "name": "Classic Full-On",
+      "family": "full_on", "bpm": 145, "root": 5, "scale": 5, "groove": "rolling", "peakGroove": "gallop", "harmony": [0, 0, 0, 1],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 16, "color": 17},
+        {"name": "Rolling Groove", "role": "groove", "bars": 32, "color": 13},
+        {"name": "First Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+        {"name": "First Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Psy Bridge", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Main Breakdown", "role": "break", "bars": 24, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 32, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 24, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "full_on_extended", "name": "Extended DJ Mix",
+      "family": "full_on", "bpm": 145, "root": 5, "scale": 5, "groove": "rolling", "peakGroove": "rolling_accent", "harmony": [0, 0, 0, 1],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 32, "color": 17},
+        {"name": "Rolling Entry", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Motif Preview", "role": "theme", "bars": 16, "color": 21},
+        {"name": "First Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "First Drop", "role": "drop", "bars": 48, "color": 4},
+        {"name": "Groove Reset", "role": "groove", "bars": 16, "color": 13},
+        {"name": "Main Breakdown", "role": "break", "bars": 32, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 16, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 48, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 32, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "full_on_compact", "name": "Compact Festival Edit",
+      "family": "full_on", "bpm": 146, "root": 5, "scale": 5, "groove": "gallop", "peakGroove": "rolling", "harmony": [0, 0, 0, 1],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 8, "color": 17},
+        {"name": "Quick Groove", "role": "groove", "bars": 24, "color": 13},
+        {"name": "First Break", "role": "break", "bars": 8, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+        {"name": "First Drop", "role": "drop", "bars": 24, "color": 4},
+        {"name": "Main Breakdown", "role": "break", "bars": 16, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 24, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 16, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "full_on_twilight", "name": "Twilight Double Peak",
+      "family": "full_on", "bpm": 148, "root": 7, "scale": 5, "groove": "reverse_gallop", "peakGroove": "triplet_roll", "harmony": [0, 0, 1, 0],
+      "sections": [
+        {"name": "Atmospheric Intro", "role": "intro", "bars": 16, "color": 17},
+        {"name": "Twilight Groove", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Psy Motif", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Pressure Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "First Peak", "role": "climax", "bars": 32, "color": 12},
+        {"name": "Spoken / FX Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Rolling Reset", "role": "groove", "bars": 16, "color": 13},
+        {"name": "Triplet Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Final Peak", "role": "climax", "bars": 48, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 32, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_psy", "name": "Classic Progressive Psy",
+      "family": "progressive_psy", "bpm": 138, "root": 6, "scale": 1, "groove": "offbeat", "peakGroove": "rolling", "harmony": [0, 0, 5, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 32, "color": 17},
+        {"name": "Offbeat Groove", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Theme", "role": "theme", "bars": 32, "color": 21},
+        {"name": "First Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "First Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Main Breakdown", "role": "break", "bars": 16, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 32, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 32, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_psy_journey", "name": "Slow-Burn DJ Journey",
+      "family": "progressive_psy", "bpm": 136, "root": 6, "scale": 1, "groove": "offbeat_pulse", "peakGroove": "gallop", "harmony": [0, 0, 5, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 32, "color": 17},
+        {"name": "Slow-Burn Groove", "role": "groove", "bars": 48, "color": 13},
+        {"name": "Opening Theme", "role": "theme", "bars": 32, "color": 21},
+        {"name": "Atmospheric Break", "role": "break", "bars": 24, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "Long Drop", "role": "drop", "bars": 48, "color": 4},
+        {"name": "Theme Variation", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Main Breakdown", "role": "break", "bars": 24, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 16, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 32, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 32, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_psy_compact", "name": "Compact Two-Drop Edit",
+      "family": "progressive_psy", "bpm": 139, "root": 5, "scale": 1, "groove": "double_offbeat", "peakGroove": "rolling_staccato", "harmony": [0, 0, 5, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 16, "color": 17},
+        {"name": "Offbeat Groove", "role": "groove", "bars": 16, "color": 13},
+        {"name": "Theme Preview", "role": "theme", "bars": 16, "color": 21},
+        {"name": "First Break", "role": "break", "bars": 8, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+        {"name": "First Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Main Breakdown", "role": "break", "bars": 16, "color": 31},
+        {"name": "Quick Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Climax", "role": "climax", "bars": 24, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 16, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_psy_triplet", "name": "Triplet Switch",
+      "family": "progressive_psy", "bpm": 138, "root": 6, "scale": 1, "groove": "offbeat", "peakGroove": "triplet", "harmony": [0, 0, 5, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 24, "color": 17},
+        {"name": "Straight Offbeat", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Hypnotic Theme", "role": "theme", "bars": 24, "color": 21},
+        {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+        {"name": "Straight Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Main Breakdown", "role": "break", "bars": 32, "color": 31},
+        {"name": "Triplet Build", "role": "build", "bars": 16, "color": 8},
+        {"name": "Triplet Climax", "role": "climax", "bars": 32, "color": 12},
+        {"name": "Straight Reprise", "role": "groove", "bars": 16, "color": 13},
+        {"name": "DJ Outro", "role": "outro", "bars": 24, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_trance", "name": "Classic Progressive Trance",
+      "family": "progressive_trance", "bpm": 132, "root": 4, "scale": 1, "groove": "offbeat", "peakGroove": "octaves", "harmony": [0, 5, 2, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 32, "color": 17},
+        {"name": "Progressive Groove", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Hook Preview", "role": "theme", "bars": 32, "color": 21},
+        {"name": "Melodic Breakdown", "role": "break", "bars": 32, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "Chorus / Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Reprise Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Final Chorus / Climax", "role": "climax", "bars": 32, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 32, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_trance_extended", "name": "Extended Club Mix",
+      "family": "progressive_trance", "bpm": 134, "root": 4, "scale": 1, "groove": "offbeat_long", "peakGroove": "octave_alternating", "harmony": [0, 5, 2, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 48, "color": 17},
+        {"name": "Club Groove", "role": "groove", "bars": 32, "color": 13},
+        {"name": "Hook Preview", "role": "theme", "bars": 24, "color": 21},
+        {"name": "Melodic Breakdown", "role": "break", "bars": 32, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "First Chorus", "role": "drop", "bars": 48, "color": 4},
+        {"name": "Post-Chorus Groove", "role": "groove", "bars": 16, "color": 13},
+        {"name": "Reprise Break", "role": "break", "bars": 24, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Final Chorus", "role": "climax", "bars": 48, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 48, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_trance_radio", "name": "Radio Edit",
+      "family": "progressive_trance", "bpm": 132, "root": 4, "scale": 1, "groove": "offbeat", "peakGroove": "octaves", "harmony": [0, 5, 2, 6],
+      "sections": [
+        {"name": "Hook Intro", "role": "intro", "bars": 8, "color": 17},
+        {"name": "Verse Theme", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Melodic Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+        {"name": "First Chorus", "role": "drop", "bars": 16, "color": 4},
+        {"name": "Hook Reprise", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Final Rise", "role": "build", "bars": 4, "color": 8},
+        {"name": "Final Chorus", "role": "climax", "bars": 16, "color": 12},
+        {"name": "Button Outro", "role": "outro", "bars": 4, "color": 17}
+      ]
+    },
+    {
+      "version": 1, "kind": "arrangement", "mode": "psytrance", "id": "progressive_trance_breakdown", "name": "Melodic Breakdown Mix",
+      "family": "progressive_trance", "bpm": 130, "root": 9, "scale": 1, "groove": "offbeat_pulse", "peakGroove": "octave_alternating", "harmony": [0, 5, 2, 6],
+      "sections": [
+        {"name": "DJ Intro", "role": "intro", "bars": 24, "color": 17},
+        {"name": "Opening Groove", "role": "groove", "bars": 24, "color": 13},
+        {"name": "First Motif", "role": "theme", "bars": 32, "color": 21},
+        {"name": "Long Melodic Breakdown", "role": "break", "bars": 48, "color": 31},
+        {"name": "Build-Up", "role": "build", "bars": 16, "color": 8},
+        {"name": "Theme Drop", "role": "drop", "bars": 32, "color": 4},
+        {"name": "Bridge", "role": "theme", "bars": 16, "color": 21},
+        {"name": "Reprise Break", "role": "break", "bars": 16, "color": 31},
+        {"name": "Final Build", "role": "build", "bars": 8, "color": 8},
+        {"name": "Final Chorus", "role": "climax", "bars": 48, "color": 12},
+        {"name": "DJ Outro", "role": "outro", "bars": 24, "color": 17}
+      ]
+    }
+  ],
+  "bassGrooves": [
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "rolling", "name": "Rolling (KBBB)",
+      "beats": 1,
+      "steps": [
+        {"tick": 12, "length": 9, "velocity": 104, "octave": 0},
+        {"tick": 24, "length": 10, "velocity": 96, "octave": 0},
+        {"tick": 36, "length": 8, "velocity": 89, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "offbeat", "name": "Offbeat",
+      "beats": 1,
+      "steps": [
+        {"tick": 24, "length": 19, "velocity": 105, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "gallop", "name": "Gallop (K-BB)",
+      "beats": 1,
+      "steps": [
+        {"tick": 24, "length": 9, "velocity": 106, "octave": 0},
+        {"tick": 36, "length": 8, "velocity": 91, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "triplet", "name": "Triplet (KBB)",
+      "beats": 1,
+      "steps": [
+        {"tick": 16, "length": 12, "velocity": 105, "octave": 0},
+        {"tick": 32, "length": 12, "velocity": 93, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "octaves", "name": "Offbeat Octaves",
+      "beats": 1,
+      "steps": [
+        {"tick": 24, "length": 9, "velocity": 106, "octave": 0},
+        {"tick": 36, "length": 8, "velocity": 86, "octave": 1}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "reverse_gallop", "name": "Reverse Gallop (KB-B)",
+      "beats": 1,
+      "steps": [
+        {"tick": 12, "length": 10, "velocity": 103, "octave": 0},
+        {"tick": 36, "length": 9, "velocity": 96, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "early_double", "name": "Early Double (KBB-)",
+      "beats": 1,
+      "steps": [
+        {"tick": 12, "length": 9, "velocity": 105, "octave": 0},
+        {"tick": 24, "length": 11, "velocity": 94, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "rolling_accent", "name": "Rolling · Accent Shift",
+      "beats": 2,
+      "steps": [
+        {"tick": 12, "length": 9, "velocity": 114, "octave": 0},
+        {"tick": 24, "length": 9, "velocity": 87, "octave": 0},
+        {"tick": 36, "length": 8, "velocity": 99, "octave": 0},
+        {"tick": 60, "length": 9, "velocity": 89, "octave": 0},
+        {"tick": 72, "length": 9, "velocity": 113, "octave": 0},
+        {"tick": 84, "length": 8, "velocity": 96, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "rolling_staccato", "name": "Rolling · Staccato",
+      "beats": 1,
+      "steps": [
+        {"tick": 12, "length": 6, "velocity": 111, "octave": 0},
+        {"tick": 24, "length": 7, "velocity": 103, "octave": 0},
+        {"tick": 36, "length": 6, "velocity": 90, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "rolling_swing", "name": "Rolling · Swing",
+      "beats": 1,
+      "steps": [
+        {"tick": 15, "length": 7, "velocity": 104, "octave": 0},
+        {"tick": 24, "length": 10, "velocity": 99, "octave": 0},
+        {"tick": 39, "length": 7, "velocity": 91, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "offbeat_long", "name": "Offbeat · Long Gate",
+      "beats": 1,
+      "steps": [
+        {"tick": 24, "length": 22, "velocity": 104, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "offbeat_pulse", "name": "Offbeat · Push and Pull",
+      "beats": 2,
+      "steps": [
+        {"tick": 24, "length": 17, "velocity": 105, "octave": 0},
+        {"tick": 62, "length": 7, "velocity": 78, "octave": 0},
+        {"tick": 72, "length": 17, "velocity": 106, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "double_offbeat", "name": "Double Offbeat",
+      "beats": 1,
+      "steps": [
+        {"tick": 24, "length": 6, "velocity": 109, "octave": 0},
+        {"tick": 32, "length": 11, "velocity": 89, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "octave_alternating", "name": "Alternating Octaves",
+      "beats": 4,
+      "steps": [
+        {"tick": 24, "length": 18, "velocity": 108, "octave": 0},
+        {"tick": 72, "length": 17, "velocity": 96, "octave": 1},
+        {"tick": 120, "length": 18, "velocity": 106, "octave": 0},
+        {"tick": 168, "length": 12, "velocity": 105, "octave": 1},
+        {"tick": 184, "length": 6, "velocity": 85, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "triplet_roll", "name": "Triplet Sixteenth Roll",
+      "beats": 1,
+      "steps": [
+        {"tick": 16, "length": 6, "velocity": 109, "octave": 0},
+        {"tick": 24, "length": 6, "velocity": 86, "octave": 0},
+        {"tick": 32, "length": 6, "velocity": 102, "octave": 0},
+        {"tick": 40, "length": 6, "velocity": 89, "octave": 0}
+      ]
+    },
+    {
+      "version": 1, "kind": "bass", "mode": "psytrance", "id": "syncopated", "name": "Syncopated · Two Beats",
+      "beats": 2,
+      "steps": [
+        {"tick": 12, "length": 8, "velocity": 92, "octave": 0},
+        {"tick": 24, "length": 9, "velocity": 110, "octave": 0},
+        {"tick": 36, "length": 8, "velocity": 85, "octave": 0},
+        {"tick": 72, "length": 8, "velocity": 103, "octave": 0},
+        {"tick": 87, "length": 7, "velocity": 94, "octave": 0}
+      ]
+    }
+  ]
+}

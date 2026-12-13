@@ -50,6 +50,7 @@ struct TrackControls
     static constexpr int kNoSlot = -1;     // playingSlot: nothing playing
     static constexpr int kNothingQueued = -2;
     static constexpr int kQueuedStop = -1; // queuedSlot: stop at the boundary
+    static constexpr int kQueuedArrangement = -3; // leave Session and resume Arrangement
     std::atomic<int> playingSlot{kNoSlot};
     std::atomic<int> queuedSlot{kNothingQueued};
     std::atomic<double> queuedQuant{0.0};  // beats; 0 == immediately
@@ -59,6 +60,7 @@ struct TrackControls
     std::atomic<double> sessionElapsed{0.0}; // clip clock, advances independently of Arrangement wraps
     std::atomic<double> launchBeat{0.0};   // timeline beat at which the playing clip started
     std::atomic<int> auditionLane{-1}; // stable take-lane ID, published by audio at clip swap
+    std::atomic<bool> generatorPlayback{true}; // audio writes, Back to Arrangement reads
     std::atomic<bool> arrangementOn{true}; // false once a session clip took the track over
     // Automation override (Re-Enable Automation): bit n is set while the control with key n (automationOverrideKey) is
     // held by hand instead of following its lane. The "last written / wrote" tables are audio-thread-only.

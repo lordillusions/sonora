@@ -29,10 +29,11 @@ juce::AudioBuffer<float> bass(double frequency, double rate = 48000, double seco
     }
     return audio;
 }
-std::shared_ptr<const model::ResynthModel> analyze(const juce::AudioBuffer<float>& audio, double rate = 48000)
+std::shared_ptr<const model::ResynthModel> analyze(const juce::AudioBuffer<float>& audio, double rate = 48000,
+                                                   engine::ResynthFocus focus = engine::ResynthFocus::BassFirst)
 {
     std::atomic<bool> cancel{false}; std::atomic<float> progress{0};
-    const auto result = engine::analyzeResynth(audio, rate, "Own bass", cancel, progress);
+    const auto result = engine::analyzeResynth(audio, rate, "Own bass", cancel, progress, focus);
     if (! result.model) std::printf("    analysis: %s\n", result.error.c_str());
     REQUIRE(result.model); CHECK_NEAR(progress.load(), 1, 0); return result.model;
 }
@@ -77,6 +78,72 @@ TEST_CASE("resynth: continuous bass pitch, evolving harmonic amplitudes and anti
         CHECK(note.confidence > 0.8f);
     }
 }
+TEST_CASE("resynth: bass capture rejects louder accompaniment, neighbouring tones and noise")
+{
+    constexpr double rate = 48000, hz = 55;
+    constexpr int onset = 4800, length = 28800;
+    juce::AudioBuffer<float> mix(2, 48000);
+    const auto dry = bass(hz, rate, length / rate);
+    uint32_t random = 29;
+    for (int i = 0; i < mix.getNumSamples(); ++i)
+    {
+        random = random * 1664525u + 1013904223u;
+        const double t = i / rate;
+        const double phase = 2 * std::numbers::pi * t;
+        const float body = i >= onset && i < onset + length ? dry.getSample(0, i - onset) * 0.45f : 0;
+        const float noise = (float) ((double) random / 2147483648.0 - 1) * 0.18f;
+        const float bed = (float) (0.29 * std::sin(phase * 467) + 0.1 * std::sin(phase * 238) + 0.22 * std::sin(phase * 497)) + noise;
+        mix.setSample(0, i, bed + (float) (0.5 * std::sin(phase * 691)));
+        mix.setSample(1, i, bed + body);
+    }
+    const auto model = analyze(mix);
+    CHECK(model->analysisChannel == 1);
+    REQUIRE(model->notes.size() == 1);
+    const auto& note = model->notes.front();
+    CHECK_NEAR(note.root, 33, 0.12);
+    CHECK_NEAR(note.start, 0.1, 0.035);
+    CHECK_NEAR(note.end, 0.7, 0.035);
+    const auto& middle = note.frames[note.frames.size() / 2];
+    CHECK_NEAR(std::hypot(middle.cosine[0], middle.sine[0]), 0.225, 0.02);
+    CHECK_NEAR(std::hypot(middle.cosine[1], middle.sine[1]), 0.09, 0.025);
+    CHECK_NEAR(std::hypot(middle.cosine[2], middle.sine[2]), 0.045, 0.02);
+    const auto phase = [&](size_t h) { return std::atan2(-middle.sine[h], middle.cosine[h]); };
+    CHECK_NEAR(std::remainder(phase(1) - 2 * phase(0) - (0.4 + std::numbers::pi / 2), 2 * std::numbers::pi), 0, 0.22);
+    devices::Resynth instrument(model);
+    instrument.setParameter(devices::Resynth::FilterOn, 0);
+    const auto out = play(instrument, 33, 128);
+    CHECK(amplitude(out, 55) > 0.20);
+    CHECK(amplitude(out, 220) < 0.019); // accompaniment at 238 Hz must not become the fourth harmonic
+    CHECK(amplitude(out, 440) < 0.012);
+    CHECK(amplitude(out, 495) < 0.012);
+}
+
+TEST_CASE("resynth: isolated upper register falls back to the full pitch track")
+{
+    const auto model = analyze(bass(523.25, 96000), 96000);
+    REQUIRE(model->notes.size() == 1);
+    const auto& note = model->notes.front();
+    CHECK_NEAR(note.root, 72, 0.15);
+    const auto& middle = note.frames[note.frames.size() / 2];
+    CHECK_NEAR(std::hypot(middle.cosine[1], middle.sine[1]), 0.2, 0.03);
+}
+
+TEST_CASE("resynth: full range keeps notes from an isolated phrase spanning bass and lead registers")
+{
+    juce::AudioBuffer<float> phrase(1, 62400);
+    phrase.clear();
+    const auto low = bass(55), high = bass(440, 48000, 0.42);
+    phrase.copyFrom(0, 0, low, 0, 0, low.getNumSamples());
+    phrase.copyFrom(0, 38400, high, 0, 0, high.getNumSamples());
+    const auto focused = analyze(phrase);
+    REQUIRE(focused->notes.size() == 1);
+    CHECK_NEAR(focused->notes[0].root, 33, 0.12);
+    const auto full = analyze(phrase, 48000, engine::ResynthFocus::FullRange);
+    REQUIRE(full->notes.size() == 2);
+    CHECK_NEAR(full->notes[0].root, 33, 0.12);
+    CHECK_NEAR(full->notes[1].root, 69, 0.12);
+}
+
 TEST_CASE("resynth: silent invalid oversized and cancelled inputs fail without a partial model")
 {
     std::atomic<bool> cancel{false}; std::atomic<float> progress{0};
@@ -149,6 +216,7 @@ TEST_CASE("resynth: native creation capture save reopen undo and missing content
     model::EditHistory history; history.perform(*opened.song, model::insertDevice(0, device));
     devices::BuildContext build; auto synth = devices::createDevice(opened.song->tracks[0].devices[0], build); REQUIRE(synth);
     synth->setParameter(devices::Resynth::Noise, 0.3f);
+    synth->setParameter(devices::Resynth::AnalysisFocus, 1);
     synth->setParameter(devices::Resynth::Harmonic0 + 5, 0.4f); synth->setParameter(devices::Resynth::LfoDepth, 0.6f);
     devices::captureDeviceState(opened.song->tracks[0].devices[0], synth.get());
     const auto saved = io::saveAls(*opened.song, folder.getChildFile("Saved.als"));
@@ -160,6 +228,7 @@ TEST_CASE("resynth: native creation capture save reopen undo and missing content
     REQUIRE(native); CHECK(native->ready()); CHECK_NEAR(native->getParameter(devices::Resynth::Noise), 0.3, 1e-6);
     CHECK(native->model()->source.empty()); CHECK_NEAR(native->getParameter(devices::Resynth::Harmonic0 + 5), 0.4, 1e-6);
     CHECK_NEAR(native->getParameter(devices::Resynth::LfoDepth), 0.6, 1e-6);
+    CHECK_NEAR(native->getParameter(devices::Resynth::AnalysisFocus), 1, 0);
     CHECK(history.undo(*opened.song)); CHECK(opened.song->tracks[0].devices.empty()); CHECK(history.redo(*opened.song));
     auto broken = found; auto invalid = std::make_shared<model::NativeContent>(*found.nativeContent); invalid->data.clear(); broken.nativeContent = invalid;
     std::vector<std::string> warnings; build.log = &warnings; processor = devices::createDevice(broken, build);
@@ -238,6 +307,7 @@ TEST_CASE("resynth: note channels sustain bend panic and bounded release voices"
     midi.addEvent(juce::MidiMessage::controllerEvent(2, 64, 0), 0); run(); CHECK_NEAR(run(), 0, 0);
     for (int i = 0; i < 200; ++i) midi.addEvent(juce::MidiMessage::noteOn(1, i % 100 + 20, 1.0f), i % 512);
     CHECK(std::isfinite(run())); midi.addEvent(juce::MidiMessage::allSoundOff(1), 0); CHECK_NEAR(run(), 0, 0);
+    CHECK(synth.activeExample() == -1);
     synth.setParameter(devices::Resynth::Volume, std::numeric_limits<float>::quiet_NaN()); CHECK(std::isfinite(synth.getParameter(devices::Resynth::Volume)));
 }
 

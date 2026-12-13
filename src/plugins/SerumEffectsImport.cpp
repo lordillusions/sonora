@@ -108,7 +108,7 @@ std::optional<FieldLaw> fieldLaw(std::string_view key, std::string_view field)
 {
     using K = FieldLaw::Kind;
     const bool mixed = key == "FXDistortion" || key == "FXDelay" || key == "FXFilter" || key == "FXUtils" || key == "FXComp"
-                       || key == "FXPhaser" || key == "FXHyperD" || key == "FXReverb";
+                       || key == "FXPhaser" || key == "FXHyperD" || key == "FXReverb" || key == "FXConv";
     if (field == "kParamWet" && mixed) return FieldLaw{K::Linear, 0, 100};
     if (field == "kParamLevelOut" && key.starts_with("FX")) return FieldLaw{K::Linear, 0, 1};
     if (key == "FXDistortion" && field == "kParamDrive") return FieldLaw{K::Linear, 0, 100};
@@ -201,7 +201,9 @@ struct Parser
         else warn(where, "Enable sparse default is unverified for this type; native enabled default retained");
 
         const bool measuredMix = module.type == E::Type::Distortion || module.type == E::Type::Delay
-                                 || module.type == E::Type::Filter || module.type == E::Type::Utility || module.type == E::Type::Compressor || module.type == E::Type::Phaser || module.type == E::Type::HyperDimension || module.type == E::Type::Reverb;
+                                 || module.type == E::Type::Filter || module.type == E::Type::Utility || module.type == E::Type::Compressor
+                                 || module.type == E::Type::Phaser || module.type == E::Type::HyperDimension || module.type == E::Type::Reverb
+                                 || module.type == E::Type::Convolution;
         if (measuredMix)
         {
             if (const auto wet = get("kParamWet")) assign(module, "Mix", *wet / 100, where);
@@ -519,13 +521,19 @@ struct Parser
         {
             const auto* params = child(group, "plainParams");
             size_t total = 0;
+            bool hasCounts = false;
             for (size_t band = 0; band < 3; ++band)
             {
-                const auto count = finiteNumber(child(params, "kParamModuleCount" + std::to_string(band + 1)));
+                const auto* stored = child(params, "kParamModuleCount" + std::to_string(band + 1));
+                if (! stored) continue; // Empty bands may omit the zero count.
+                hasCounts = true;
+                const auto count = finiteNumber(stored);
                 if (! count || *count < 0 || *count > E::maxModules || std::floor(*count) < *count)
                 { warn(where, "Split3 count missing/invalid; splitter skipped without guessing child membership"); return std::nullopt; }
                 counts[band] = static_cast<size_t>(*count); total += counts[band];
             }
+            if (! hasCounts)
+            { warn(where, "Split3 counts missing; splitter skipped without guessing child membership"); return std::nullopt; }
             if (total > end - cursor)
             { warn(where, "Split3 counts exceed containing flat span; splitter skipped without consuming ordered remainder"); return std::nullopt; }
             if (depth > 0) warn(where, "nested Split3 count semantics beyond the observed shallow graph are unverified; guarded flat-span interpretation used");

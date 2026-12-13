@@ -2144,7 +2144,7 @@ void relocateFileRefs(XmlElement& root, const juce::File& base, const juce::File
     {
         auto* relative = child(&root, "RelativePath");
         auto* type = child(&root, "RelativePathType");
-        if (relative && type && type->getIntAttribute("Value") == 3)
+        if (relative && type && (type->getIntAttribute("Value") == 3 || type->getIntAttribute("Value") == 1)) // ALS-18: 1 = relative to the set
         {
             const auto name = relative->getStringAttribute("Value");
             if (keepCopied && ! name.isEmpty())
@@ -2258,6 +2258,34 @@ void collectSamples(XmlElement& root, const juce::File& project, const AlsSaveOp
             }
         }
     for (auto* descendant : root.getChildIterator()) collectSamples(*descendant, project, options, result);
+}
+
+// ALS-18: the reference app (12.4.6, its Log.txt) resolves a RelativePathType 3 reference only from a project folder (one
+// holding "Ableton Project Info") and does not fall back to Path, so every sample of a set saved anywhere else is "could not be
+// opened". Type 1 is relative to the set's own folder wherever that is, and falls back to Path when the relative one fails.
+// Sonora keeps a project-relative reference as type 3 in memory; on writing, a reference whose file is found from the set's
+// folder becomes type 1 (same RelativePath, so the folder stays movable in both apps) unless the folder is a Live project.
+// Path follows the file: a recording saved into a new project still named the Untitled scratch project it was made in.
+void anchorSetRelativeRefs(XmlElement& root, const juce::File& folder, bool liveProject)
+{
+    if (root.hasTagName("FileRef"))
+    {
+        auto* relative = child(&root, "RelativePath");
+        auto* type = child(&root, "RelativePathType");
+        const int kind = type ? type->getIntAttribute("Value") : 0;
+        if (relative && (kind == 1 || kind == 3) && relative->getStringAttribute("Value").isNotEmpty())
+        {
+            const auto file = folder.getChildFile(relative->getStringAttribute("Value"));
+            if (file.existsAsFile())
+            {
+                if (kind == 3 && ! liveProject) type->setAttribute("Value", 1);
+                auto* path = child(&root, "Path");
+                if (! path) path = root.createNewChildElement("Path");
+                if (path->getStringAttribute("Value") != file.getFullPathName()) path->setAttribute("Value", file.getFullPathName()); // a String: Path may hold a relative text
+            }
+        }
+    }
+    for (auto* descendant : root.getChildIterator()) anchorSetRelativeRefs(*descendant, folder, liveProject);
 }
 
 void relocateSamples(const model::Song& song, XmlElement& root, const juce::File& destination, bool keepCopied)
@@ -2401,6 +2429,7 @@ AlsSaveResult saveAls(const model::Song& song, const juce::File& destination, co
     if (options.copyProjectSamples) copyProjectSamples(document.getParentDirectory(), project, r);
     if (options.portableReferences || options.copyProjectSamples || options.collectAll) relocateSamples(song, *root, destination, options.copyProjectSamples);
     if (options.collectAll) collectSamples(*root, project, options, r);
+    anchorSetRelativeRefs(*root, project, project.getChildFile("Ableton Project Info").isDirectory()); // ALS-18
 
     if (destination == document && (destination == source || document.existsAsFile()))
     {

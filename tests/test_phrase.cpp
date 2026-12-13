@@ -94,6 +94,37 @@ std::set<int> pitchClasses(const std::vector<PhraseEvent>& events, double from, 
 }
 } // namespace
 
+TEST_CASE("phrase piano: three single notes and a chord follow harmony in every pattern cycle")
+{
+    auto state = defaultPhraseState();
+    state.progression = progression({{0, 4}, {5, 4}, {6, 4}, {0, 4}});
+    const auto chords = chordsOf(state.progression);
+    auto live = liveFor(PhrasePart::Piano);
+    const auto& pattern = state.part(live.part).slots[0];
+    const double closeAt = pattern.lastNoteStep() * pattern.stepBeats();
+    for (double start : {0.0, 8.0})
+    {
+        const auto notes = render(state, live, chords, start, start + 8);
+        REQUIRE(notes.size() == 6);
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto& note = notes[i];
+            const auto active = state.progression.at(note.beat + 1e-9);
+            const auto tones = chordTones(state.progression.slots[(size_t) active.index].chord, live.key, live.scale);
+            CHECK(tones.contains(note.pitch));
+            CHECK(note.beat + note.length <= active.end + 1e-9);
+            if (i < 3) CHECK(note.beat < start + closeAt);
+            else CHECK_NEAR(note.beat, start + closeAt, 1e-9);
+        }
+        const auto closing = chordTones(state.progression.chordAt(start + closeAt), live.key, live.scale);
+        CHECK(pitchClasses(notes, start + closeAt, start + 8).size() == (size_t) closing.count);
+    }
+    live.density = 0.25f;
+    const auto sparse = render(state, live, chords, 0, 8);
+    REQUIRE(sparse.size() == 3);
+    CHECK_NEAR(sparse.front().beat, closeAt, 1e-9);
+}
+
 TEST_CASE("phrase engine: one span, beat-sized spans and random spans give the same notes; the form loops exactly")
 {
     auto state = defaultPhraseState();
@@ -264,7 +295,7 @@ TEST_CASE("phrase generators: every part and style over 20 seeds stays in the sc
                     REQUIRE(last >= 0);
                     if (part == PhrasePart::Arp) CHECK(pat.steps[(size_t) last].tone % 3 != 0);
                     if (part == PhrasePart::Stabs) CHECK(pat.steps[(size_t) last].top % 3 != 0);
-                    if (part != PhrasePart::Bass) CHECK(grid::positionIn(last * pat.stepBeats(), 1.0) > 1e-9);
+                    if (part == PhrasePart::Arp || part == PhrasePart::Stabs) CHECK(grid::positionIn(last * pat.stepBeats(), 1.0) > 1e-9);
                     // The answer closes on the root on a strong step and keeps the first half's rhythm.
                     phraseAnswer(state, part, 0, 1);
                     const auto& answer = ps.slots[1];
@@ -723,6 +754,32 @@ TEST_CASE("phrase device: a follower plays the leader's chords; a new leader tak
     CHECK(link.leader(3) == 0);
 }
 
+TEST_CASE("phrase piano: linked rendering uses the leader's key and chords without changing the leader")
+{
+    HarmonyLink link;
+    DeviceRig leader(48000, &link), piano(48000, &link);
+    auto harmony = leader.phrase.state();
+    harmony.progression = progression({{0, 4}, {5, 4}});
+    leader.phrase.setState(harmony);
+    leader.phrase.setParameter(Phrase::Key, 9);
+    leader.phrase.setParameter(Phrase::LinkChannel, 1);
+    leader.run(512);
+    const auto leaderId = link.leader(0);
+    REQUIRE(leaderId != 0);
+    piano.phrase.setParameter(Phrase::Part, (float) PhrasePart::Piano);
+    piano.phrase.setParameter(Phrase::Chords, Phrase::FromLink);
+    piano.phrase.setParameter(Phrase::LinkChannel, 1);
+    piano.run(512);
+    CHECK(piano.phrase.keyInUse() == 9);
+    const auto leadNotes = leader.phrase.renderNotes({}, 0, 8, 138);
+    CHECK(! leadNotes.empty());
+    const auto accompaniment = piano.phrase.renderNotes({}, 0, 8, 138);
+    REQUIRE(accompaniment.size() == 6);
+    for (const auto& note : accompaniment)
+        CHECK(chordTones(harmony.progression.chordAt(note.start), 9, kMinor).contains(note.pitch));
+    CHECK(link.leader(0) == leaderId);
+}
+
 TEST_CASE("phrase device: MIDI In plays the held triad, then another; Latch keeps it; the old chord does not ring on")
 {
     DeviceRig rig;
@@ -756,6 +813,28 @@ TEST_CASE("phrase device: MIDI In plays the held triad, then another; Latch keep
     for (const auto& e : latched.ons()) late |= e.at > 2 * bar;
     CHECK(late);
     CHECK(latched.phrase.heldChord().count == 3);
+}
+
+TEST_CASE("phrase device: transport Stop clears a latched chord and accepts a fresh gesture while stopped")
+{
+    DeviceRig rig;
+    rig.phrase.setParameter(Phrase::Chords, Phrase::FromMidi);
+    rig.phrase.setParameter(Phrase::Latch, 1);
+    rig.input.push_back({0, juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100)});
+    rig.input.push_back({512, juce::MidiMessage::noteOff(1, 60)});
+    rig.run(2048);
+    REQUIRE(! rig.ons().empty());
+    REQUIRE(rig.phrase.heldChord().count > 0);
+    const auto stop = rig.clock;
+    rig.playing = false;
+    rig.run(stop + (int64_t) (2 * rig.perBeat()));
+    CHECK(rig.phrase.heldChord().count == 0);
+    for (const auto& note : rig.out)
+        if (note.at >= stop) CHECK(! note.on);
+    const auto before = rig.ons().size();
+    rig.input.push_back({rig.clock, juce::MidiMessage::noteOn(1, 65, (juce::uint8) 100)});
+    rig.run(rig.clock + 1024);
+    CHECK(rig.ons().size() > before);
 }
 
 TEST_CASE("phrase device: To Clip equals what the device plays; in MIDI In mode the clip's notes are the chords")
@@ -834,6 +913,14 @@ TEST_CASE("phrase device: state round trips (native content, .als, VST3 state, s
     PhraseState decoded;
     std::string error;
     REQUIRE(Phrase::decodeState(bytes.data(), bytes.size(), decoded, error));
+    CHECK(decoded == s);
+    // Version 1 had exactly the same payload through Bass, followed by EOF.
+    size_t pianoBytes = 1 + kPhraseFormMax + 10 + 4 + 4 + 4;
+    for (const auto& slot : s.part(PhrasePart::Piano).slots) pianoBytes += 18 + (size_t) slot.length * 11;
+    auto legacy = bytes;
+    legacy.resize(legacy.size() - pianoBytes);
+    legacy[4] = 1;
+    REQUIRE(Phrase::decodeState(legacy.data(), legacy.size(), decoded, error));
     CHECK(decoded == s);
     auto damaged = bytes;
     damaged.resize(damaged.size() / 2);

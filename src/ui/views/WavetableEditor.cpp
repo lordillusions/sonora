@@ -246,6 +246,7 @@ public:
     std::string compactLabel;
     std::function<std::string(float)> valueText; // overrides the parameter's own format (e.g. degrees)
     std::function<void(int slot)> onRingHover;    // slot under the pointer / being dragged, -1 none
+    std::function<void(int slot)> onShowInMatrix;
     float plainAt(float n) const
     {
         n = std::clamp(n, 0.0f, 1.0f);
@@ -468,13 +469,15 @@ private:
     {
         namespace R = devices::wavetable_routing;
         const auto current = R::direction(*processor_, slot);
-        const std::vector<std::string> labels{std::string(current == R::Direction::Forward ? "✓ " : "") + "Forward (unipolar, up)",
+        std::vector<std::string> labels{std::string(current == R::Direction::Forward ? "✓ " : "") + "Forward (unipolar, up)",
                                               std::string(current == R::Direction::Backward ? "✓ " : "") + "Backward (unipolar, down)",
                                               std::string(current == R::Direction::Both ? "✓ " : "") + "Both Sides (bipolar)",
                                               "Remove " + std::string(W::sourceName((int) std::lround(processor_->getParameter(W::modParam(slot, W::ModSource))))) + " Modulation"};
+        if (onShowInMatrix) labels.push_back("Show in Matrix");
         auto* processor = processor_;
         showChoiceMenu(*this, labels, [this, processor, slot](int choice) {
             namespace R2 = devices::wavetable_routing;
+            if (choice == 4 && onShowInMatrix) { onShowInMatrix(slot); return; }
             if (choice >= 0 && choice < 3) R2::apply(*processor, R2::setDirection(*processor, slot, static_cast<R2::Direction>(choice)));
             if (choice == 3) R2::apply(*processor, R2::disconnect(slot));
             repaint();
@@ -487,13 +490,19 @@ private:
         for (const auto& route : routes) labels.push_back("Remove " + std::string(W::sourceName(route.source)) + " → " + target);
         labels.push_back("Remove All Modulation");
         labels.push_back("Return to Default");
+        if (onShowInMatrix)
+            for (const auto& route : routes)
+                labels.push_back(routes.size() == 1 ? "Show in Matrix" : "Show " + std::string(W::sourceName(route.source)) + " in Matrix");
         auto* processor = processor_; const int parameter = parameter_;
         std::vector<int> slots; for (const auto& route : routes) slots.push_back(route.slot);
         showChoiceMenu(*this, labels, [this, processor, parameter, slots](int choice) {
             namespace R = devices::wavetable_routing;
-            if (choice >= 0 && (size_t) choice < slots.size()) R::apply(*processor, R::disconnect(slots[(size_t) choice]));
-            else if ((size_t) choice == slots.size()) for (const int slot : slots) R::apply(*processor, R::disconnect(slot));
-            else if ((size_t) choice == slots.size() + 1) processor->setParameter(parameter, processor->parameters()[(size_t) parameter].defaultValue);
+            const int count = static_cast<int>(slots.size());
+            if (choice >= 0 && choice < count) R::apply(*processor, R::disconnect(slots[(size_t) choice]));
+            else if (choice == count) for (const int slot : slots) R::apply(*processor, R::disconnect(slot));
+            else if (choice == count + 1) processor->setParameter(parameter, processor->parameters()[(size_t) parameter].defaultValue);
+            else if (const int route = choice - (count + 2); onShowInMatrix && route >= 0 && route < count)
+            { onShowInMatrix(slots[(size_t) route]); return; }
             repaint();
         });
     }
@@ -692,6 +701,8 @@ private:
 std::pair<S, int> sectionFor(int parameter)
 {
     if (parameter >= W::ParameterCount) return {S::Effects, 0};
+    if (parameter == W::HoldLegatoVelocity) return {S::Main, 0};
+    if (parameter >= W::FilterK35Start) return {S::Filters, parameter - W::FilterK35Start};
     if (parameter >= W::LfoTypeStart) return {S::Lfos, parameter - W::LfoTypeStart};
     if (parameter == W::NoiseTypeParam) return {S::Noise, 0};
     if (parameter >= W::ArpStart) return {S::Main, 0};
@@ -934,6 +945,7 @@ void WavetableEditor::buildControls()
         if (section == Section::Oscillators && (int) p < W::FilterStart && ((int) p - W::OscStart) % W::OscParams == W::RouteFilter1) toggleLabel = "F1";
         if (section == Section::Oscillators && (int) p < W::FilterStart && ((int) p - W::OscStart) % W::OscParams == W::RouteFilter2) toggleLabel = "F2";
         if ((int) p == W::arpParam(W::ArpOn)) toggleLabel = "ON";
+        if ((int) p >= W::FilterK35Start && (int) p < W::HoldLegatoVelocity) toggleLabel = "K35";
         Widget* control = info.isToggle ? static_cast<Widget*>(add<ParameterToggle>(processor_, (int) p, toggleLabel))
                           : ! info.choices.empty() ? static_cast<Widget*>(add<ParameterChoice>(processor_, (int) p))
                                                    : static_cast<Widget*>(add<PanelKnob>(info.name, parameterSource(processor_, (int) p), processor_, (int) p));
@@ -943,7 +955,9 @@ void WavetableEditor::buildControls()
         if (auto* toggle = dynamic_cast<ParameterToggle*>(control); toggle && section == Section::Lfos && (int) p < W::ModStart
             && ((int) p - W::LfoStart) % W::LfoParams == W::SyncOn)
             toggle->onChange = [this] { layout(); repaint(); }; // BPM <-> HZ swaps the RATE knob
-        if (auto* choice = dynamic_cast<ParameterChoice*>(control); choice && (int) p >= W::LfoTypeStart && (int) p < W::ParameterCount)
+        if (auto* toggle = dynamic_cast<ParameterToggle*>(control); toggle && (int) p >= W::FilterK35Start && (int) p < W::HoldLegatoVelocity)
+            toggle->onChange = [this] { layout(); repaint(); };
+        if (auto* choice = dynamic_cast<ParameterChoice*>(control); choice && (int) p >= W::LfoTypeStart && (int) p < W::FilterK35Start)
             choice->onChange = [this] { layout(); repaint(); }; // chaos types hide the curve Shape menu
         if (auto* choice = dynamic_cast<ParameterChoice*>(control); choice && section == Section::Media
             && ((int) p - W::MediaStart) % W::MediaParams == W::MediaMode)
@@ -1294,6 +1308,12 @@ void WavetableEditor::importOscillator(int oscillator, bool media)
 
 void WavetableEditor::tag(Widget* widget, int parameter)
 {
+    if (auto* knob = dynamic_cast<PanelKnob*>(widget))
+        knob->onShowInMatrix = [this](int slot) {
+            ringTip_ = {};
+            selectWorkflow(Page::Matrix);
+            modulationEditor_->revealSlot(slot);
+        };
     const auto info = processor_->parameters()[(size_t) parameter];
     if (chain_ < 0)
     {
@@ -1857,6 +1877,8 @@ void WavetableEditor::layout()
     for (auto* widget : mediaImport_) widget->visible = false;
     for (int oscillator = 0; oscillator < W::kOscillators; ++oscillator)
         mediaModes_[(size_t) oscillator] = (int) std::lround(processor_->getParameter(W::mediaParam(oscillator, W::MediaMode)));
+    for (int filter = 0; filter < W::kFilters; ++filter)
+        k35Enabled_[(size_t) filter] = processor_->getParameter(W::filterK35Param(filter)) >= 0.5f;
     for (auto* widget : filterMore_) widget->visible = false;
     for (auto* widget : fxBusButtons_) widget->visible = false;
     for (auto* widget : fxBandButtons_) widget->visible = false;
@@ -2045,7 +2067,10 @@ void WavetableEditor::layoutFilter(int filter, Rect r)
 {
     // Header (power, title, type), response plot, then Cutoff / Resonance / Drive / Mix on one row.
     showControl(W::filterParam(filter, W::FilterOn), {r.x + 6, r.y + 5, 14, 16});
-    showControl(W::filterParam(filter, W::FilterMode), {r.x + 3, r.y + 27, r.w - 6, 21}, true);
+    showControl(W::filterK35Param(filter), {r.right() - 36, r.y + 27, 32, 21});
+    const int typeControl = W::filterParam(filter, k35Enabled_[(size_t) filter] ? W::FilterMorph : W::FilterMode);
+    showControl(typeControl, {r.x + 3, r.y + 27, r.w - 43, 21}, true);
+    if (auto* knob = dynamic_cast<PanelKnob*>(controls_[(size_t) typeControl].widget)) knob->compactLabel = "SHAPE";
     const auto plot = filterPlot(filter);
     const float cell = (r.w - 8) / 4, top = plot.bottom() + 2, h = r.bottom() - 2 - top;
     const std::array<std::pair<W::FilterParam, const char*>, 4> knobs{{{W::Cutoff, "CUTOFF"}, {W::Resonance, "RES"}, {W::Drive, "DRIVE"}, {W::FilterMix, "MIX"}}};
@@ -2103,6 +2128,7 @@ void WavetableEditor::layoutDashboard()
         for (int parameter = 0; parameter < W::OscStart; ++parameter)
             if (parameter != W::NoiseColor || generatedNoise()) parameters.push_back(parameter);
         for (int parameter = 0; parameter < W::VoiceModeParams; ++parameter) parameters.push_back(W::voiceModeParam((W::VoiceModeParam) parameter));
+        parameters.push_back(W::HoldLegatoVelocity);
         parameters.push_back(W::SubPhase); parameters.push_back(W::SubContinuous);
         int count = 0;
         for (const int parameter : parameters)
@@ -2603,6 +2629,7 @@ void WavetableEditor::paintFilter(SkCanvas& canvas, int filter, Rect plot)
         resonance = std::clamp(resonance + liveAmount(W::Filter1Resonance + filter), 0.0f, 1.0f);
     }
     const int mode = (int) std::lround(processor_->getParameter(W::filterParam(filter, W::FilterMode)));
+    const bool k35 = k35Enabled_[(size_t) filter];
     for (int i = 1; i < 4; ++i) paint::line(canvas, plot.x, plot.y + (float) i * plot.h / 4, plot.right(), plot.y + (float) i * plot.h / 4, paint::withAlpha(kLine, 90));
     SkPathBuilder path;
     for (int i = 0; i <= 100; ++i)
@@ -2612,7 +2639,8 @@ void WavetableEditor::paintFilter(SkCanvas& canvas, int filter, Rect plot)
         float response = mode <= W::Low24 ? low : mode <= W::High24 ? high : mode == W::BandPass ? 4 * low * high : mode == W::Notch ? 1 - 3.7f * low * high : low * 0.5f + high * 0.5f;
         if (mode == W::Low24 || mode == W::High24) response *= response;
         const float var = processor_->getParameter(W::filterParam(filter, W::FilterMorph));
-        if (W::isMeasuredSvfFilter(mode))
+        if (k35) response = dsp::K35Filter::magnitude(frequency, cutoff, resonance, var);
+        else if (W::isMeasuredSvfFilter(mode))
             response = dsp::MeasuredSvfFilter::magnitude(mode - W::SerumLow6, frequency, cutoff, resonance, var);
         else if (W::isMeasuredMultiFilter(mode))
             response = dsp::MeasuredMultiFilter::magnitude(mode - W::SerumPeak12, frequency, cutoff, resonance, var);
@@ -3937,6 +3965,9 @@ void WavetableEditor::paintCurveSource(SkCanvas& canvas)
 }
 void WavetableEditor::tick()
 {
+    for (int filter = 0; filter < W::kFilters; ++filter)
+        if (k35Enabled_[(size_t) filter] != (processor_->getParameter(W::filterK35Param(filter)) >= 0.5f))
+        { layout(); break; }
     for (int oscillator = 0; oscillator < W::kOscillators; ++oscillator)
         if (mediaModes_[(size_t) oscillator] != (int) std::lround(processor_->getParameter(W::mediaParam(oscillator, W::MediaMode))))
         { layout(); break; }

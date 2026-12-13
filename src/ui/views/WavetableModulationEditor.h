@@ -72,6 +72,7 @@ public:
     std::vector<int> visibleSlots() const;
     const ViewState& viewState() const { return view_; }
     void restoreViewState(ViewState);
+    void revealSlot(int slot);
     // The caller can supply a target chooser; the default is a grouped native popup.
     std::function<void(const std::vector<Target>&, const std::string& current,
                        std::function<void(std::string)>)> onChooseDestination;

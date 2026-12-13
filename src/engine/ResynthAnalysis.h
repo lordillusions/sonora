@@ -5,6 +5,8 @@
 
 namespace sonora::engine
 {
+enum class ResynthFocus { BassFirst, FullRange };
+
 struct ResynthAnalysisResult
 {
     std::shared_ptr<const model::ResynthModel> model;
@@ -14,6 +16,7 @@ struct ResynthAnalysisResult
 };
 // Worker only. Input is bounded before any analysis storage is allocated.
 ResynthAnalysisResult analyzeResynth(const juce::AudioBuffer<float>&, double sampleRate, const std::string& name,
-                                    const std::atomic<bool>& cancel, std::atomic<float>& progress);
+                                    const std::atomic<bool>& cancel, std::atomic<float>& progress,
+                                    ResynthFocus focus = ResynthFocus::BassFirst);
 std::vector<model::MidiNote> resynthPhrase(const model::ResynthModel&, double beatsPerSecond);
 } // namespace sonora::engine

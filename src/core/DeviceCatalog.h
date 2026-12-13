@@ -3,8 +3,9 @@
 // Source of truth for the names: the schema shipped with Live
 // (Contents/App-Resources/Schema/12.0_*.txt) and real .als files. See docs/ALS_FORMAT.md.
 
-#include <string_view>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace sonora::model
 {
@@ -37,6 +38,9 @@ bool isMidiOnly(const Track& track);
 const CatalogEntry* findCatalogEntry(std::string_view xmlTag);
 std::span<const CatalogEntry> deviceCatalog();
 std::string_view deviceCategory(const CatalogEntry& entry);
+
+// Current display name for saved Prism patches and native devices from before the rename.
+std::string prismDisplayName(std::string_view savedName);
 
 // The device a browser entry inserts into a set saved with `schemaVersion` (the header's MinorVersion): the browser's
 // Auto Filter is the reference's 12.4 device (AutoFilter2); a set from Live 11 gets the legacy AutoFilter instead, because

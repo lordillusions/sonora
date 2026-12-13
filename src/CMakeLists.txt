@@ -50,6 +50,7 @@ add_library(sonora_core STATIC
     core/Edit.cpp
     core/DeviceGroups.cpp
     core/DrumFill.cpp
+    core/Production.cpp
     core/Harmony.cpp
     core/GeneratorClip.cpp
     core/PhraseEngine.cpp
@@ -224,7 +225,12 @@ set_target_properties(sonora_plugin_scanner PROPERTIES RUNTIME_OUTPUT_DIRECTORY 
 add_dependencies(sonora_engine sonora_plugin_scanner)
 
 # ------------------------------------------------------------------ ui
-add_library(sonora_control STATIC control/ControlService.cpp control/Inspect.cpp control/EditCommands.cpp control/LiveActions.cpp control/DeviceControl.cpp control/SerumLead.cpp control/HostedParameters.cpp)
+set(_sonoraProductionFactory "${CMAKE_SOURCE_DIR}/resources/production/factory.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sonoraProductionFactory}")
+file(READ "${_sonoraProductionFactory}" SONORA_PRODUCTION_FACTORY_JSON)
+configure_file(control/ProductionFactory.h.in generated/ProductionFactory.h @ONLY)
+add_library(sonora_control STATIC control/ControlService.cpp control/Inspect.cpp control/EditCommands.cpp control/LiveActions.cpp control/DeviceControl.cpp control/SerumLead.cpp control/HostedParameters.cpp control/ProductionEdits.cpp control/ProductionPresets.cpp control/ProductionHarmonyEdits.cpp control/ProductionVoices.cpp)
+target_include_directories(sonora_control PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 if(WIN32)
     target_sources(sonora_control PRIVATE control/LocalEndpointUnsupported.cpp)
 else()

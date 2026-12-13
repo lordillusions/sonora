@@ -238,7 +238,8 @@ private:
     void renderClips(TrackNode& node, const BlockSegment* segs, int numSegs, double tempo);
     // Arrangement + session clips of one track, including quantised launches / stops (ENG-6).
     void renderTrackClips(TrackNode& node, TrackControls& ctl, const BlockSegment* segs, int numSegs, double tempo,
-                          const Transport::BlockStart& bs, int numSamples, const Recorder::CaptureRange* ranges = nullptr);
+                          const Transport::BlockStart& bs, int numSamples, devices::HostInfo& trackHost,
+                          const Recorder::CaptureRange* ranges);
 
     plugins::PluginHost& host_;
     midi::MidiManager& midi_;

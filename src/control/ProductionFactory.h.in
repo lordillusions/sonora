@@ -1,0 +1,6 @@
+#pragma once
+
+namespace sonora::control
+{
+inline constexpr auto productionFactoryJson = R"sonora_preset(@SONORA_PRODUCTION_FACTORY_JSON@)sonora_preset";
+}

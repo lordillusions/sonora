@@ -323,7 +323,7 @@ TEST_CASE("recovery: an autosaved set with a take recorded after the last save r
     CHECK(reopened.song->patchSourcePath.empty());
     REQUIRE(reopened.song->tracks[(size_t) audioTrack].arrangementClips.size() == 1);
     const auto& ref = reopened.song->tracks[(size_t) audioTrack].arrangementClips[0].sample;
-    CHECK(ref.relativePathType == 3);
+    CHECK(ref.relativePathType == 1); // relative to the set: its folder is not a Live project (ALS-18)
     CHECK(ref.relativePath == "Samples/Recorded/take.wav");
     CHECK(io::resolveSamplePath(*reopened.song, ref) == take.getFullPathName().toStdString());
 

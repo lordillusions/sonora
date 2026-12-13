@@ -356,6 +356,6 @@ TEST_CASE("replace sample: scopes, warp markers and names follow the reference, 
     CHECK(io::resolveSamplePath(*loaded.song, reloaded.slots[0].clip->sample) == newKick.getFullPathName().toStdString());
     CHECK(reloaded.arrangementClips[0].lengthSamples == 88200);
     CHECK(reloaded.arrangementClips[0].sample.relativePath == "Samples/Kick 2.wav"); // project-relative, like Collect All
-    CHECK(reloaded.arrangementClips[0].sample.relativePathType == 3);
+    CHECK(reloaded.arrangementClips[0].sample.relativePathType == 1); // relative to the set: not a Live project folder (ALS-18)
     folder.deleteRecursively();
 }

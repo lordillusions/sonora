@@ -505,12 +505,13 @@ bool validateIdentity(const SerumValue& value, std::string& error, SerumDocument
     if (product == nullptr || product->text() == nullptr || (*product->text() != "Serum2" && *product->text() != "Serum2FX"))
     { error = "unsupported Serum state product"; return false; }
     const auto* version = value.find("version");
+    const auto number = version != nullptr ? version->number() : std::nullopt;
     if (kind == SerumDocumentKind::HostedState)
     {
         const auto* component = value.find("component");
         if (component == nullptr || component->text() == nullptr || (*component->text() != "processor" && *component->text() != "controller"))
         { error = "unsupported Serum state component"; return false; }
-        if (version == nullptr || version->number() != std::optional<double>{9.0})
+        if (! number || *number < 9 || *number > 11 || std::floor(*number) < *number)
         { error = "unsupported Serum state format version"; return false; }
     }
     else
@@ -518,8 +519,8 @@ bool validateIdentity(const SerumValue& value, std::string& error, SerumDocument
         const auto* fileType = value.find("fileType");
         if (fileType == nullptr || fileType->text() == nullptr || *fileType->text() != "SerumPreset")
         { error = "unsupported Serum preset file type"; return false; }
-        const auto number = version != nullptr ? version->number() : std::optional<double>();
-        if (! number || *number < 3 || *number > 7 || std::floor(*number) < *number)
+        // Splice's Serum 2 presets also use versions 8–10 of this container.
+        if (! number || *number < 3 || *number > 10 || std::floor(*number) < *number)
         { error = "unsupported Serum preset format version"; return false; }
     }
     const auto* productVersion = value.find("productVersion");

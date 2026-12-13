@@ -63,6 +63,8 @@ tables the dispatcher uses; a live action appears only when the host supplies it
 | `history.step` | mutation | `direction: undo/redo`, `expectedLabel` | Undo/redo the application history, only when `expectedLabel` equals the label `status.get` reports (`undo_conflict` otherwise). |
 | `history.undo` | mutation | `undoToken` | Undo only if the agent edit is still the latest unchanged state. |
 | `workflow.serum_supersaw` | mutation | `root: "D#"`, `mode: "minor"`, `bars: 4`, `startBeat` | Prepare the qualified real Serum patch and insert a new MIDI track with 12 notes over 16 beats. |
+| `production.catalog` | query | none | Resolved arrangement, bass and factory melodic preset IDs. |
+| `workflow.production` | mutation | `action` and fields below | Apply an editable production preset to an existing 4/4 set in one undo step. The native Production menu calls the same workflow. |
 | `mixer.set` | live | `trackId` (track, return or main), `gainDb?` -70..6, `pan?` -1..1, `muted?`, `solo?`, `armed?`, `sends?` [{`sendIndex`, `gainDb` -70..0}] | Writes the live mixer exactly as the UI does. `automation_conflict` when the control has an envelope. |
 | `devices.set_enabled` | live | `trackId`, `deviceId`, `enabled` | The device power button (top-level device, tracks/returns/main). |
 | `transport.set` | live | `action?` play/stop/continue/return_to_start, `positionBeats?`, `metronome?` | Mirrors the Play/Stop/Continue/Return menu handlers. Asynchronous: read `status.get`. |
@@ -168,6 +170,25 @@ ruler gestures and menus build the same `model::Op`s through `ui/Locators.cpp`.
 All edits are rejected while recording/draining or during export/device state work. Dry-run prepare/commit, durable
 jobs, nested plugin writes and remote access remain future work (see "Not exposed").
 A missing device currently returns an empty parameter list rather than implying a writable target.
+
+### Production presets (PLG-32)
+
+Read `production.catalog` for arrangement `styles`, `bassGrooves` and `voicePresets`; IDs include validated custom files loaded at startup
+or through Production > Reload Production Presets. The `workflow.production` mutation takes one of these shapes.
+
+- `{action: "markers" | "template", style, startBeat}`. Adds locators and optionally appends eight starter tracks.
+- `{action: "bass_groove", groove, trackId, startBeat}`. Adds a four-bar loop on a MIDI track with four free bars.
+- `{action: "replace_bass", groove, trackId}`. Rewrites existing Arrangement clips on one MIDI track. Keeps the run of
+  sections, bases the pitch on the lowest sounding note in each bar, and preserves empty bars and Session clips.
+
+- `{action: "set_key", root, scale}`. Applies the chosen pitch class (C = 0 through B = 11) and scale index (0–34)
+  across the template's bass, lead, arpeggio and atmosphere MIDI in Arrangement and Session.
+- `{action: "voice_preset", preset, trackId}`. Replaces the matching template lead, arp or atmosphere instrument and its
+  active MIDI phrases in one edit. Use the preset and part IDs from the catalog and the track ID from inspect.
+
+Pass a 4/4 bar start in quarter-note beats (0, 4, 8, …) for placement actions. Existing locators at matching boundaries
+stay in place, and the set's current tempo and key are kept. The receipt includes `startBeat`, `endBeat`, `trackIds`,
+new `locatorIds`, `skippedLocators` and `clipsChanged` for a bass swap. See [the workflow guide](../PRODUCTION.md).
 
 ### Native instruments, effects and rack controls
 

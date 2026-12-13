@@ -32,7 +32,9 @@ const char* sampleScopeLabel(SampleScope scope)
 bool sameSampleFile(const FileRef& a, const FileRef& b)
 {
     if (! a.absolutePath.empty() && a.absolutePath == b.absolutePath) return true;
-    return a.relativePathType == 3 && b.relativePathType == 3 && ! a.relativePath.empty() && a.relativePath == b.relativePath;
+    // Type 3 (project) and 1 (relative to the set, what a set saved outside a Live project holds, ALS-18) both name a place in the set's folder.
+    const auto inSetFolder = [](const FileRef& r) { return (r.relativePathType == 3 || r.relativePathType == 1) && ! r.relativePath.empty(); };
+    return inSetFolder(a) && inSetFolder(b) && a.relativePath == b.relativePath;
 }
 
 std::vector<ClipLocation> clipsUsingSample(const Song& song, ClipLocation location, SampleScope scope)

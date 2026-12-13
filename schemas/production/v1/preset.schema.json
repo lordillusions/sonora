@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sonora production preset version 1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "mode", "id", "name", "family", "bpm", "root", "scale", "groove", "peakGroove", "harmony", "sections"],
+      "properties": {
+        "version": { "const": 1 },
+        "kind": { "const": "arrangement" },
+        "mode": { "const": "psytrance" },
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/label" },
+        "family": { "enum": ["full_on", "progressive_psy", "progressive_trance"] },
+        "bpm": { "type": "number", "minimum": 80, "maximum": 220 },
+        "root": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "scale": { "type": "integer", "minimum": 0, "maximum": 34 },
+        "groove": { "$ref": "#/$defs/id" },
+        "peakGroove": { "$ref": "#/$defs/id" },
+        "harmony": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": { "type": "integer", "minimum": 0, "maximum": 6 }
+        },
+        "sections": {
+          "type": "array", "minItems": 2, "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "role", "bars", "color"],
+            "properties": {
+              "name": { "$ref": "#/$defs/label" },
+              "role": { "enum": ["intro", "groove", "theme", "break", "build", "drop", "climax", "outro"] },
+              "bars": { "type": "integer", "minimum": 4, "maximum": 128, "multipleOf": 4 },
+              "color": { "type": "integer", "minimum": 0, "maximum": 69 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "mode", "id", "name", "beats", "steps"],
+      "properties": {
+        "version": { "const": 1 },
+        "kind": { "const": "bass" },
+        "mode": { "const": "psytrance" },
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/label" },
+        "beats": { "enum": [1, 2, 4] },
+        "steps": {
+          "type": "array", "minItems": 1, "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tick", "length", "velocity", "octave"],
+            "properties": {
+              "tick": { "type": "integer", "minimum": 1, "maximum": 191 },
+              "length": { "type": "integer", "minimum": 1, "maximum": 47 },
+              "velocity": { "type": "integer", "minimum": 1, "maximum": 127 },
+              "octave": { "type": "integer", "minimum": 0, "maximum": 2 }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" },
+    "label": { "type": "string", "minLength": 1, "maxLength": 80 }
+  }
+}

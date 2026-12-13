@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "kind": "bass",
+  "mode": "psytrance",
+  "id": "my_rolling_variation",
+  "name": "My Rolling Variation",
+  "beats": 2,
+  "steps": [
+    {"tick": 12, "length": 8, "velocity": 106, "octave": 0},
+    {"tick": 24, "length": 10, "velocity": 94, "octave": 0},
+    {"tick": 36, "length": 8, "velocity": 86, "octave": 0},
+    {"tick": 72, "length": 8, "velocity": 110, "octave": 0},
+    {"tick": 84, "length": 8, "velocity": 94, "octave": 1}
+  ]
+}

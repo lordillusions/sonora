@@ -249,7 +249,7 @@ TEST_CASE("collect all and save: external samples move into Samples/Imported and
     auto again = io::loadAls(destination);
     REQUIRE(again);
     const auto& ref = again.song->tracks[2].arrangementClips[0].sample;
-    CHECK(ref.relativePathType == 3);
+    CHECK(ref.relativePathType == 1); // relative to the set: the folder is not a Live project (ALS-18)
     CHECK(ref.relativePath == "Samples/Imported/kick.wav");
     CHECK(io::resolveSamplePath(*again.song, ref) == copy.getFullPathName().toStdString());
 
@@ -301,9 +301,186 @@ TEST_CASE("save as keeps a project's recordings with it and references stay rela
     auto again = io::loadAls(destination);
     REQUIRE(again);
     const auto& ref = again.song->tracks[2].arrangementClips[0].sample;
-    CHECK(ref.relativePathType == 3);
+    CHECK(ref.relativePathType == 1); // relative to the set: the folder is not a Live project (ALS-18)
     CHECK(ref.relativePath == "Samples/Recorded/take.wav");
     CHECK(! io::resolveSamplePath(*again.song, ref).empty());
+}
+
+// ALS-18. The reference app (12.4.6, read from its Log.txt) opens a RelativePathType 3 sample only from a Live project
+// folder (one holding "Ableton Project Info") and does not fall back to Path: every sample of a Sonora-saved project was
+// "could not be opened". Relative type 1 resolves from the set's folder anywhere and falls back to Path.
+namespace
+{
+struct SavedFileRef
+{
+    int type = -1;
+    juce::String relative, path;
+};
+
+// The sample references of a saved set that name `take.wav`, read from its XML (what the reference app reads).
+std::vector<SavedFileRef> savedTakeRefs(const juce::File& set)
+{
+    std::string error;
+    auto dom = io::readAlsDom(set, error);
+    REQUIRE(dom != nullptr);
+    std::vector<SavedFileRef> refs;
+    std::function<void(const juce::XmlElement&)> visit = [&](const juce::XmlElement& e) {
+        if (e.hasTagName("FileRef") && e.getChildByName("Path") && e.getChildByName("Path")->getStringAttribute("Value").endsWith("take.wav"))
+            refs.push_back({e.getChildByName("RelativePathType")->getIntAttribute("Value"),
+                            e.getChildByName("RelativePath")->getStringAttribute("Value"), e.getChildByName("Path")->getStringAttribute("Value")});
+        for (const auto* c : e.getChildIterator()) visit(*c);
+    };
+    visit(*dom);
+    return refs;
+}
+
+// An untitled project with a recording in its Samples folder, referenced project-relative like the recorder does.
+// `type`: 3 (what the recorder, the render/stem jobs and Collect All hold in memory) or 1 (what a saved set reads back as).
+std::unique_ptr<model::Song> projectWithRecording(const juce::File& folder, int type = 3)
+{
+    const auto source = folder.getChildFile("Untitled.als");
+    const auto recorded = writeTinyWav(folder.getChildFile("Samples/Recorded/take.wav"));
+    auto dom = io::createNewSetDom();
+    addAudioClip(*dom, recorded);
+    std::function<void(juce::XmlElement&)> visit = [&](juce::XmlElement& e) {
+        if (e.hasTagName("FileRef"))
+        {
+            e.getChildByName("RelativePath")->setAttribute("Value", "Samples/Recorded/take.wav");
+            e.getChildByName("RelativePathType")->setAttribute("Value", type);
+        }
+        for (auto* c : e.getChildIterator()) visit(*c);
+    };
+    visit(*dom);
+    std::string error;
+    REQUIRE(io::writeAlsDom(*dom, source, error));
+    auto loaded = io::loadAls(source);
+    REQUIRE(loaded);
+    return std::move(loaded.song);
+}
+
+io::AlsSaveOptions saveAsOptions(bool copy)
+{
+    io::AlsSaveOptions options;
+    options.portableReferences = true;
+    options.copyProjectSamples = copy;
+    return options;
+}
+} // namespace
+
+TEST_CASE("als-18: a recording saved into a new project is written relative to the set, with Path at the project's copy")
+{
+    const auto root = freshDirectory("als18-new");
+    auto song = projectWithRecording(root.getChildFile("Scratch Project"));
+    const auto destination = root.getChildFile("My Song Project").getChildFile("My Song.als");
+    REQUIRE(destination.getParentDirectory().createDirectory());
+    REQUIRE(io::saveAls(*song, destination, saveAsOptions(true)).ok);
+
+    const auto copy = destination.getParentDirectory().getChildFile("Samples/Recorded/take.wav");
+    REQUIRE(copy.existsAsFile());
+    const auto refs = savedTakeRefs(destination);
+    REQUIRE(refs.size() == 1);
+    CHECK(refs[0].type == 1);                                   // 3 would be "could not be opened" outside a Live project
+    CHECK(refs[0].relative == "Samples/Recorded/take.wav");     // still relative: the folder stays movable
+    CHECK(refs[0].path == copy.getFullPathName());              // not the scratch project the take was recorded in
+    CHECK(! destination.getParentDirectory().getChildFile("Ableton Project Info").exists()); // nothing is created in the user's folder
+
+    auto again = io::loadAls(destination);
+    REQUIRE(again);
+    const auto& ref = again.song->tracks[2].arrangementClips[0].sample;
+    CHECK(ref.relativePathType == 1);
+    CHECK(io::resolveSamplePath(*again.song, ref) == copy.getFullPathName().toStdString());
+
+    // The scratch project is gone (an untitled project is temporary), the project still opens its sample.
+    root.getChildFile("Scratch Project").deleteRecursively();
+    CHECK(io::resolveSamplePath(*again.song, ref) == copy.getFullPathName().toStdString());
+}
+
+TEST_CASE("als-18: inside a Live project folder the reference stays type 3 and Path is repaired")
+{
+    const auto root = freshDirectory("als18-live-project");
+    auto song = projectWithRecording(root.getChildFile("Scratch Project"));
+    const auto project = root.getChildFile("Live Project");
+    REQUIRE(project.getChildFile("Ableton Project Info").createDirectory());
+    const auto destination = project.getChildFile("Song.als");
+    REQUIRE(io::saveAls(*song, destination, saveAsOptions(true)).ok);
+    const auto refs = savedTakeRefs(destination);
+    REQUIRE(refs.size() == 1);
+    CHECK(refs[0].type == 3);
+    CHECK(refs[0].relative == "Samples/Recorded/take.wav");
+    CHECK(refs[0].path == project.getChildFile("Samples/Recorded/take.wav").getFullPathName());
+}
+
+TEST_CASE("als-18: a reopened project keeps working through Save As elsewhere, with and without its samples")
+{
+    const auto root = freshDirectory("als18-reopen");
+    auto first = projectWithRecording(root.getChildFile("Scratch Project"));
+    const auto one = root.getChildFile("One Project").getChildFile("One.als");
+    REQUIRE(one.getParentDirectory().createDirectory());
+    REQUIRE(io::saveAls(*first, one, saveAsOptions(true)).ok);
+    auto reopened = io::loadAls(one);
+    REQUIRE(reopened);
+
+    // Save As with the project's samples: the reference follows the copy and does not name the first project.
+    const auto two = root.getChildFile("Two Project").getChildFile("Two.als");
+    REQUIRE(two.getParentDirectory().createDirectory());
+    const auto copied = io::saveAls(*reopened.song, two, saveAsOptions(true));
+    REQUIRE(copied.ok);
+    CHECK(copied.samplesCopied == 1);
+    auto refs = savedTakeRefs(two);
+    REQUIRE(refs.size() == 1);
+    CHECK(refs[0].type == 1);
+    CHECK(refs[0].relative == "Samples/Recorded/take.wav");
+    CHECK(refs[0].path == two.getParentDirectory().getChildFile("Samples/Recorded/take.wav").getFullPathName());
+    root.getChildFile("One Project").deleteRecursively();
+    auto afterOne = io::loadAls(two);
+    REQUIRE(afterOne);
+    CHECK(! io::resolveSamplePath(*afterOne.song, afterOne.song->tracks[2].arrangementClips[0].sample).empty());
+
+    // Save As without copying (Save a Copy of a set elsewhere): the file stays where it is, so the reference names it by path.
+    const auto three = root.getChildFile("Three").getChildFile("Three.als");
+    REQUIRE(three.getParentDirectory().createDirectory());
+    REQUIRE(io::saveAls(*afterOne.song, three, saveAsOptions(false)).ok);
+    refs = savedTakeRefs(three);
+    REQUIRE(refs.size() == 1);
+    CHECK(refs[0].type == 0);
+    CHECK(refs[0].relative.isEmpty());
+    CHECK(refs[0].path == two.getParentDirectory().getChildFile("Samples/Recorded/take.wav").getFullPathName());
+    auto afterThree = io::loadAls(three);
+    REQUIRE(afterThree);
+    CHECK(! io::resolveSamplePath(*afterThree.song, afterThree.song->tracks[2].arrangementClips[0].sample).empty());
+}
+
+TEST_CASE("als-18: saving a set again in place leaves its sample reference alone")
+{
+    const auto root = freshDirectory("als18-inplace");
+    auto song = projectWithRecording(root.getChildFile("Scratch Project"));
+    const auto destination = root.getChildFile("Project").getChildFile("Song.als");
+    REQUIRE(destination.getParentDirectory().createDirectory());
+    REQUIRE(io::saveAls(*song, destination, saveAsOptions(true)).ok);
+    auto reopened = io::loadAls(destination);
+    REQUIRE(reopened);
+    const auto before = savedTakeRefs(destination);
+    REQUIRE(io::saveAls(*reopened.song, destination, saveAsOptions(false)).ok);
+    const auto after = savedTakeRefs(destination);
+    REQUIRE(before.size() == 1);
+    REQUIRE(after.size() == 1);
+    CHECK(after[0].type == before[0].type);
+    CHECK(after[0].relative == before[0].relative);
+    CHECK(after[0].path == before[0].path);
+}
+
+TEST_CASE("als-18: a reference whose file is not there is left as it was")
+{
+    const auto root = freshDirectory("als18-missing");
+    auto song = projectWithRecording(root.getChildFile("Scratch Project"));
+    root.getChildFile("Scratch Project").getChildFile("Samples").deleteRecursively();
+    const auto destination = root.getChildFile("Project").getChildFile("Song.als");
+    REQUIRE(destination.getParentDirectory().createDirectory());
+    REQUIRE(io::saveAls(*song, destination, saveAsOptions(false)).ok);
+    const auto refs = savedTakeRefs(destination);
+    REQUIRE(refs.size() == 1);
+    CHECK(refs[0].type == 3); // nothing to point at: no guess is written
+    CHECK(refs[0].relative == "Samples/Recorded/take.wav");
 }
 
 namespace

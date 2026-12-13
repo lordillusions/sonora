@@ -394,8 +394,9 @@ workers; completion validates document/device identity before editing. Audio nev
 - Per-user files (settings, plug-in cache, mappings, agent settings, untitled projects, automation registry) all resolve
   through `core::appDataDirectory()` (`src/core/AppDataFolder.h`): `Application Support/Sonora`, or `Sonora Nightly` in
   nightly builds (COM-4c, UPDATES.md).
-- Read-only native state inspection: `plugins/SerumState.*` decodes observed version-9 Serum 2
-  `XferJson`/Zstandard/CBOR states on the load/message thread with explicit memory/node/depth budgets.
+- Read-only native state inspection: `plugins/SerumState.*` decodes Serum 2 hosted states (versions 9–11)
+  and preset files (versions 3–10) in `XferJson`/Zstandard/CBOR on the load/message thread with explicit
+  memory, node and depth budgets.
   Original bytes, sparse defaults and unknown values are retained; a decoded state is not a native patch.
   Zstandard is pinned and statically built from source. `plugin_probe --inspect-file` isolates plugin
   execution with a watchdog; `--decode-serum-state` uses the native decoder without loading Serum.

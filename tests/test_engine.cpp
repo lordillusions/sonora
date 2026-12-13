@@ -6,6 +6,7 @@
 #include "engine/AudioFileFormats.h"
 #include "devices/RackProcessor.h"
 #include "devices/native/AutoFilter.h"
+#include "devices/native/Phrase.h"
 #include "devices/native/Utility.h"
 #include "engine/AudioClipPlayer.h"
 #include "engine/ClipPlayers.h"
@@ -1050,12 +1051,16 @@ public:
             if (m.getMessage().isNoteOn())
                 events.push_back({counter + m.samplePosition, m.getMessage().getNoteNumber()});
             else if (m.getMessage().isNoteOff() || m.getMessage().isAllNotesOff())
+            {
                 events.push_back({counter + m.samplePosition, -1});
+                if (m.getMessage().isNoteOff()) noteOffSamples.push_back(counter + m.samplePosition);
+            }
         }
         counter += audio.getNumSamples();
     }
     std::vector<std::pair<long long, int>> events; // pitch or -1 for a note-off / all-notes-off
     long long counter = 0;
+    std::vector<long long> noteOffSamples;
     std::vector<long long> noteOns(int pitch) const
     {
         std::vector<long long> out;
@@ -1090,7 +1095,7 @@ struct LaunchRig
     // Track 0: session scene 0 = pitch 60 (notes at 0 and 2, 4-beat loop), scene 1 = pitch 61;
     //          arrangement clip: pitch 72 every beat from 0.
     // Track 1: session scene 0 = pitch 80, scene 1 empty.
-    explicit LaunchRig(bool legatoSecondScene = false)
+    explicit LaunchRig(bool legatoSecondScene = false, bool withPhrase = false)
     {
         song.tempo = 120.0;
         for (int i = 0; i < 2; ++i)
@@ -1117,6 +1122,20 @@ struct LaunchRig
         engine::SampleCache samples;
         devices::BuildContext ctx;
         auto built = engine::buildGraph(song, ctx, samples);
+        if (withPhrase)
+        {
+            auto phrase = std::make_unique<devices::Phrase>();
+            auto& state = phrase->editState();
+            state.progression.count = 1;
+            auto& slot = state.part(model::PhrasePart::Arp).slots[0];
+            slot.length = 1;
+            slot.rate = model::kRate1_4;
+            slot.steps[0] = {};
+            slot.steps[0].state = model::StepState::Note;
+            slot.steps[0].gate = 400;
+            phrase->publishState();
+            built.graph->nodes[0].devices.push_back(std::move(phrase));
+        }
         for (int i = 0; i < 2; ++i)
         {
             auto r = std::make_unique<NoteRecorder>();
@@ -1226,6 +1245,51 @@ TEST_CASE("launch: quantised launch waits for the bar, stop is quantised too, ar
     rig.run(3 * 22050);
     CHECK(rig.rec[0]->noteOns(72).size() > before);
     CHECK(! engine::arrangementOverridden(g));
+}
+
+TEST_CASE("launch: Phrase releases generated notes at the quantised track stop and resumes on launch or Arrangement")
+{
+    LaunchRig rig(false, true);
+    auto& g = *rig.eng.latestGraph();
+    auto& tr = rig.eng.transport();
+    engine::launchClip(g, tr, 0, 0, 0.0);
+    engine::launchClip(g, tr, 1, 0, 0.0);
+    rig.run(22050 + 512);
+    constexpr long long stop = 4 * 22050;
+    engine::stopTrack(g, tr, 0, 4.0);
+    rig.run(4 * 22050);
+    const auto stopped = rig.rec[0]->noteOns(64);
+    if (stopped.size() != 4)
+    {
+        std::printf("    Phrase note-ons before and after Stop:");
+        for (const auto& [at, pitch] : rig.rec[0]->events)
+            if (pitch >= 0) std::printf(" %d@%lld", pitch, at);
+        std::printf("\n");
+    }
+    REQUIRE(stopped.size() == 4);
+    CHECK(stopped.back() < stop);
+    CHECK(std::any_of(rig.rec[0]->noteOffSamples.begin(), rig.rec[0]->noteOffSamples.end(),
+                      [=](long long sample) { return std::abs(sample - stop) <= 1; }));
+    CHECK(tr.isPlaying());
+    CHECK(engine::slotState(g, 0, 0) == engine::SlotState::Stopped);
+    CHECK(engine::slotState(g, 1, 0) == engine::SlotState::Playing);
+    engine::launchClip(g, tr, 0, 0, 0.0);
+    rig.run(2 * 22050);
+    CHECK(rig.rec[0]->noteOns(64).size() > stopped.size());
+    engine::stopTrack(g, tr, 0, 0.0);
+    const auto before = rig.rec[0]->events.size();
+    rig.run(2 * 22050);
+    for (size_t i = before; i < rig.rec[0]->events.size(); ++i)
+        CHECK(rig.rec[0]->events[i].second == -1);
+    engine::backToArrangement(g);
+    const auto quiet = rig.rec[0]->noteOns(64).size();
+    rig.run(2 * 22050);
+    CHECK(rig.rec[0]->noteOns(64).size() > quiet);
+    CHECK(! engine::arrangementOverridden(g));
+    engine::stopTrack(g, tr, 0, 0.0); // no Session clip is playing now
+    rig.run(512);
+    CHECK(engine::arrangementOverridden(g));
+    CHECK(tr.isPlaying());
 }
 
 TEST_CASE("launch: legato continues at the previous clip's position, trigger restarts")

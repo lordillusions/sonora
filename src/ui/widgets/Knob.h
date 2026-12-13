@@ -74,8 +74,10 @@ public:
     std::function<bool()> mapped;
     std::function<void()> onRightClick;
 
-private:
+protected:
     float toNorm(float v) const;
+
+private:
     float fromNorm(float n) const;
 
     std::string label_;

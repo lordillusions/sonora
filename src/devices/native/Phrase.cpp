@@ -26,7 +26,7 @@ std::vector<ParameterInfo> phraseParameters()
     p[P::Scale] = makeParam("Scale", "Scale", 0, (float) model::kScales.size() - 1, 1, "", false, scaleNames());
     p[P::Chords] = makeParam("Chords", "Chords", 0, 2, 0, "", false, {"Progression", "MIDI In", "Link"});
     p[P::LinkChannel] = makeParam("LinkChannel", "Link", 0, 4, 0, "", false, {"Off", "A", "B", "C", "D"});
-    p[P::Part] = makeParam("Part", "Part", 0, 3, 0, "", false, {"Arp", "Stabs", "Pad", "Bass"});
+    p[P::Part] = makeParam("Part", "Part", 0, (float) model::PhrasePart::Count - 1, 0, "", false, {"Arp", "Stabs", "Pad", "Bass", "Piano"});
     p[P::Pattern] = makeParam("Pattern", "Pattern", 0, 8, 0, "", false, {"Form", "A", "B", "C", "D", "E", "F", "G", "H"});
     p[P::Density] = makeParam("Density", "Density", 0, 1, 1, "%");
     p[P::Swing] = makeParam("Swing", "Swing", 0, 1, 0, "%");
@@ -212,7 +212,7 @@ void Phrase::updateLink()
 {
     const int mode = (int) std::lround(value(Chords));
     const int channel = (int) std::lround(value(LinkChannel)) - 1;
-    const bool wantLead = mode == FromProgression && channel >= 0;
+    const bool wantLead = mayLead_ && mode == FromProgression && channel >= 0;
     if (ledChannel_ >= 0 && (! wantLead || channel != ledChannel_))
     {
         link_.release(ledChannel_, id_);
@@ -248,7 +248,7 @@ void Phrase::updateLink()
         }
         following_ = superseded_;
     }
-    if (mode == FromLink) following_ = true;
+    if (mode == FromLink || (! mayLead_ && superseded_ && mode == FromProgression)) following_ = true;
     if (following_)
     {
         if (channel < 0) linkData_ = {};
@@ -282,11 +282,11 @@ void Phrase::generate(double fromBeat, double toBeat, Sink& sink)
     {
         auditionFresh_ = false;
         for (int i = 0; i < auditionCount_; ++i) sink.note(fromBeat, 1.0, auditionPitches_[(size_t) i], 96);
-        if (! host().playing) return; // stopped: only the audition sounds
+        if (! host().playing || ! trackPlayback()) return; // stopped: only the audition sounds
     }
     const auto& s = slot_.live();
     model::PhraseLive l;
-    l.part = (model::PhrasePart) std::clamp((int) std::lround(value(Part)), 0, 3);
+    l.part = (model::PhrasePart) std::clamp((int) std::lround(value(Part)), 0, (int) model::PhrasePart::Count - 1);
     l.pattern = std::clamp((int) std::lround(value(Pattern)), 0, 8);
     l.key = (int) std::lround(value(Key));
     l.scale = (int) std::lround(value(Scale));
@@ -322,6 +322,14 @@ void Phrase::generate(double fromBeat, double toBeat, Sink& sink)
 }
 
 // ------------------------------------------------------------------------------------------------------ state
+std::unique_ptr<MidiGenerator> Phrase::createEmpty() const
+{
+    auto copy = std::make_unique<Phrase>(link_);
+    copy->mayLead_ = false;
+    copy->superseded_ = linkStatus() == LinkStatus::Following;
+    return copy;
+}
+
 std::vector<uint8_t> Phrase::saveState() const { return encodeState(state()); }
 
 bool Phrase::loadState(const uint8_t* data, size_t size, std::string& error)
@@ -335,7 +343,7 @@ bool Phrase::loadState(const uint8_t* data, size_t size, std::string& error)
 namespace
 {
 constexpr uint32_t kMagic = 0x68506E53u; // "SnPh"
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;
 
 void writeChord(StateWriter& w, const model::Chord& c)
 {
@@ -415,6 +423,7 @@ bool Phrase::decodeState(const uint8_t* data, size_t size, model::PhraseState& o
     StateReader r(data, size);
     if (r.u32() != kMagic) { error = "not a Sonora Phrase state"; return false; }
     const auto version = r.u16();
+    if (version == 0) { error = "invalid Sonora Phrase state version"; return false; }
     if (version > kVersion) { error = "saved by a newer Sonora Phrase (state version " + std::to_string(version) + ")"; return false; }
     model::PhraseState s;
     s.progression.count = std::clamp((int) r.u8(), 1, model::Progression::kMaxSlots);
@@ -425,8 +434,10 @@ bool Phrase::decodeState(const uint8_t* data, size_t size, model::PhraseState& o
         s.progression.slots[(size_t) i].beats = std::isfinite(beats) ? std::clamp(beats, 0.25, 512.0) : 8.0;
     }
     s.keepChords = r.u8() != 0;
-    for (auto& part : s.parts)
+    const size_t partCount = version == 1 ? (size_t) model::PhrasePart::Piano : s.parts.size();
+    for (size_t iPart = 0; iPart < partCount; ++iPart)
     {
+        auto& part = s.parts[iPart];
         part.formLength = (uint8_t) std::clamp((int) r.u8(), 1, model::kPhraseFormMax);
         for (auto& f : part.form) f = (uint8_t) std::min<int>(r.u8(), model::kPhraseSlots - 1);
         auto& a = part.arp;
@@ -488,6 +499,8 @@ bool Phrase::decodeState(const uint8_t* data, size_t size, model::PhraseState& o
         }
     }
     if (! r.ok()) { error = "the Sonora Phrase state is cut short"; return false; }
+    if (version == 1)
+        s.part(model::PhrasePart::Piano) = model::defaultPhraseState().part(model::PhrasePart::Piano);
     out = s;
     return true;
 }

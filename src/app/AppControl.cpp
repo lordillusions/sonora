@@ -22,7 +22,7 @@ control::State AppController::controlState()
     control::State state;
     state.song = song_.get(); state.documentId = controlDocumentId_;
     if (exporting_) state.busy = "Export owns the audio graph";
-    else if (ui_.recording) state.busy = "Finish recording and draining before agent edits";
+    else if (ui_.recording || ui_.recordingRequested) state.busy = "Finish recording and draining before agent edits";
     else if (editingDevices_ || syncingModel_) state.busy = "Device operation in progress";
     if (song_) { state.path = song_->sourcePath; state.untitled = isUntitled(); }
     state.dirty = ui_.documentDirty;

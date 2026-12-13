@@ -28,6 +28,21 @@ TEST_CASE("hex blob decoding ignores whitespace")
     CHECK(bytes[3] == 0xFF);
 }
 
+TEST_CASE("als: saved native Prism uses the current name and keeps custom patch titles")
+{
+    const auto read = [](const char* tag, const char* name) {
+        juce::XmlElement device(tag);
+        device.createNewChildElement("UserName")->setAttribute("Value", name);
+        std::vector<std::string> warnings;
+        return io::readDeviceXml(device, warnings);
+    };
+    CHECK(read("SonoraWavetable", "Wavetable").displayName == "Sonora Prism");
+    CHECK(read("SonoraWavetable", "Sonora Wavetable").displayName == "Sonora Prism");
+    CHECK(read("SonoraWavetable", "Sonora Wavetable / Hollow Keys").displayName == "Sonora Prism / Hollow Keys");
+    CHECK(read("SonoraWavetable", "Sonora Wavetable / My Lead").displayName == "Sonora Wavetable / My Lead");
+    CHECK(read("InstrumentVector", "Wavetable").displayName == "Sonora Wavetable");
+}
+
 TEST_CASE("als: minimal fixture loads")
 {
     auto r = io::loadAls(fixture("minimal_set.xml"));

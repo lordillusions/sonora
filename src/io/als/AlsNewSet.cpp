@@ -342,7 +342,7 @@ std::unique_ptr<XmlElement> createNewSetDom(const NewSetOptions& o)
         buildTrack(tracks, Kind::Return, id, juce::String::charToString((juce::juce_wchar) ('A' + i)) + "-Return", returnColours[i % 4], 0, 0, ids);
     buildTrack(live, Kind::Main, 0, "Main", 16, o.scenes, 0, ids);
     buildTrack(live, Kind::PreHear, 0, "Master", -1, 0, 0, ids);
-    // Live stores the initial tempo and time signature as automation envelopes of the Main track.
+    // Keep the Main mixer manual values and their initial automation events in agreement.
     if (auto* mainTrack = live.getChildByName("MainTrack"))
     {
         auto* mixer = mainTrack->getChildByName("DeviceChain")->getChildByName("Mixer");
@@ -351,10 +351,12 @@ std::unique_ptr<XmlElement> createNewSetDom(const NewSetOptions& o)
         for (const auto& [parameter, eventTag, initial] : {std::tuple<const char*, const char*, juce::String>{"TimeSignature", "EnumEvent", "201"},
                                                               {"Tempo", "FloatEvent", num(o.tempo)}})
         {
+            auto* control = mixer->getChildByName(parameter);
+            control->getChildByName("Manual")->setAttribute("Value", initial);
             auto* envelope = envelopes->createNewChildElement("AutomationEnvelope");
             envelope->setAttribute("Id", envelopeId++);
             envelope->createNewChildElement("EnvelopeTarget")->createNewChildElement("PointeeId")
-                ->setAttribute("Value", mixer->getChildByName(parameter)->getChildByName("AutomationTarget")->getIntAttribute("Id"));
+                ->setAttribute("Value", control->getChildByName("AutomationTarget")->getIntAttribute("Id"));
             auto* automation = envelope->createNewChildElement("Automation");
             auto* events = automation->createNewChildElement("Events");
             auto* event = events->createNewChildElement(eventTag);

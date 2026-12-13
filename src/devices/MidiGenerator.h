@@ -124,6 +124,7 @@ protected:
     // Audio thread: the held notes changed (a key, a release, latch).
     virtual void heldChanged() {}
     virtual bool latchOn() const { return false; }
+    virtual bool clearsHeldOnTransportStop() const { return false; }
     // Stopped transport: whether the free clock runs (default: while a note is held).
     virtual bool runsWhenStopped() const { return heldCount_ > 0; }
 
@@ -135,6 +136,7 @@ protected:
     int heldCount() const { return heldCount_; }
     const HeldNote& held(int index) const { return held_[(size_t) index]; } // sorted by pitch, then channel
     const HostInfo& host() const { return host_; }
+    bool trackPlayback() const { return trackPlayback_; }
     double sampleRate() const { return sampleRate_; }
 
 private:
@@ -146,7 +148,7 @@ private:
     };
 
     void runTo(int sample);
-    void window(double from, double to);
+    void window(double from, double to, int stopSample);
     void flushOffs(double limit, bool inclusive);
     void endNote(int index, int sample, double beat);
     void allNotesOff(int sample, double beat);
@@ -158,6 +160,7 @@ private:
     void removeHeld(int index);
     void dropLatched();
     void startFreeClock(int sample);
+    void stopPlayback(bool clearHeld);
 
     HostInfo host_;
     double sampleRate_ = 44100.0, samplesPerBeat_ = 22050.0;
@@ -177,6 +180,7 @@ private:
     int blockLength_ = 0, cursorSample_ = 0, segmentSample_ = 0, wrapSample_ = -1;
     double segmentBeat_ = 0, cursorBeat_ = 0, expectedBeat_ = 0, freeBeat_ = 0;
     bool wrapped_ = false, wasPlaying_ = false, freeRunning_ = false, wasBypassed_ = false;
+    bool trackPlayback_ = true;
     std::array<std::array<bool, 128>, 16> passedThrough_{};
 
     std::atomic<double> playBeat_{0.0};

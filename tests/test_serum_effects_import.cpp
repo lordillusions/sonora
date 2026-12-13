@@ -355,16 +355,34 @@ TEST_CASE("Serum effects import: guarded nested Split3 spans retain flatten iden
     CHECK(warning(result, "nested Split3 count semantics")); validGraph(result);
 }
 
+TEST_CASE("Serum effects import: sparse Split3 counts leave empty bands and preserve subsequent modules")
+{
+    const auto splitWithEmptyLowBand = effect(14, "FXSplit3", object({{"kParamModuleCount2", number(1)}, {"kParamModuleCount3", number(1)}}));
+    const auto result = parse({{"FXRack0", rack({splitWithEmptyLowBand, utility(), utility(), utility()})}});
+    const auto& main = result.configuration.buses[0];
+    REQUIRE(main.size() == 2);
+    CHECK(main[0].bands[0].empty());
+    REQUIRE(main[0].bands[1].size() == 1);
+    REQUIRE(main[0].bands[2].size() == 1);
+    CHECK(main[0].bands[1][0].id == 2);
+    CHECK(main[0].bands[2][0].id == 3);
+    CHECK(main[1].id == 4);
+    validGraph(result);
+}
+
 TEST_CASE("Serum effects import: immutable origins resolve deduplicated own IRs with validated PCM metadata")
 {
     const auto file = writeImpulse("SyntheticIR"); const auto modified = file.getLastModificationTime();
-    const auto source = state({{"FXRack0", rack({convolution(file.getFileName().toStdString()), convolution(file.getFullPathName().toStdString())})}});
+    const auto mixed = effect(11, "FXConv", object({{"kParamWet", number(25)}}),
+                              {{"relativePathToIR", text(file.getFileName().toStdString())}});
+    const auto source = state({{"FXRack0", rack({mixed, convolution(file.getFullPathName().toStdString())})}});
     model::NativeContent origin;
     origin.sourceDirectory = directory.getFullPathName().toStdString(); origin.data = {1, 2, 3}; origin.controllerData = {4, 5};
     const auto result = plugins::parseSerumEffects(source->root(), origin, 48000);
     REQUIRE(result.configuration.buses[0].size() == 2);
     const auto& a = result.configuration.buses[0][0]; const auto& b = result.configuration.buses[0][1];
     REQUIRE(a.impulse && b.impulse); CHECK(a.impulse == b.impulse); CHECK(a.enabled && b.enabled);
+    CHECK_NEAR(value(a, "Mix"), 0.25, 1e-6);
     CHECK(a.impulse->channels() == 2 && a.impulse->frames() == 64); CHECK_NEAR(a.impulse->sampleRate(), 48000, 0);
     CHECK_NEAR(a.impulse->originalSamples()[0], 0.5, 1e-7); CHECK_NEAR(a.impulse->originalSamples()[3], 0.25, 1e-7);
     CHECK(origin.data == Bytes({1, 2, 3}) && origin.controllerData == Bytes({4, 5})); CHECK(file.getLastModificationTime() == modified);

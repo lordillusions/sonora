@@ -15,16 +15,27 @@ PhrasePlugin::PhrasePlugin()
     device_.setBypassed(false); // the host has its own bypass
     device_.setParameter(devices::Phrase::Audition, 1.0f); // alone in a host it should sound
     const auto& infos = device_.parameters();
-    reported_ = std::make_unique<std::atomic<float>[]>(infos.size());
+    reported_ = std::make_unique<std::atomic<float>[]>(infos.size() + 1);
     for (int i = 0; i < (int) infos.size(); ++i)
     {
-        const auto& info = infos[(size_t) i];
+        auto info = infos[(size_t) i];
+        if (i == devices::Phrase::Part)
+        {
+            // Keep the shipped VST3 parameter's four normalized automation values.
+            info.maxValue = (float) model::PhrasePart::Bass;
+            info.choices.pop_back();
+        }
         const bool integral = info.unit == "int";
         auto parameter = std::make_unique<DeviceParameter>(*this, i, info, integral);
         hostParameters_.push_back(parameter.get());
         reported_[(size_t) i].store(device_.getParameter(i));
         addParameter(parameter.release());
     }
+    auto piano = std::make_unique<DeviceParameter>(*this, kPianoMode,
+        devices::makeParam("PianoMode", "Piano Mode", 0, 1, 0, "", true), false);
+    hostParameters_.push_back(piano.get());
+    reported_[kPianoMode].store(0);
+    addParameter(piano.release());
     startTimerHz(20);
 }
 
@@ -39,18 +50,46 @@ bool PhrasePlugin::isBusesLayoutSupported(const BusesLayout& layouts) const
     return output == juce::AudioChannelSet::stereo() || output == juce::AudioChannelSet::mono();
 }
 
+float PhrasePlugin::parameterValue(int index) const
+{
+    const auto part = device_.part();
+    if (index == kPianoMode) return part == model::PhrasePart::Piano ? 1.0f : 0.0f;
+    if (index == devices::Phrase::Part && part == model::PhrasePart::Piano)
+        return (float) classicPart_.load(std::memory_order_relaxed);
+    return device_.getParameter(index);
+}
+
 void PhrasePlugin::setParameterValue(int index, float plainValue)
 {
     if (index < 0 || index >= (int) hostParameters_.size()) return;
-    device_.setParameter(index, plainValue);
-    reported_[(size_t) index].store(device_.getParameter(index));
+    if (index == kPianoMode)
+    {
+        if (plainValue >= 0.5f)
+        {
+            if (device_.part() != model::PhrasePart::Piano)
+                classicPart_.store((int) device_.part(), std::memory_order_relaxed);
+            device_.setParameter(devices::Phrase::Part, (float) model::PhrasePart::Piano);
+        }
+        else if (device_.part() == model::PhrasePart::Piano)
+            device_.setParameter(devices::Phrase::Part, (float) classicPart_.load(std::memory_order_relaxed));
+    }
+    else if (index == devices::Phrase::Part)
+    {
+        classicPart_.store((int) plainValue, std::memory_order_relaxed);
+        if (device_.part() != model::PhrasePart::Piano) device_.setParameter(index, plainValue);
+    }
+    else
+        device_.setParameter(index, plainValue);
+    reported_[(size_t) index].store(parameterValue(index));
 }
 
 void PhrasePlugin::reportEditorChanges()
 {
     for (size_t i = 0; i < hostParameters_.size(); ++i)
     {
-        const float value = device_.getParameter((int) i);
+        const float value = parameterValue((int) i);
+        if (i == devices::Phrase::Part && device_.part() != model::PhrasePart::Piano)
+            classicPart_.store((int) value, std::memory_order_relaxed);
         if (std::abs(value - reported_[i].load()) <= 0.0f) continue;
         reported_[i].store(value);
         auto* parameter = hostParameters_[i];
@@ -145,7 +184,9 @@ void PhrasePlugin::setStateInformation(const void* data, int sizeInBytes)
     std::string error;
     if (sizeInBytes <= 0 || ! plugins::decodeGeneratorState(data, (size_t) sizeInBytes, device_, "SonoraPhrase", "Sonora Phrase", error))
         buildLog.push_back("Could not restore the saved state: " + error); // never fail a load
-    for (size_t i = 0; i < hostParameters_.size(); ++i) reported_[i].store(device_.getParameter((int) i));
+    const auto part = device_.part();
+    classicPart_.store(part == model::PhrasePart::Piano ? 0 : (int) part, std::memory_order_relaxed);
+    for (size_t i = 0; i < hostParameters_.size(); ++i) reported_[i].store(parameterValue((int) i));
 }
 } // namespace sonora::plugin
 

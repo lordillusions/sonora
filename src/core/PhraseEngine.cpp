@@ -133,12 +133,13 @@ int adjust(int pitch, int octaves, const PhraseLive& live)
     return pitch;
 }
 
-// ---------------------------------------------------------------------------------------------- Arp, Stabs, Bass
+// --------------------------------------------------------------------------------------- Arp, Stabs, Bass, Piano
 void renderSteps(const PhraseState& state, const PhraseLive& live, const ChordCache& cache, Output& out)
 {
     const auto& part = state.part(live.part);
     const double humanBeats = secondsToBeats(0.008, live.tempo) * live.humanize;
     const double lo = out.from - 1.6, hi = out.to + humanBeats + kEps; // the latest a step can move is a third of 1/1 + strum
+    const bool piano = live.part == PhrasePart::Piano;
     VoicingChain chain;
     auto seg = phraseSegmentAt(part, live.pattern, lo);
     for (int guard = 0; guard < 4096 && seg.start < hi; ++guard)
@@ -148,6 +149,7 @@ void renderSteps(const PhraseState& state, const PhraseLive& live, const ChordCa
         const double sb = pat.stepBeats();
         std::array<bool, kPhraseSteps> plays{};
         phraseDensityMask(pat, live.density, plays);
+        const int closingStep = piano ? pat.lastNoteStep() : -1;
         if (live.part == PhrasePart::Stabs)
         {
             VoicingRequest rq;
@@ -165,12 +167,13 @@ void renderSteps(const PhraseState& state, const PhraseLive& live, const ChordCa
             const double straight = seg.start + i * sb;
             if (straight < lo || straight >= hi) continue;
             if (! PatternRandom::chance(st.chance / 100.0, live.seed, seg.occurrence, i, PChance)) continue;
-            const auto at = cache.at(straight + kEps);
-            if (at.tones == nullptr || at.tones->count <= 0) continue;
             int ties = 0;
             while (i + 1 + ties < length && pat.steps[(size_t) (i + 1 + ties)].state == StepState::Tie) ++ties;
             const double swing = (i % 2 == 1) ? std::clamp((double) live.swing, 0.0, 1.0) * sb / 3.0 : 0.0;
-            const double onset = straight + swing + PatternRandom::bipolar(live.seed, seg.occurrence, i, PHumanTime) * humanBeats;
+            double onset = straight + swing + PatternRandom::bipolar(live.seed, seg.occurrence, i, PHumanTime) * humanBeats;
+            if (piano) onset = std::clamp(onset, seg.start, seg.start + seg.length - kEps);
+            const auto at = cache.at((piano ? onset : straight) + kEps);
+            if (at.tones == nullptr || at.tones->count <= 0) continue;
             double velocity = st.velocity * (double) live.velocity + (st.accent ? live.accent : 0)
                               + PatternRandom::bipolar(live.seed, seg.occurrence, i, PHumanVelocity) * 10.0 * live.humanize;
             if (grid::positionIn(straight, 1.0) < 0.25 - kEps) // the kick's sixteenth
@@ -183,6 +186,22 @@ void renderSteps(const PhraseState& state, const PhraseLive& live, const ChordCa
             if (st.slide) noteLength = std::max(noteLength, (ties + 1) * sb + 0.05);
             if (at.end < kNever) noteLength = std::min(noteLength, std::max(at.end - onset, ownGate)); // a tie stops at a chord change
             const int vel = (int) std::lround(velocity);
+            const int root = placeRoot(at.tones->root, live.key, pat.octave);
+            if (piano)
+            {
+                noteLength = std::min({noteLength, at.end - onset, seg.start + seg.length - onset});
+                if (i == closingStep)
+                {
+                    VoicingRequest request;
+                    request.voices = std::min(4, at.tones->count);
+                    request.centre = root + 3;
+                    request.topTone = st.tone;
+                    const auto chord = voice(*at.tones, request);
+                    for (int j = 0; j < chord.count; ++j)
+                        out.note(onset, noteLength, clampPitch(adjust(chord.pitches[(size_t) j], st.octave + live.octave, live)), vel);
+                    continue;
+                }
+            }
             if (live.part == PhrasePart::Stabs)
             {
                 // The top line is a melody: the top note sits on the ladder (root, third, fifth, octave...) above the chord root,
@@ -203,7 +222,6 @@ void renderSteps(const PhraseState& state, const PhraseLive& live, const ChordCa
                 }
                 continue;
             }
-            const int root = placeRoot(at.tones->root, live.key, pat.octave);
             int pitch = root + (live.part == PhrasePart::Bass ? bassInterval(*at.tones, st.tone) : at.tones->interval(st.tone));
             if (st.scaleStep != 0) pitch = transposeInScale(pitch, st.scaleStep, floorMod(live.key, 12), scaleAt(live.scale));
             out.note(onset, noteLength, clampPitch(adjust(pitch, st.octave + live.octave, live)), vel);
@@ -407,6 +425,13 @@ void renderPad(const PhraseState& state, const PhraseLive& live, const ChordCach
 } // namespace
 
 // ------------------------------------------------------------------------------------------------------ public
+int PhrasePattern::lastNoteStep() const
+{
+    for (int i = std::min((int) length, kPhraseSteps) - 1; i >= 0; --i)
+        if (steps[(size_t) i].state == StepState::Note) return i;
+    return -1;
+}
+
 double PhrasePartState::formBeats() const
 {
     double total = 0;
@@ -474,9 +499,7 @@ void phraseRank(PhrasePattern& pattern, uint32_t seed)
 {
     const int length = std::clamp((int) pattern.length, 1, kPhraseSteps);
     const double sb = pattern.stepBeats();
-    int last = -1;
-    for (int i = 0; i < length; ++i)
-        if (pattern.steps[(size_t) i].state == StepState::Note) last = i;
+    const int last = pattern.lastNoteStep();
     std::array<std::pair<double, int>, kPhraseSteps> keys{};
     int n = 0;
     for (int i = 0; i < length; ++i)
@@ -890,6 +913,52 @@ void generateBass(PhrasePartState& part, int slot, uint32_t seed, DiceKeep keep)
     pat = fresh;
 }
 
+void generatePiano(PhrasePartState& part, int slot, uint32_t seed, DiceKeep keep)
+{
+    auto& pattern = part.slots[(size_t) slot];
+    const auto previous = pattern;
+    if (keep != DiceKeep::Rhythm || pattern.lastNoteStep() < 0)
+    {
+        static constexpr std::array<std::array<int, 4>, 4> rhythms{{
+            {{1, 4, 9, 14}}, {{2, 5, 10, 14}}, {{1, 6, 11, 14}}, {{3, 6, 9, 13}}
+        }};
+        const int rhythm = PatternRandom::range(0, (int) rhythms.size() - 1, seed, 0, 0, PRhythm);
+        pattern.rate = kRate1_8;
+        pattern.length = 16;
+        pattern.steps = {};
+        for (const int step : rhythms[(size_t) rhythm])
+        {
+            auto& note = pattern.steps[(size_t) step];
+            note.state = StepState::Note;
+            note.velocity = (uint8_t) (PatternRandom::range(68, 80, seed, step, 0, PVelocity));
+            note.gate = 95;
+        }
+        auto& closing = pattern.steps[(size_t) pattern.lastNoteStep()];
+        closing.velocity = 89;
+        closing.gate = 230; // approximately one beat at the stock eighth-note rate
+    }
+
+    const int last = pattern.lastNoteStep(), oldLast = previous.lastNoteStep();
+    std::array<int8_t, kPhraseSteps> tones{};
+    int count = 0;
+    if (keep == DiceKeep::Pitches)
+        for (int i = 0; i < oldLast; ++i)
+            if (previous.steps[(size_t) i].state == StepState::Note)
+                tones[(size_t) count++] = previous.steps[(size_t) i].tone;
+
+    const int start = PatternRandom::range(0, 2, seed, 0, 0, PShape);
+    int hit = 0;
+    for (int i = 0; i < last; ++i)
+    {
+        auto& note = pattern.steps[(size_t) i];
+        if (note.state != StepState::Note) continue;
+        note.tone = count > 0 ? tones[(size_t) (hit % count)] : (int8_t) ((start + hit) % 3);
+        ++hit;
+    }
+    pattern.steps[(size_t) last].tone = keep == DiceKeep::Pitches && oldLast >= 0 ? previous.steps[(size_t) oldLast].tone : 2;
+    phraseRank(pattern, seed);
+}
+
 void generatePad(PhrasePartState& part, int slot, uint32_t seed)
 {
     auto& pat = part.slots[(size_t) slot];
@@ -948,6 +1017,7 @@ void phraseGenerate(PhraseState& state, PhrasePart which, int slot, uint32_t see
         case PhrasePart::Stabs: generateStabs(part, slot, seed, keep); break;
         case PhrasePart::Pad: generatePad(part, slot, seed); break;
         case PhrasePart::Bass: generateBass(part, slot, seed, keep); break;
+        case PhrasePart::Piano: generatePiano(part, slot, seed, keep); break;
         case PhrasePart::Count: break;
     }
 }
@@ -1085,7 +1155,7 @@ PhraseState defaultPhraseState()
     {
         auto& part = s.parts[(size_t) p];
         part.formLength = 1;
-        for (auto& pat : part.slots) pat.octave = p == (int) PhrasePart::Bass ? 1 : 4;
+        for (auto& pat : part.slots) pat.octave = p == (int) PhrasePart::Bass ? 1 : p == (int) PhrasePart::Piano ? 3 : 4;
         part.stabs.bars = 2;
         part.bass.bars = 4;
         phraseGenerate(s, (PhrasePart) p, 0, 0x5eed + (uint32_t) p);
@@ -1150,6 +1220,7 @@ const char* phrasePartName(PhrasePart p)
         case PhrasePart::Stabs: return "Stabs";
         case PhrasePart::Pad: return "Pad";
         case PhrasePart::Bass: return "Bass";
+        case PhrasePart::Piano: return "Piano";
         case PhrasePart::Count: break;
     }
     return "";

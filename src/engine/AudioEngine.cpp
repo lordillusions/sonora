@@ -724,16 +724,21 @@ void AudioEngine::renderClips(TrackNode& node, const BlockSegment* segs, int num
 }
 
 void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const BlockSegment* segs, int numSegs, double tempo,
-                                   const Transport::BlockStart& bs, int numSamples, const Recorder::CaptureRange* ranges)
+                                   const Transport::BlockStart& bs, int numSamples, devices::HostInfo& trackHost,
+                                   const Recorder::CaptureRange* ranges)
 {
     if (bs.justStopped)
     {
+        if (! c.arrangementOn.load(std::memory_order_relaxed))
+            c.generatorPlayback.store(false, std::memory_order_relaxed);
         // Stopping the transport stops every session clip (the arrangement stays overridden until
         // "Back to Arrangement", like in Live).
         node.sessionElapsed = 0;
         c.sessionElapsed.store(0, std::memory_order_relaxed);
         c.playingSlot.store(TrackControls::kNoSlot, std::memory_order_relaxed);
-        c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_relaxed);
+        const int queued = c.queuedSlot.load(std::memory_order_acquire);
+        if (queued >= 0)
+            c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_relaxed);
         c.repeatSlot.store(TrackControls::kNoSlot, std::memory_order_release);
     }
 
@@ -744,6 +749,12 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
     // A pending launch / stop takes effect at the next quantisation boundary inside this block.
     int launchOffset = -1, newSlot = TrackControls::kNoSlot;
     const int queued = c.queuedSlot.load(std::memory_order_acquire);
+    if (! bs.playing && (queued == TrackControls::kQueuedStop || queued == TrackControls::kQueuedArrangement))
+    {
+        c.generatorPlayback.store(queued == TrackControls::kQueuedArrangement, std::memory_order_relaxed);
+        c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_release);
+    }
+    trackHost.trackPlayback = c.generatorPlayback.load(std::memory_order_relaxed);
     const float queuedGain = c.queuedLaunchGain.load(std::memory_order_relaxed);
     const int repeatSlot = c.repeatSlot.load(std::memory_order_acquire);
     const double repeatQuant = c.repeatQuant.load(std::memory_order_relaxed);
@@ -762,7 +773,7 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
             }
         }
         if (launchOffset >= 0)
-            newSlot = queued;
+            newSlot = queued < 0 ? TrackControls::kNoSlot : queued;
     }
 
     int slot = c.playingSlot.load(std::memory_order_relaxed);
@@ -921,6 +932,12 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
             node.sessionElapsed = carried;
             if (launching)
             {
+                const bool generatorPlayback = queued != TrackControls::kQueuedStop;
+                if (generatorPlayback != trackHost.trackPlayback)
+                {
+                    c.generatorPlayback.store(generatorPlayback, std::memory_order_relaxed);
+                    trackHost.trackPlaybackChange = boundary;
+                }
                 slot = newSlot;
                 node.sessionLaunchGain = queuedGain;
                 node.repeatRemaining = repeatQuant;
@@ -1268,7 +1285,8 @@ void AudioEngine::renderTrackJob(const BlockContext& b, int job)
     if (bs.playing && c.arrangementOn.load(std::memory_order_relaxed) && c.monitoring.load(std::memory_order_relaxed) != 0)
         for (int i = 0; i < numSegs; ++i)
             if (! renderMidiControllers(node.midiControllers, segs[i], node.midi, node.refreshMidiControllers || i > 0)) node.midiControllerOverflow = true;
-    renderTrackClips(node, c, segs, numSegs, b.tempo, bs, numSamples,
+    auto trackHost = b.host;
+    renderTrackClips(node, c, segs, numSegs, b.tempo, bs, numSamples, trackHost,
                      recording ? recorder_.rangesForTrack(idx) : nullptr);
     if (kind == model::InputKind::Midi && node.kind == model::TrackKind::Midi)
     {
@@ -1307,7 +1325,7 @@ void AudioEngine::renderTrackJob(const BlockContext& b, int job)
     if (node.needTap[0])
         copyTap(node.tap[0], node.buffer, numSamples);
     if (! node.midi.isEmpty()) c.midiActivity.fetch_add(1, std::memory_order_relaxed);
-    processNode(node, c, numSamples, b.host); // devices, then post-FX tap, then volume / pan
+    processNode(node, c, numSamples, trackHost); // devices, then post-FX tap, then volume / pan
     if (node.needTap[2])
         copyTap(node.tap[2], node.buffer, numSamples);
     if (node.trackDelaySamples > 0)
@@ -1773,10 +1791,10 @@ void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNo
         for (auto& delay : node.sendDelays) delay.reset();
         for (auto& device : node.devices) device->reset();
         node.lastGainL = node.lastGainR = -1;
+        (*current_->controls)[(size_t) node.controlIndex].generatorPlayback.store(true, std::memory_order_relaxed);
     }
     // Session clips must not leak into the arrangement render.
     backToArrangement(*current_);
-    stopAllClips(*current_, transport_, 0.0);
 
     transport_.setPosition(startBeat);
     // Offline owns the clock. Publish the starting beat before the exporter's first size/warp

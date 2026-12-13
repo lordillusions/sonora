@@ -94,6 +94,7 @@ void MidiGenerator::reset()
     bent_ = {};
     passedThrough_ = {};
     wasPlaying_ = freeRunning_ = wrapped_ = false;
+    trackPlayback_ = true;
     wrapSample_ = -1;
     cursorBeat_ = expectedBeat_ = freeBeat_ = segmentBeat_ = 0;
 }
@@ -197,10 +198,10 @@ void MidiGenerator::emitNote(const Sink::Event& e)
     }
 }
 
-void MidiGenerator::window(double from, double to)
+void MidiGenerator::window(double from, double to, int stopSample)
 {
     if (! (to > from)) return;
-    const bool generating = host_.playing || runsWhenStopped();
+    const bool generating = (host_.playing && trackPlayback_) || runsWhenStopped();
     sink_.count_ = 0;
     sink_.from_ = from;
     sink_.to_ = to;
@@ -214,6 +215,8 @@ void MidiGenerator::window(double from, double to)
     for (int i = 0; i < sink_.count_; ++i)
     {
         const auto& e = sink_.events_[(size_t) i];
+        // Beat-to-sample rounding can place an event on the Stop sample itself.
+        if (stopSample >= 0 && sampleOf(e.beat) >= stopSample) continue;
         flushOffs(e.beat, true);
         if (e.kind == NoteEvent) emitNote(e);
         else if (e.kind == CcEvent)
@@ -242,10 +245,17 @@ void MidiGenerator::runTo(int target)
             end = wrapSample_;
             wrapHere = true;
         }
+        const int change = host_.trackPlaybackChange;
+        const bool changeHere = cursorSample_ < change && change <= end;
+        if (changeHere && change < end)
+        {
+            end = change;
+            wrapHere = false;
+        }
         if (host_.playing || freeRunning_)
         {
             const double toBeat = wrapHere ? host_.loopEnd : segmentBeat_ + (end - segmentSample_) / samplesPerBeat_;
-            window(cursorBeat_, toBeat);
+            window(cursorBeat_, toBeat, changeHere && trackPlayback_ ? end : -1);
             cursorBeat_ = std::max(cursorBeat_, toBeat);
         }
         cursorSample_ = end;
@@ -256,6 +266,11 @@ void MidiGenerator::runTo(int target)
             segmentSample_ = wrapSample_;
             segmentBeat_ = cursorBeat_ = host_.loopStart;
             located(host_.loopStart);
+        }
+        if (changeHere)
+        {
+            trackPlayback_ = ! trackPlayback_;
+            if (! trackPlayback_) stopPlayback(true);
         }
     }
     if (! host_.playing && freeRunning_ && ! runsWhenStopped() && numSounding_ == 0) freeRunning_ = false;
@@ -321,6 +336,17 @@ void MidiGenerator::startFreeClock(int sample)
     located(0.0);
 }
 
+void MidiGenerator::stopPlayback(bool clearHeld)
+{
+    releaseSounding();
+    if (clearHeld && heldCount_ > 0)
+    {
+        heldCount_ = 0;
+        heldChanged();
+    }
+    freeRunning_ = false;
+}
+
 void MidiGenerator::handleInput(const juce::MidiMessageMetadata& meta, int sample)
 {
     const auto* d = meta.data;
@@ -332,6 +358,7 @@ void MidiGenerator::handleInput(const juce::MidiMessageMetadata& meta, int sampl
         if (d[1] > 127 || d[2] > 127) return;
         if (on)
         {
+            if (host_.playing && ! trackPlayback_) return;
             addHeld(d[1], d[2], channel);
             if (! host_.playing && ! freeRunning_ && runsWhenStopped()) startFreeClock(sample);
             return;
@@ -409,6 +436,9 @@ void MidiGenerator::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& m
         cursorSample_ = segmentSample_ = 0;
         wrapSample_ = -1;
         wrapped_ = false;
+        const bool playback = host_.trackPlayback != (host_.trackPlaybackChange == 0);
+        if (trackPlayback_ && ! playback) stopPlayback(true);
+        trackPlayback_ = playback;
         if (host_.playing)
         {
             const double start = host_.beats;
@@ -430,13 +460,9 @@ void MidiGenerator::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& m
         }
         else
         {
-            if (wasPlaying_)
-            {
-                allNotesOff(0, cursorBeat_);
-                freeRunning_ = false;
-            }
+            if (wasPlaying_) stopPlayback(clearsHeldOnTransportStop());
             segmentBeat_ = freeBeat_;
-            if (! freeRunning_ && runsWhenStopped()) startFreeClock(0); // latched notes from before the stop
+            if (! freeRunning_ && runsWhenStopped()) startFreeClock(0);
         }
         wasPlaying_ = host_.playing;
 
@@ -452,7 +478,7 @@ void MidiGenerator::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& m
         else freeBeat_ = freeRunning_ ? endBeat : 0.0;
         playBeat_.store(host_.playing || freeRunning_ ? endBeat : host_.beats, std::memory_order_relaxed);
     }
-    playing_.store(host_.playing, std::memory_order_relaxed);
+    playing_.store(host_.playing && trackPlayback_, std::memory_order_relaxed);
 
     if (overflow_)
     {

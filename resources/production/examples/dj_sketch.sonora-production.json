@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "kind": "arrangement",
+  "mode": "psytrance",
+  "id": "my_progressive_dj_sketch",
+  "family": "progressive_psy",
+  "name": "My Progressive DJ Sketch",
+  "bpm": 137.5,
+  "root": 6,
+  "scale": 1,
+  "groove": "my_rolling_variation",
+  "peakGroove": "rolling",
+  "harmony": [0, 0, 5, 6],
+  "sections": [
+    {"name": "DJ Intro", "role": "intro", "bars": 16, "color": 17},
+    {"name": "Bass Groove", "role": "groove", "bars": 24, "color": 13},
+    {"name": "Breakdown", "role": "break", "bars": 16, "color": 31},
+    {"name": "Build-Up", "role": "build", "bars": 8, "color": 8},
+    {"name": "Climax", "role": "climax", "bars": 32, "color": 12},
+    {"name": "DJ Outro", "role": "outro", "bars": 16, "color": 17}
+  ]
+}

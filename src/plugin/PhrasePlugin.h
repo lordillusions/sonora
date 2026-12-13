@@ -51,7 +51,8 @@ public:
     std::vector<model::MidiNote> partNotes(double& lengthBeats) const;
 
     // ---- ParameterOwner
-    float parameterValue(int index) const override { return device_.getParameter(index); }
+    static constexpr int kPianoMode = devices::Phrase::NumParams;
+    float parameterValue(int index) const override;
     void setParameterValue(int index, float plainValue) override;
     void reportEditorChanges();
 
@@ -63,6 +64,7 @@ private:
     GeneratorMidiBridge bridge_;
     std::vector<juce::AudioProcessorParameter*> hostParameters_;
     std::unique_ptr<std::atomic<float>[]> reported_;
+    std::atomic<int> classicPart_{0};
     juce::AudioBuffer<float> stereo_;
     juce::MidiBuffer voiceMidi_;
     double sampleRate_ = 44100.0, tempo_ = 138.0;

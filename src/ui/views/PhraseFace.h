@@ -71,6 +71,7 @@ class ToneGrid final : public FacePart
 public:
     int rows = 8;
     bool topLane = false;   // Stabs: the rows are the top tone
+    bool closingChord = false; // Piano: the last note becomes a chord
     bool kickHatch = false; // Bass: the kick's sixteenth hatched
     std::function<model::PhrasePattern&()> pattern;
     std::function<int()> playStep;

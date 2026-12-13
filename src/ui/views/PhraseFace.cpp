@@ -6,6 +6,7 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkRRect.h"
 
+#include <bit>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -215,6 +216,7 @@ void ToneGrid::paint(SkCanvas& c)
             }
         }
     }
+    const int cadence = closingChord ? pat.lastNoteStep() : -1;
     // Notes, ties as bars from their note.
     for (int s = 0; s < n; ++s)
     {
@@ -227,6 +229,7 @@ void ToneGrid::paint(SkCanvas& c)
         if (ties > 0) cell.w = cellRect(s + ties, row).right() - cell.x;
         const float alpha = 0.45f + 0.55f * st.velocity / 127.0f;
         pro::rounded(c, cell.reduced(1.0f), 2.5f, paint::withAlpha(st.accent ? 0xFFEAFBF8 : accent, (uint8_t) std::lround(255 * alpha)));
+        if (s == cadence) pro::roundedStroke(c, cell, 2.5f, pro::kText, 1.3f);
         if (st.scaleStep != 0 && cell.w > 10)
         {
             char text[8];
@@ -641,7 +644,7 @@ void PhraseFace::build(Layout layout)
 void PhraseFace::buildHeader(Layout)
 {
     addPart(presetBar_, {196, 16, 400, 34}, "Presets: previous, next, the menu by category, the dice (a new pattern).");
-    addSegments({612, 16, 290, 34}, Phrase::Part, {}, false, 4, "Part: Arp, question / answer Stabs, Pad or a rolling Bass.");
+    addSegments({612, 16, 290, 34}, Phrase::Part, {}, false, 4, "Part: Arp, Stabs, Pad, Bass or Piano with a closing chord.");
     const bool app = static_cast<bool>(onToClip);
     addButton({916, 16, 108, 34}, app ? "To Clip" : "Drag MIDI", [this] {
         if (onToClip) onToClip();
@@ -713,7 +716,7 @@ void PhraseFace::buildPattern()
         auto& octave = addBox("Register", {192, 196, 100, 30}, "Register: the octave the chords are placed in.");
         octave.minValue = 0;
         octave.maxValue = 7;
-        octave.defaultValue = p == PhrasePart::Bass ? 1 : 4;
+        octave.defaultValue = p == PhrasePart::Bass ? 1 : p == PhrasePart::Piano ? 3 : 4;
         octave.format = [this](float v) { return noteName(model::pitchOf(phrase_.keyInUse(), (int) std::lround(v))); };
         octave.get = [this] { return (float) pattern().octave; };
         octave.set = [this](float v) { pattern().octave = (int8_t) std::lround(v); };
@@ -796,6 +799,7 @@ void PhraseFace::buildPattern()
     const float gridY = p == PhrasePart::Stabs ? 272.0f : 236.0f;
     toneGrid_.rows = p == PhrasePart::Bass ? 3 : p == PhrasePart::Stabs ? 7 : 8;
     toneGrid_.topLane = p == PhrasePart::Stabs;
+    toneGrid_.closingChord = p == PhrasePart::Piano;
     toneGrid_.kickHatch = p == PhrasePart::Bass;
     addPart(toneGrid_, {100, gridY, 760, 378 - gridY},
             p == PhrasePart::Stabs ? "The top line: which chord tone is the highest note of each stab. Click to place, drag to paint."
@@ -974,8 +978,16 @@ uint64_t PhraseFace::signature() const
     const auto held = phrase_.heldChord();
     h = model::PatternRandom::hash((uint32_t) h, held.root, held.count, held.intervals[1]);
     const auto progression = phrase_.progressionInUse();
+    const int key = phrase_.keyInUse(), scale = phrase_.scaleInUse();
+    h = model::PatternRandom::hash((uint32_t) h, key, scale, progression.count);
     for (int i = 0; i < progression.count; ++i)
-        h = model::PatternRandom::hash((uint32_t) h, progression.slots[(size_t) i].chord.root, (int64_t) progression.slots[(size_t) i].beats);
+    {
+        const auto& slot = progression.slots[(size_t) i];
+        const auto chord = model::chordTones(slot.chord, key, scale);
+        h = model::PatternRandom::hash((uint32_t) h, chord.root, chord.bass, std::bit_cast<int64_t>(slot.beats));
+        for (int j = 0; j < chord.count; ++j)
+            h = model::PatternRandom::hash((uint32_t) h, chord.intervals[(size_t) j], j);
+    }
     return h;
 }
 
@@ -1096,6 +1108,11 @@ void PhraseFace::paintBack(SkCanvas& c, Layout layout)
     pro::text(c, "SLOT", {24, 170, 70, 18}, pro::kFaint, 10, Align::Left, true);
     pro::panel(c, {876, 148, 270, 438});
     pro::sectionTitle(c, "DICE", 884, 156, kAccent);
+    if (builtPart_ == PhrasePart::Piano)
+    {
+        pro::text(c, "The outlined step plays the closing chord.", {884, 316, 256, 20}, pro::kDim, 11, Align::Left);
+        pro::text(c, "Use Link to follow another Phrase.", {884, 336, 256, 20}, pro::kDim, 11, Align::Left);
+    }
     pro::panel(c, {14, 592, 1132, 88});
     pro::panel(c, {14, 684, 1132, 78});
     // The page is the one that was built, not the device's part: another face of the same device (the chain's next to this

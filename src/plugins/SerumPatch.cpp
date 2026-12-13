@@ -784,6 +784,8 @@ SerumPatchResult importSerumPatch(std::span<const uint8_t> bytes, const std::str
         // Voice filter type (vendor default: MG Low 12). Implemented: the measured MG Low ladders (6/12/18/24 dB) and the
         // normal Low / High / Band / Notch family (dsp/MeasuredSvfFilter.h).
         const auto type = choice(group, "kParamType", "MgL12");
+        const bool k35 = type == "K35";
+        assign(W::filterK35Param(filter), k35 ? 1 : 0);
         static const std::map<std::string, int> measuredTypes{
             {"MgL6", W::MgLow6}, {"MgL12", W::MgLow12}, {"MgL18", W::MgLow18}, {"MgL24", W::MgLow24},
             {"L6", W::SerumLow6}, {"L12", W::SerumLow12}, {"L18", W::SerumLow18}, {"L24", W::SerumLow24},
@@ -808,12 +810,13 @@ SerumPatchResult importSerumPatch(std::span<const uint8_t> bytes, const std::str
             {"Phase48H6N", W::SerumPhase48H6N}, {"Phase48HL6P", W::SerumPhase48HL6P}, {"Phase48HL6N", W::SerumPhase48HL6N},
             {"FlangePhase12HL6P", W::SerumFlangePhase12HL6P}, {"FlangePhase12HL6N", W::SerumFlangePhase12HL6N}};
         auto measured = measuredTypes.find(type);
-        const int approximation = measured != measuredTypes.end() ? -1 : approximateFilterType(type);
-        if (measured != measuredTypes.end() || approximation >= 0)
+        const int approximation = k35 || measured != measuredTypes.end() ? -1 : approximateFilterType(type);
+        if (k35 || measured != measuredTypes.end() || approximation >= 0)
         {
-            const int mode = approximation >= 0 ? approximation : measured->second;
+            const int mode = k35 ? W::MgLow12 : approximation >= 0 ? approximation : measured->second;
             if (approximation >= 0 && enabled > 0)
                 result.warnings.push_back("Filter type " + type + " is approximated by the native " + W::filterTypeName(mode) + " (unmeasured)");
+            if (k35 && enabled > 0) result.warnings.push_back("K35 filter uses Prism's native model");
             assign(W::filterParam(filter, W::FilterMode), mode);
             // The vendor Drive control (percent) is an input gain in front of a soft clipper: 0 -> 1x ... 100 -> 16x
             // (measured for the ladders and, with the same table, for the normal family).
@@ -826,7 +829,7 @@ SerumPatchResult importSerumPatch(std::span<const uint8_t> bytes, const std::str
             // Peak / dual / morph / comb types: Var 0..100 % is the measured 0..1 control (dual second cutoff, morph position,
             // loop filter corners; the peak types use the normal family's law).
             if (approximation >= 0 && W::isMeasuredSvfFilter(mode)) assign(W::filterParam(filter, W::FilterMorph), 1);
-            else if (W::isMeasuredSvfFilter(mode) || (mode >= W::MgLow6 && mode <= W::MgLow24) || W::isMeasuredMultiFilter(mode)
+            else if (k35 || W::isMeasuredSvfFilter(mode) || (mode >= W::MgLow6 && mode <= W::MgLow24) || W::isMeasuredMultiFilter(mode)
                      || W::isMeasuredCombFilter(mode))
                 assign(W::filterParam(filter, W::FilterMorph), std::clamp(var / 100, 0.0, 1.0));
             else if (enabled > 0 && std::abs(var) > 1e-9 && mode != W::SerumLadderAcid) // Ladder Acid: Var has no effect (measured)

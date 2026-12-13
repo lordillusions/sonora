@@ -1,4 +1,6 @@
 #include "control/ControlService.h"
+#include "control/ProductionEdits.h"
+#include "core/AppDataFolder.h"
 #include "control/ControlInternal.h"
 #include "control/DeviceControl.h"
 #include "core/DeviceCatalog.h"
@@ -202,7 +204,15 @@ bool descendantAutomation(const model::Track& track, const model::Device& device
 }
 } // namespace
 
-ControlService::ControlService(Backend backend) : backend_(std::move(backend)) {}
+ControlService::ControlService(Backend backend) : backend_(std::move(backend))
+{
+    reloadProductionPresets();
+}
+
+void ControlService::reloadProductionPresets()
+{
+    production_ = loadProductionPresets(productionPresetDirectory());
+}
 
 juce::var ControlService::result(const char* status, juce::var data)
 {
@@ -332,9 +342,9 @@ namespace
 {
 // One table per envelope class. Dispatch, validation and capabilities.get all read these, so they cannot drift.
 const std::vector<std::string> queryOperations = {"project.inspect", "capabilities.get", "clips.get", "devices.parameters", "devices.catalog",
-                                                  "automation.get", "status.get"};
+                                                  "automation.get", "status.get", "production.catalog"};
 const std::vector<std::string> mutationOperations = {"edits.apply", "devices.parameters.set", "devices.insert", "devices.remove", "devices.move",
-                                                     "workflow.serum_supersaw", "history.undo", "history.step", "clips.import_audio"};
+                                                     "workflow.serum_supersaw", "workflow.production", "history.undo", "history.step", "clips.import_audio"};
 const std::vector<std::string> legacyEditTypes = {"tempo.set", "track.set_gain", "clip.duplicate", "notes.add", "notes.update", "notes.delete", "notes.replace",
                                                   "locator.add", "locator.update", "locator.delete", "track.set_folded", "clip.create", "clip.copy",
                                                   "clip.move", "clip.delete", "automation.set", "automation.clear", "track.rename", "track.set_color",
@@ -434,6 +444,21 @@ juce::var ControlService::liveAction(const juce::String& operation, const juce::
 
 juce::var ControlService::dispatch(const juce::String& operation, const juce::var& args, const State& before)
 {
+    if (operation == "production.catalog")
+    {
+        fields(args, {});
+        juce::Array<juce::var> styles, grooves, voices;
+        for (const auto& style : production_.styles)
+            styles.add(object({{"id", style.id}, {"name", style.name}, {"family", std::string(model::production::familyName(style.family))},
+                {"bars", style.bars()}, {"bpm", style.tempo}, {"groove", style.groove}, {"peakGroove", style.peakGroove}}));
+        for (const auto& groove : production_.bassPatterns)
+            grooves.add(object({{"id", groove.id}, {"name", groove.name}, {"cycleBeats", groove.cycleBeats}}));
+        for (const auto& voice : productionVoices())
+            voices.add(object({{"id", std::string(voice.id)}, {"name", std::string(voice.name)},
+                {"role", std::string(model::production::roleName(voice.role))}}));
+        return result("observed", object({{"styles", styles}, {"bassGrooves", grooves}, {"voicePresets", voices}, {"customCount", production_.customCount},
+            {"rejectedCount", static_cast<int>(production_.rejected.size())}}));
+    }
     if (operation == "automation.get")
     {
         fields(args, {"trackId", "target", "sendIndex", "deviceId", "parameterId", "targetId", "offset", "limit"});
@@ -767,6 +792,62 @@ juce::var ControlService::dispatch(const juce::String& operation, const juce::va
             report.getDynamicObject()->setProperty("position", position);
         }
     }
+    else if (operation == "workflow.production")
+    {
+        const auto action = string(args, "action", 16);
+        double start = 0;
+        ProductionEdit planned;
+        if (action == "set_key")
+        {
+            fields(args, {"action", "root", "scale"});
+            planned = setProductionScale(*before.song, integer(args, "root", 0, 11), integer(args, "scale", 0, 34));
+        }
+        else if (action == "voice_preset")
+        {
+            fields(args, {"action", "preset", "trackId"});
+            const auto* voice = findProductionVoice(string(args, "preset", 48).toStdString());
+            if (! voice) return failure("invalid_request", "Unknown production voice preset");
+            if (backend_.syncModel) backend_.syncModel(); // live instrument state is part of the undo step
+            const auto current = backend_.state();
+            if (! current.song || current.documentId != before.documentId || current.revision != before.revision || ! current.busy.empty())
+                return failure("stale_revision", "Project changed while preparing the preset");
+            const int track = controlIndexOf(*current.song, integer(args, "trackId", 0, 1000000000), false);
+            planned = setProductionVoice(*current.song, *voice, track);
+        }
+        else if (action == "bass_groove" || action == "replace_bass")
+        {
+            const bool replacing = action == "replace_bass";
+            if (replacing) fields(args, {"action", "groove", "trackId"});
+            else
+            {
+                fields(args, {"action", "groove", "trackId", "startBeat"});
+                start = number(args, "startBeat", 0, 1000000);
+            }
+            const auto* pattern = production_.bass(string(args, "groove", 48).toStdString());
+            if (! pattern) return failure("invalid_request", "Unknown production bass groove");
+            const int track = controlIndexOf(*before.song, integer(args, "trackId", 0, 1000000000), false);
+            planned = replacing ? replaceTrackBassGroove(*before.song, *pattern, track, production_)
+                                : buildBassGrooveEdit(*before.song, *pattern, track, start);
+        }
+        else
+        {
+            if (action != "markers" && action != "template") return failure("invalid_request", "Unknown production action");
+            fields(args, {"action", "style", "startBeat"});
+            start = number(args, "startBeat", 0, 1000000);
+            const auto* style = production_.style(string(args, "style", 48).toStdString());
+            if (! style) return failure("invalid_request", "Unknown production style");
+            const auto sounds = core::appDataDirectory().getChildFile("Production Media").getChildFile("Starter Drums v1");
+            planned = buildProductionEdit(*before.song, *style, start, action == "markers", sounds, production_);
+        }
+        if (! planned.command.apply) return failure(planned.errorCode, planned.message);
+        juce::Array<juce::var> trackIds, locatorIds;
+        for (int track : planned.trackIds) trackIds.add(track);
+        for (int locator : planned.locatorIds) locatorIds.add(locator);
+        report = object({{"message", planned.message}, {"trackIds", trackIds}, {"locatorIds", locatorIds},
+            {"skippedLocators", planned.skippedLocators}, {"startBeat", start}, {"endBeat", planned.endBeat},
+            {"clipsChanged", planned.clipsChanged}});
+        command = std::move(planned.command);
+    }
     else if (operation == "workflow.serum_supersaw")
     {
         fields(args, {"root", "mode", "bars", "startBeat"});
@@ -951,6 +1032,18 @@ juce::var ControlService::dispatch(const juce::String& operation, const juce::va
     report.getDynamicObject()->setProperty("saved", false);
     report.getDynamicObject()->setProperty("audioVerified", false);
     return result("committed", report);
+}
+
+juce::var ControlService::applyProduction(const juce::var& args)
+{
+    if (executing_) return failure("busy", "Another control request is executing");
+    const juce::ScopedValueSetter<bool> executing(executing_, true);
+    const auto state = backend_.state();
+    if (! state.busy.empty()) return failure("busy", state.busy);
+    if (! state.song) return failure("stale_document", "Open a project before applying a production tool");
+    try { return dispatch("workflow.production", args, state); }
+    catch (const model::OpError& error) { return failure(error.code, error.what()); }
+    catch (const std::exception& error) { return failure("invalid_request", error.what()); }
 }
 
 juce::var ControlService::submit(const juce::String& prompt)

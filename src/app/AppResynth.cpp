@@ -110,7 +110,8 @@ void AppController::importResynth(int trackIndex, int deviceIndex, const std::st
         { result.error = "Resynth analyzes up to " + seconds(model::ResynthModel::maxSeconds) + " of audio"; return result; }
         juce::AudioBuffer<float> audio((int) reader->numChannels, (int) frames);
         if (! reader->read(&audio, 0, audio.getNumSamples(), 0, true, true)) { result.error = "Could not read the Resynth source"; return result; }
-        const auto analysis = engine::analyzeResynth(audio, rate, file.getFileNameWithoutExtension().toStdString(), exportCancel_, exportProgress_);
+        const auto focus = device->param("AnalysisFocus", 0) > 0.5 ? engine::ResynthFocus::FullRange : engine::ResynthFocus::BassFirst;
+        const auto analysis = engine::analyzeResynth(audio, rate, file.getFileNameWithoutExtension().toStdString(), exportCancel_, exportProgress_, focus);
         if (! analysis.model)
         {
             result.error = analysis.error;

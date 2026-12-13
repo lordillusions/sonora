@@ -3,6 +3,23 @@
     <channel>
         <title>Sonora</title>
         <item>
+            <title>0.1.56</title>
+            <pubDate>Mon, 30 Nov 2026 13:20:58 +0000</pubDate>
+            <link>https://sonoradaw.com/download.html</link>
+            <sparkle:version>0.1.56</sparkle:version>
+            <sparkle:shortVersionString>0.1.56</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<p>Sonora 0.1.56. <a href="https://github.com/lordillusions/sonora/releases/tag/v0.1.56">What is new in this version</a>.</p>
+]]></description>
+            <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56.zip" length="20513425" type="application/octet-stream" sparkle:edSignature="DhiJhDUNSdtPjjH8/+GUairgZWc4T7bNS1WvJshQGw+oJqVILQb3CMq72RY0vaYAXLg3LmBvFPuXp6TDx9luAQ=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora0.1.56-0.1.55.delta" sparkle:deltaFrom="0.1.55" length="1662686" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="aJ8oyYIB5Hht6eviry3C6cbjEanPrLupD+exRkmhXNqvLoAQNksKY0nFuUS6cICW8pmJ30SKhbISFHFH+YcdBQ=="/>
+                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora0.1.56-0.1.54.delta" sparkle:deltaFrom="0.1.54" length="1687026" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ZfhNVDq5P1X4+a9uoZaGv/WOvL1fQ57CknhkHwZHybymHyfwMfAcEuGOx/pcEm4mhxl4WidcFw7MY3V4bAfOAw=="/>
+                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora0.1.56-0.1.53.delta" sparkle:deltaFrom="0.1.53" length="1693502" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="Tq6FbCErfDwNSuAjKCbldxVk9w4EKumGZocRdICSB71mfQFqDJBSdAT6qwMAYU7fjrn0H2GNI9ziO0RMk9XZBQ=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>0.1.55</title>
             <pubDate>Fri, 20 Nov 2026 16:16:20 +0000</pubDate>
             <link>https://sonoradaw.com/download.html</link>
@@ -10,8 +27,6 @@
             <sparkle:shortVersionString>0.1.55</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p>Sonora 0.1.55. <a href="https://github.com/lordillusions/sonora/releases/tag/v0.1.55">What is new in this version</a>.</p>
-]]></description>
             <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora-0.1.55.zip" length="20439749" type="application/octet-stream" sparkle:edSignature="5/lylr4UfvKE7vHToOd32HSPnL7uc32+LeX4oEhe6AhH+Egv1P2RVt49WUcEQKPajJShU/n6eVnk5Pds2Qc6CA=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora0.1.55-0.1.54.delta" sparkle:deltaFrom="0.1.54" length="1213106" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="r/y9RuyUX5pmocTPgs7DpymG7dAwNZ3TPII5CvNk22xEqQNjzU0ubq0UtCIo5+pfUQzE4t6te3onsntZQ/C1Dg=="/>
@@ -32,21 +47,6 @@
                 <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.54/Sonora0.1.54-0.1.53.delta" sparkle:deltaFrom="0.1.53" length="1252782" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="qvhZUbCPw0QXoqcy8qe3BQpa5NO6g0QL+H9I+hFrWn98rOAAj9RY4dyJZoFcfLBzSFZ7Q9UFWW0wStuh+WRpCQ=="/>
                 <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.54/Sonora0.1.54-0.1.52.delta" sparkle:deltaFrom="0.1.52" length="1598450" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="IfiO9fD95hmU3whtenuLbrQl04W4Jn4apiVLVUpK29MTv0dpTVtPsgyKSbl7BL594QM08NitJzyo8TBVGVJFDw=="/>
                 <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.54/Sonora0.1.54-0.1.51.delta" sparkle:deltaFrom="0.1.51" length="1757290" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="6f99eNtoF4ce1Ztt5hfUmI6spx34ElNm7j7yYF0rJik6ceG5Ig/SNactXrr2tnNTeLzF0K2JZT0Eq0vx1o+YDg=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>0.1.53</title>
-            <pubDate>Wed, 18 Nov 2026 17:33:52 +0000</pubDate>
-            <link>https://sonoradaw.com/download.html</link>
-            <sparkle:version>0.1.53</sparkle:version>
-            <sparkle:shortVersionString>0.1.53</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.53/Sonora-0.1.53.zip" length="20430792" type="application/octet-stream" sparkle:edSignature="rNNeXqAEqFtoykn2Im5fi04DUdXWbxrqCqDUrodoj5P4TfCIclzlW/h0dn10TDuN8Gb5N44hFQaDezx+Kjc7BA=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.53/Sonora0.1.53-0.1.52.delta" sparkle:deltaFrom="0.1.52" length="1541302" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="rNdDJnz7qOkL8JT91He799voQeFQy6qA4ajVGcn0Is5ydTvcp/uaumudwKx9y8Wr51fL9lLAzBQElhlJWELLDg=="/>
-                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.53/Sonora0.1.53-0.1.51.delta" sparkle:deltaFrom="0.1.51" length="1762182" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="GbriWg6Ktmacc5irTksc7O7R5TIaBuIGL6JgF6sM7n1VmNSCKrAkjF/IcLWYE3PAVZ3kftOJ/FH584+p0kbpBg=="/>
-                <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.53/Sonora0.1.53-0.1.50.delta" sparkle:deltaFrom="0.1.50" length="1788238" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977616" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="yQtkwYnzG4i2hYPwJVNQjT21qyodnWkbvQhr65LAIdpPBXkQkaUS0j4t/IjgZxBWYNQ0iaxaUQA0ZaKXJTr2Dg=="/>
             </sparkle:deltas>
         </item>
     </channel>

@@ -249,6 +249,7 @@ private:
     std::array<TextButton*, 3> oscillatorMore_{};
     std::array<TextButton*, 3> mediaImport_{};
     std::array<int, 3> mediaModes_{};
+    std::array<bool, devices::WavetableSynth::kFilters> k35Enabled_{};
     std::array<TextButton*, 2> filterMore_{};
     std::array<TextButton*, 3> fxBusButtons_{}, fxBandButtons_{}, mixOpenButtons_{};
     TextButton *fxAdd_ = nullptr, *fxRemove_ = nullptr, *fxUp_ = nullptr, *fxDown_ = nullptr;

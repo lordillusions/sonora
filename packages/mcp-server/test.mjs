@@ -52,7 +52,7 @@ test('MCP: legacy initialize exposes validated tools and requires explicit attac
   try {
     await initialize(c);
     const list = await c.request('tools/list');
-    assert.equal(list.result.tools.length, 31);
+    assert.equal(list.result.tools.length, 37);
     const guide = await c.request('resources/read', { uri: 'sonora://docs/control-v1' });
     assert.match(guide.result.contents[0].text, /Sonora control API/);
     assert.equal((await c.tool('sonora_project_inspect')).ok, false);
@@ -66,7 +66,7 @@ test('MCP: modern discover and per-request metadata work through official SDK', 
     const discovery = await c.request('server/discover');
     assert.ok(discovery.result, JSON.stringify(discovery));
     const list = await c.request('tools/list');
-    assert.equal(list.result.tools.length, 31);
+    assert.equal(list.result.tools.length, 37);
   } finally { await c.close(); }
 });
 test('MCP: real Serum workflow over authenticated IPC, retry and guarded undo', { timeout: 150000 }, async () => {
@@ -432,4 +432,50 @@ test('MCP: complete control coverage, status, mixer, transport, structure, autom
   }
   assert.equal(native.exitCode, 0, errors);
   await assert.rejects(fs.access(registry));
+});
+
+test('MCP: production preset and bass groove through the shared command service', { timeout: 30000 }, async () => {
+  const native = spawn(probe, ['--serve'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const c = client();
+  try {
+    const [registry] = await once(createInterface({ input: native.stdout }), 'line');
+    const entry = JSON.parse(await fs.readFile(registry, 'utf8'));
+    await initialize(c);
+    const attached = await c.tool('sonora_session_attach', { instanceId: entry.instanceId, documentId: entry.documentId });
+    const catalog = await c.tool('sonora_production_catalog');
+    assert.equal(catalog.ok, true, JSON.stringify(catalog));
+    assert.ok(catalog.data.styles.length >= 12);
+    assert.ok(catalog.data.bassGrooves.length >= 16);
+    assert.equal(catalog.data.voicePresets.length, 12);
+    assert.ok(catalog.data.voicePresets.some(voice => voice.id === 'glass_shimmer' && voice.role === 'Atmosphere'));
+    const noProduction = await c.tool('sonora_production_set_key', { expectedRevision: attached.revision,
+      idempotencyKey: 'empty-retune', root: 7, scale: 13 });
+    assert.equal(noProduction.error.code, 'no_production_tracks');
+    const plan = await c.tool('sonora_production_arrangement', { expectedRevision: attached.revision,
+      idempotencyKey: 'plan-production', action: 'markers', style: 'full_on', startBeat: 16 });
+    assert.equal(plan.ok, true, JSON.stringify(plan));
+    assert.equal(plan.data.locatorIds.length, 11);
+    const trackId = attached.data.tracks.find(track => track.kind === 'midi').trackId;
+    const request = { expectedRevision: plan.revision, idempotencyKey: 'bass', trackId, groove: 'rolling', startBeat: 16 };
+    const groove = await c.tool('sonora_production_bass_groove', request);
+    assert.equal(groove.ok, true, JSON.stringify(groove));
+    assert.equal(groove.data.endBeat, 32);
+    assert.deepEqual((await c.tool('sonora_production_bass_groove', request)).data, groove.data);
+    const current = await c.tool('sonora_project_inspect');
+    const clip = current.data.tracks.find(track => track.trackId === trackId).clips[0];
+    const notes = await c.tool('sonora_clip_get', { trackId, clipId: clip.clipId });
+    assert.equal(notes.data.total, 48);
+    const swapped = await c.tool('sonora_production_replace_bass', { expectedRevision: current.revision,
+      idempotencyKey: 'bass-swap', trackId, groove: 'triplet' });
+    assert.equal(swapped.ok, true, JSON.stringify(swapped));
+    assert.equal(swapped.data.clipsChanged, 1);
+    const triplets = await c.tool('sonora_clip_get', { trackId, clipId: clip.clipId });
+    assert.equal(triplets.data.total, 32);
+    const invalid = await c.request('tools/call', { name: 'sonora_production_bass_groove',
+      arguments: { ...request, startBeat: 17 } });
+    assert.ok(invalid.error || invalid.result?.isError);
+  } finally {
+    await c.close();
+    if (native.exitCode === null) { const exit = once(native, 'exit'); native.kill('SIGTERM'); await exit; }
+  }
 });

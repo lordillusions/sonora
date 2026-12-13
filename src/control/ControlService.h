@@ -1,6 +1,7 @@
 #pragma once
 // AGT-1/2: message-thread control contract shared by native workflows and external agents.
 #include "core/Edit.h"
+#include "control/ProductionPresets.h"
 #include <juce_core/juce_core.h>
 #include <functional>
 #include <map>
@@ -95,6 +96,9 @@ public:
     juce::var execute(const juce::var& request);
     // Deliberately bounded built-in grammar, not an LLM; unsupported prompts return an explicit error.
     juce::var submit(const juce::String& prompt);
+    juce::var applyProduction(const juce::var& arguments); // native menus use the same workflow as MCP
+    const ProductionCatalog& productionCatalog() const { return production_; }
+    void reloadProductionPresets();
     juce::var inspect();
     juce::var context(); // lightweight identity/undo status; never serializes plugin state
     const std::string& instanceId() const { return instanceId_; }
@@ -108,6 +112,7 @@ private:
     juce::var result(const char* status, juce::var data = {});
     juce::var failure(const std::string& code, const std::string& message);
     Backend backend_;
+    ProductionCatalog production_;
     std::string instanceId_ = juce::Uuid().toString().toStdString();
     struct Receipt { juce::String body; juce::var result; };
     std::map<std::string, Receipt> receipts_;

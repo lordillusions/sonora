@@ -16,6 +16,7 @@
 #include "core/Edit.h"
 #include "core/Privacy.h"
 #include "control/ControlService.h"
+#include "core/Production.h"
 #include "control/LocalEndpoint.h"
 #include "engine/AudioEngine.h"
 #include "engine/Exporter.h"
@@ -79,7 +80,12 @@ public:
     std::function<void(const juce::String&, const juce::var&)> onControlActivity;
     void undo();
     void redo();
-    void newProject();
+    void newProject(const model::production::Style* style = nullptr);
+    void addProduction(std::string_view style, bool markersOnly);
+    void applyBassGroove(std::string_view groove, bool replaceTrack);
+    void reloadProductionPresets();
+    void productionKeyDialog(const model::production::Style* style = nullptr);
+    void applyProductionVoice(std::string_view preset);
     void saveFile();
     void saveFileAs();
     void saveCopy();
@@ -474,7 +480,9 @@ private:
     double pluginRefreshAt_ = 0;
     int pluginsRefreshed_ = 0;      // since the last autosave
     double pluginRefreshMaxMs_ = 0; // the slowest of those reads
-    void createNewProject();
+    void createNewProject(const model::production::Style* style = nullptr, int root = -1, int scale = -1);
+    void applyProduction(juce::var arguments);
+    double productionStartBeat();
     void confirmDiscardChanges(std::function<void()> proceed);
     void saveThen(std::function<void(bool)> done);
     void saveAsDialog(bool collect, std::function<void(bool)> done);

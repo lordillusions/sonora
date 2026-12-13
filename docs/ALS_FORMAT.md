@@ -212,6 +212,18 @@ when no steady pulse is found (UI-41).
 Sample resolution (`resolveSamplePath`): retained source project folder + `RelativePath` first, then absolute `Path`.
 The retained origin survives Save As/undo. App Save As anchors resolvable project-relative refs to absolute
 paths when moving the set; it references existing media rather than copying it.
+`FileRef/RelativePathType` in the reference app (12.4.6; measured from its Log.txt, 2026-12-11, ALS-18): **3 is
+resolved only from a Live project folder** (a folder holding `Ableton Project Info`; an empty one is enough, no file
+inside is needed) and never falls back to `Path`: a Sonora project saved anywhere else logged "could not be opened"
+for every sample, with a valid `Path`. **1 is relative to the set's own folder wherever that is** and falls back to
+`Path` when the relative path fails; 0 with an empty `RelativePath` uses `Path` only (not portable). So the writer
+(`anchorSetRelativeRefs`, last step of `saveAls`) keeps Sonora's in-memory project-relative references (type 3: recorder,
+render/crop/stem jobs, Collect All, Locate Missing Media) and writes them as type 1 with the same `RelativePath` and the
+absolute `Path` of the file found there, unless the destination folder holds `Ableton Project Info` (then 3 stays, which is
+what Live writes). Nothing is created in the user's folders. A reference whose file is not found from the set's folder is
+left as it was. `Path` is rewritten to the file the relative path names when it differs (a recording made in the Untitled
+scratch project still named it). Type 1 is moved like 3 on Save As (`relocateFileRefs`) and the app keeps the model's
+`absolutePath` equal to the saved file (`rebaseSampleRefs`). `tests/test_project.cpp` "als-18:".
 Paths may be stale or Windows paths from other machines.
 File identity (LIB-6) ✅: `FileRef/OriginalFileSize` (bytes), `FileRef/OriginalCrc` = CRC-16, polynomial 0x8005, initial 0,
 not reflected, no final xor (CRC-16/UMTS), over the file's first 16384 bytes (verified on 150 files of real sets), and
@@ -518,6 +530,9 @@ Verified 2026-10-17 against the reference app 12.4.6 (sets opened through `open 
 unknown `Sonora*` elements as the last child of a track element, a clip element or `LiveSet` are ignored silently. Saving
 from the reference app drops them, so hidden/deactivated tracks come back as ordinary tracks and linked clips as independent ones.
 
+- `<SonoraProduction Version="1" Role="Lead" Scale="1" Degree0="0" Degree1="0" Degree2="5" Degree3="6" />`
+  marks a pitched template track's role and source-scale progression (PLG-32b). Sonora retains the tag in the track XML
+  fragment for undo, save and collaboration. Notes are ordinary editable MIDI events.
 - `<SonoraTrack Version="1" Hidden="true" Deactivated="true" />` (last child of MidiTrack/AudioTrack/GroupTrack/ReturnTrack;
   written only when a flag is set, removed otherwise). The mixer, devices and clips stay exactly as authored.
 - `<SonoraAlias Group="N" />` (last child of MidiClip): clips sharing N share their notes in Sonora.

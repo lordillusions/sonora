@@ -1,4 +1,6 @@
 #include "app/AppController.h"
+#include "control/ProductionEdits.h"
+#include "core/Scales.h"
 #include "ui/Locators.h"
 #include "ui/SetView.h"
 #include "app/CollabPort.h"
@@ -2369,9 +2371,17 @@ void rebaseSampleRefs(model::Song& song, const juce::File& project, const io::Al
             ref.relativePathType = 3;
             ref.sourceDirectory = project.getFullPathName().toStdString();
         }
-        else if (ref.relativePathType == 3 && ! ref.relativePath.empty()
-                 && project.getChildFile(juce::String::fromUTF8(ref.relativePath.c_str())).existsAsFile())
-            ref.sourceDirectory = project.getFullPathName().toStdString();
+        else if ((ref.relativePathType == 3 || ref.relativePathType == 1) && ! ref.relativePath.empty()) // 1: written outside a project (ALS-18)
+        {
+            // The writer repoints Path at the file the relative path names in the saved folder (a recording made in the
+            // Untitled scratch project named that one): keep the model equal to the file, or the next save sees a replaced sample.
+            const auto file = project.getChildFile(juce::String::fromUTF8(ref.relativePath.c_str()));
+            if (file.existsAsFile())
+            {
+                ref.sourceDirectory = project.getFullPathName().toStdString();
+                ref.absolutePath = file.getFullPathName().toStdString();
+            }
+        }
     });
 }
 } // namespace
@@ -2543,16 +2553,134 @@ void AppController::prepareForRestart(std::function<void(bool)> done)
     });
 }
 
-void AppController::newProject()
+void AppController::newProject(const model::production::Style* style)
 {
-    confirmDiscardChanges([this] { createNewProject(); });
+    if (style) productionKeyDialog(style);
+    else confirmDiscardChanges([this] { createNewProject(); });
+}
+
+void AppController::productionKeyDialog(const model::production::Style* style)
+{
+    if (! style && ! song_) return;
+    const int generation = documentGeneration_;
+    auto templateStyle = style ? std::optional(*style) : std::nullopt;
+    auto* dialog = new juce::AlertWindow(style ? juce::String::fromUTF8(style->name.c_str()) : juce::String("Production Key and Scale"),
+        style ? "Choose the key for the new template." : "Retune the bass, lead, arpeggio and atmosphere parts.",
+        juce::MessageBoxIconType::NoIcon);
+    const juce::StringArray roots{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    juce::StringArray scales;
+    for (const auto& scale : model::kScales) scales.add(juce::String(std::string(scale.name)));
+    dialog->addComboBox("root", roots, "Root");
+    dialog->addComboBox("scale", scales, "Scale");
+    dialog->getComboBoxComponent("root")->setSelectedItemIndex(style ? style->root : std::clamp(song_->scaleRoot, 0, 11), juce::dontSendNotification);
+    dialog->getComboBoxComponent("scale")->setSelectedItemIndex(style ? style->scale : std::clamp(song_->scaleName, 0, scales.size() - 1),
+                                                                juce::dontSendNotification);
+    dialog->addButton(style ? "Create Set" : "Apply", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+        [this, alive = std::weak_ptr<bool>(alive_), dialog, generation, preset = std::move(templateStyle)](int result) mutable {
+            if (alive.expired() || result != 1 || generation != documentGeneration_) return;
+            const int root = dialog->getComboBoxComponent("root")->getSelectedItemIndex();
+            const int scale = dialog->getComboBoxComponent("scale")->getSelectedItemIndex();
+            if (preset)
+            {
+                confirmDiscardChanges([this, chosen = std::move(*preset), root, scale] { createNewProject(&chosen, root, scale); });
+            }
+            else applyProduction(control::object({{"action", "set_key"}, {"root", root}, {"scale", scale}}));
+        }), true);
+}
+
+double AppController::productionStartBeat()
+{
+    const auto& selection = ui_.arrangementSelection;
+    const double beat = ui_.mainView == ui::MainView::Arrangement && selection.active
+        ? selection.start : engine_.transport().positionBeats();
+    return 4.0 * std::floor(std::max(0.0, beat) / 4.0 + 1e-9);
+}
+
+void AppController::addProduction(std::string_view style, bool markersOnly)
+{
+    applyProduction(control::object({{"action", markersOnly ? "markers" : "template"},
+        {"style", std::string(style)}, {"startBeat", productionStartBeat()}}));
+}
+
+void AppController::applyBassGroove(std::string_view groove, bool replaceTrack)
+{
+    const auto* track = ui_.trackAt(ui_.selectedTrack);
+    if (! track || track->kind != model::TrackKind::Midi)
+    {
+        ui_.statusText = "Select a MIDI track to insert a bass groove";
+        return;
+    }
+    auto arguments = control::object({{"action", replaceTrack ? "replace_bass" : "bass_groove"},
+        {"groove", std::string(groove)}, {"trackId", track->id}});
+    if (! replaceTrack) arguments.getDynamicObject()->setProperty("startBeat", productionStartBeat());
+    applyProduction(std::move(arguments));
+}
+
+void AppController::reloadProductionPresets()
+{
+    control_->reloadProductionPresets();
+    const auto& presets = control_->productionCatalog();
+    ui_.statusText = "Loaded " + std::to_string(presets.customCount) + " custom production presets";
+    if (! presets.rejected.empty()) ui_.statusText += ". Skipped " + std::to_string(presets.rejected.size()) + ": " + presets.rejected.front();
+    if (ui_.modelChanged) ui_.modelChanged();
+}
+
+void AppController::applyProductionVoice(std::string_view preset)
+{
+    const auto* voice = control::findProductionVoice(preset);
+    if (! song_ || ! voice) return;
+    const int index = control::productionVoiceTarget(*song_, ui_.selectedTrack, voice->role);
+    if (index < 0)
+    {
+        ui_.statusText = "Select the " + std::string(model::production::roleName(voice->role)) + " production track first";
+        return;
+    }
+    applyProduction(control::object({{"action", "voice_preset"}, {"preset", std::string(preset)},
+        {"trackId", song_->tracks[static_cast<size_t>(index)].id}}));
+}
+
+void AppController::applyProduction(juce::var arguments)
+{
+    const auto receipt = control_->applyProduction(arguments);
+    if (! static_cast<bool>(receipt["ok"]))
+    {
+        ui_.statusText = receipt["error"]["message"].toString().toStdString();
+        return;
+    }
+    const auto data = receipt["data"];
+    const auto action = arguments["action"].toString();
+    if (action == "markers" || action == "template" || action == "bass_groove")
+    {
+        ui_.mainView = ui::MainView::Arrangement;
+        ui_.scrollBeats = static_cast<double>(data["startBeat"]);
+    }
+    if (action == "voice_preset")
+    {
+        ui_.detailTab = ui::DetailTab::Devices;
+        ui_.detailVisible = true;
+    }
+    if (action == "template" || action == "markers") ui_.pixelsPerBeat = 1.0;
+    if (const auto* ids = data["trackIds"].getArray(); ids && ! ids->isEmpty())
+    {
+        const int id = static_cast<int>((*ids)[action == "template" && ids->size() > 1 ? 1 : 0]); // start on the bass track
+        for (size_t i = 0; i < song_->tracks.size(); ++i)
+            if (song_->tracks[i].id == id)
+            {
+                ui_.selectTrack(static_cast<int>(i), false, false);
+                break;
+            }
+    }
+    ui_.statusText = data["message"].toString().toStdString();
+    if (ui_.modelChanged) ui_.modelChanged();
 }
 
 // Builds an empty Live Set, writes it into a scratch project folder (the writer patches an existing
 // file) and opens it. The first Save asks where the project should live.
-void AppController::createNewProject()
+void AppController::createNewProject(const model::production::Style* style, int root, int scale)
 {
-    if (ui_.recording)
+    if (ui_.recording || ui_.recordingRequested)
     {
         ui_.statusText = "Stop recording before creating a new project";
         return;
@@ -2561,7 +2689,14 @@ void AppController::createNewProject()
     const auto folder = untitledRoot().getNonexistentChildFile("Untitled " + stamp + " Project", "", false);
     const auto file = folder.getChildFile("Untitled.als");
     std::string error;
-    if (! folder.createDirectory() || ! io::writeAlsDom(*io::createNewSetDom(), file, error))
+    io::NewSetOptions options;
+    if (style)
+    {
+        options.midiTracks = options.audioTracks = options.returnTracks = 0;
+        options.tempo = style->tempo;
+        options.scenes = std::max(options.scenes, static_cast<int>(control_->productionCatalog().bassPatterns.size()));
+    }
+    if (! folder.createDirectory() || ! io::writeAlsDom(*io::createNewSetDom(options), file, error))
     {
         ui_.statusText = "Could not create a new project: " + (error.empty() ? std::string("cannot create folder") : error);
         return;
@@ -2572,9 +2707,35 @@ void AppController::createNewProject()
         ui_.statusText = "Could not create a new project: " + result.error;
         return;
     }
-    installSong(std::move(result.song));
-    ui_.mainView = ui::MainView::Session;
-    ui_.statusText = "New project. Save (Cmd+S) to choose where it lives";
+    if (style)
+    {
+        result.song->scaleRoot = root >= 0 ? root : style->root;
+        result.song->scaleName = scale >= 0 ? scale : style->scale;
+        result.song->inKey = true;
+        const auto& catalog = control_->productionCatalog();
+        const auto& patterns = catalog.bassPatterns;
+        for (size_t i = 0; i < std::min(patterns.size(), result.song->scenes.size()); ++i)
+            result.song->scenes[i].name = std::string(patterns[i].name);
+        const auto media = folder.getChildFile("Samples").getChildFile("Production");
+        auto plan = control::buildProductionEdit(*result.song, *style, 0, false, media, catalog);
+        if (! plan.command.apply)
+        {
+            ui_.statusText = "Could not create template: " + plan.message;
+            return;
+        }
+        installSong(std::move(result.song));
+        if (! applyEdit(std::move(plan.command)).ok) return;
+        ui_.mainView = ui::MainView::Arrangement;
+        ui_.pixelsPerBeat = 1.0;
+        ui_.selectTrack(1, false, false);
+        ui_.statusText = std::string(style->name) + " ready. Bass variations are in Session View (Tab)";
+    }
+    else
+    {
+        installSong(std::move(result.song));
+        ui_.mainView = ui::MainView::Session;
+        ui_.statusText = "New project. Save (Cmd+S) to choose where it lives";
+    }
     if (ui_.modelChanged)
         ui_.modelChanged();
     updateWindowTitle();

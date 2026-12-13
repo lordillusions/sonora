@@ -472,3 +472,23 @@ TEST_CASE("control: automation.set writes volume and device lanes, range edits k
     REQUIRE(track.automation.size() == 1); CHECK(track.automation[0].targetId == 4321);
     REQUIRE(static_cast<bool>(s.submit("undo")["ok"])); CHECK(h.song->tracks[(size_t) audio].automation.size() == 2);
 }
+
+TEST_CASE("control: production uses guarded receipts for marker maps and shares the native groove edit")
+{
+    Harness harness;
+    control::ControlService service(harness.backend());
+    const auto args = control::object({{"action", "markers"}, {"style", "progressive_trance"}, {"startBeat", 16}});
+    const auto request = harness.request(service, "workflow.production", args, "production-markers");
+    const auto added = service.execute(request);
+    REQUIRE(static_cast<bool>(added["ok"]));
+    CHECK(harness.song->locators.size() == 11);
+    CHECK(static_cast<int>(added["data"]["endBeat"]) == 1072);
+    CHECK(static_cast<bool>(service.execute(request)["ok"]));
+    CHECK(harness.history.version() == 1);
+    const auto groove = control::object({{"action", "bass_groove"}, {"groove", "gallop"},
+        {"trackId", harness.song->tracks[0].id}, {"startBeat", 32}});
+    REQUIRE(static_cast<bool>(service.applyProduction(groove)["ok"]));
+    CHECK(harness.song->tracks[0].arrangementClips[0].notes.size() == 32);
+    CHECK(service.applyProduction(groove)["error"]["code"].toString() == "region_occupied");
+    CHECK(harness.history.version() == 2);
+}

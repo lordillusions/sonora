@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 #include "devices/native/WavetableModRouting.h"
 #include "devices/native/WavetableSynth.h"
+#include "plugins/PrismPreset.h"
 #include "plugins/SerumLibrary.h"
 #include "plugins/SerumPatch.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -350,6 +351,56 @@ TEST_CASE("wavetable velocity and note curves: identity by default, three-point 
     CHECK(peak(true) > peak(false) * 2);
 }
 
+TEST_CASE("wavetable mono legato: Hold Legato Velocity preserves the first velocity until retrigger")
+{
+    for (const bool hold : {false, true})
+    {
+        W synth;
+        synth.prepare(48000, 512);
+        synth.setParameter(W::voiceModeParam(W::MonoOn), 1);
+        synth.setParameter(W::voiceModeParam(W::LegatoOn), 1);
+        synth.setParameter(W::HoldLegatoVelocity, hold ? 1.0f : 0.0f);
+        int slot = -1;
+        R::apply(synth, R::connect(synth, W::Velocity, W::oscParam(0, W::Level), 1, slot));
+        REQUIRE(slot >= 0);
+        synth.queueUiMidi(0x90, 60, 32);
+        render(synth, 512);
+        const float first = synth.liveState().route[(size_t) slot];
+        REQUIRE(first > 0);
+        synth.queueUiMidi(0x90, 64, 96);
+        render(synth, 512);
+        CHECK(synth.liveState().note == 64);
+        CHECK_NEAR(synth.liveState().route[(size_t) slot], first * (hold ? 1 : 3), 1e-6);
+        synth.queueUiMidi(0x80, 60, 0);
+        synth.queueUiMidi(0x80, 64, 0);
+        synth.queueUiMidi(0x90, 67, 64);
+        render(synth, 512);
+        CHECK_NEAR(synth.liveState().route[(size_t) slot], first * 2, 1e-6);
+    }
+}
+
+TEST_CASE("wavetable K35: shape crosses from low-pass to high-pass and high resonance stays finite")
+{
+    const auto rms = [](float frequency, float shape, float resonance) {
+        constexpr double rate = 48000;
+        dsp::K35Filter filter;
+        filter.setup(rate, 1390, resonance);
+        double energy = 0;
+        for (int sample = 0; sample < 4800; ++sample)
+        {
+            const auto input = static_cast<float>(0.05 * std::sin(2 * std::numbers::pi * frequency * sample / rate));
+            const float output = filter.process(input, shape);
+            CHECK(std::isfinite(output));
+            if (sample >= 2400) energy += output * output;
+        }
+        return std::sqrt(energy / 2400);
+    };
+    CHECK(rms(100, 0, 0) > 10 * rms(8000, 0, 0));
+    CHECK(rms(8000, 1, 0) > 5 * rms(100, 1, 0));
+    CHECK(rms(1400, 0, 0.7f) > 3 * rms(1400, 0, 0));
+    CHECK(rms(1700, 0.5f, 1) < 1);
+}
+
 TEST_CASE("serum library: installed presets and tables are found at runtime; tables keep the reference frame law")
 {
     namespace P = plugins;
@@ -370,18 +421,24 @@ TEST_CASE("serum library: installed presets and tables are found at runtime; tab
     CHECK(P::serumLibraryStep(tables, tables.front().path, -1) == (int) tables.size() - 1);
     CHECK(P::serumLibraryStep(tables, "no such table", 1) == -1);
 
-    // Library presets go through the bounded Serum importer: sample every 25th file across all folders.
-    int tried = 0, imported = 0;
-    for (size_t i = 0; i < presets.size(); i += 25)
+    // Check every installed Splice preset and sample the other banks through Prism's file loader.
+    int tried = 0, imported = 0, spliceTried = 0, spliceImported = 0;
+    for (size_t i = 0; i < presets.size(); ++i)
     {
-        juce::MemoryBlock block; const juce::File file(juce::String(presets[i].path));
-        if (! file.loadFileAsData(block)) continue;
-        const auto* first = static_cast<const uint8_t*>(block.getData());
-        const std::vector<uint8_t> bytes(first, first + block.getSize());
-        const auto result = P::importSerumPatch(bytes, file.getParentDirectory().getFullPathName().toStdString());
-        ++tried; if (result) ++imported; else std::printf("    preset not imported: %s (%s)\n", presets[i].name.c_str(), result.error.c_str());
+        const auto& item = presets[i];
+        const bool splice = P::serumLibraryBank(item) == "Splice";
+        if (! splice && i % 25 != 0) continue;
+        const auto result = P::loadPrismPreset(juce::File(juce::String(item.path)));
+        ++tried;
+        if (splice) ++spliceTried;
+        if (result)
+        {
+            ++imported;
+            if (splice) ++spliceImported;
+        }
+        else std::printf("    preset not imported: %s (%s)\n", item.name.c_str(), result.error.c_str());
     }
-    std::printf("    library presets imported: %d / %d sampled\n", imported, tried);
+    std::printf("    library presets imported: %d / %d (Splice: %d / %d)\n", imported, tried, spliceImported, spliceTried);
     CHECK(imported == tried);
 }
 

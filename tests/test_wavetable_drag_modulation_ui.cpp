@@ -86,6 +86,52 @@ struct Rig
 };
 } // namespace
 
+TEST_CASE("wavetable K35 UI: selecting K35 exposes its shape and preserves the previous filter type")
+{
+    Rig rig;
+    const int type = W::filterParam(0, W::FilterMode), shape = W::filterParam(0, W::FilterMorph);
+    const int k35 = W::filterK35Param(0);
+    rig.processor->setParameter(type, W::High12);
+    CHECK(! rig.editor->parameterCell(type).isEmpty());
+    CHECK(rig.editor->parameterCell(shape).isEmpty());
+    rig.click(rig.editor->parameterCell(k35));
+    CHECK_NEAR(rig.processor->getParameter(k35), 1, 0);
+    CHECK(rig.editor->parameterCell(type).isEmpty());
+    CHECK(! rig.editor->parameterCell(shape).isEmpty());
+    rig.click(rig.editor->parameterCell(k35));
+    CHECK_NEAR(rig.processor->getParameter(k35), 0, 0);
+    CHECK_NEAR(rig.processor->getParameter(type), W::High12, 0);
+    CHECK(! rig.editor->parameterCell(type).isEmpty());
+}
+
+TEST_CASE("wavetable Show in Matrix opens the page containing the selected modulation route")
+{
+    Rig rig;
+    constexpr int slot = W::kModSlots - 1;
+    const int position = W::oscParam(0, W::Position);
+    rig.processor->setParameter(W::modParam(slot, W::ModSource), W::Lfo1);
+    rig.processor->setParameter(W::modParam(slot, W::ModDestination), W::Osc1Position);
+    rig.processor->setParameter(W::modParam(slot, W::ModAmount), 0.5f);
+    const auto ring = rig.editor->modulationRingCell(position);
+    REQUIRE(! ring.isEmpty());
+
+    auto event = rig.at(ring);
+    event.right = true;
+    rig.root->dispatchMouseDown(event);
+    rig.root->dispatchMouseUp(event);
+    REQUIRE(! rig.menu.empty());
+    CHECK(rig.menu.back() == "Show in Matrix");
+    rig.pick = (int) rig.menu.size() - 1;
+    rig.root->dispatchMouseDown(event);
+    rig.root->dispatchMouseUp(event);
+
+    CHECK(! rig.editor->parameterCell(W::modParam(slot, W::ModAmount)).isEmpty());
+    CHECK(rig.editor->parameterCell(W::modParam(0, W::ModAmount)).isEmpty());
+    CHECK_NEAR(rig.processor->getParameter(W::modParam(slot, W::ModAmount)), 0.5, 0);
+    const auto shot = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("sonora_prism_show_in_matrix.png");
+    REQUIRE(gfx::renderToPng(*rig.root, 1400, 1000, 1, shot.getFullPathName().toStdString()));
+}
+
 TEST_CASE("wavetable drag modulation UI: dropping LFO/ENV/macro handles on knobs creates rings; rings rescale; right-click removes")
 {
     Rig rig;
@@ -143,11 +189,11 @@ TEST_CASE("wavetable drag modulation UI: dropping LFO/ENV/macro handles on knobs
     rig.pick = 0;
     auto context = rig.at(rig.editor->parameterCell(position)); context.right = true;
     rig.root->dispatchMouseDown(context); rig.root->dispatchMouseUp(context);
-    REQUIRE(rig.menu.size() == 4);
+    REQUIRE(rig.menu.size() == 6);
     CHECK(rig.menu[0].find("LFO 1") != std::string::npos); CHECK(rig.menu[2] == "Remove All Modulation");
     routes = R::routesForParameter(*rig.processor, position);
     REQUIRE(routes.size() == 1); CHECK(routes[0].source == W::Lfo2);
-    rig.pick = 1; // now: [Remove LFO 2, Remove All, Return to Default]
+    rig.pick = 1; // Remove All Modulation
     rig.root->dispatchMouseDown(context); rig.root->dispatchMouseUp(context);
     CHECK(R::routesForParameter(*rig.processor, position).empty());
     CHECK(R::routesForParameter(*rig.processor, cutoff).size() == 1); // other controls keep theirs
@@ -263,7 +309,7 @@ TEST_CASE("wavetable ring readout UI: hover shows source, amount and range; righ
     // Right-click on the ring: Forward / Backward / Both / Remove.
     rig.pick = 1; auto context = hover; context.right = true;
     rig.root->dispatchMouseDown(context); rig.root->dispatchMouseUp(context);
-    REQUIRE(rig.menu.size() == 4); CHECK(rig.menu[0].find("✓") == 0);
+    REQUIRE(rig.menu.size() == 5); CHECK(rig.menu[0].find("✓") == 0);
     CHECK(R::direction(*rig.processor, slot) == R::Direction::Backward);
     rig.pick = 2; rig.root->dispatchMouseDown(context); rig.root->dispatchMouseUp(context);
     CHECK(R::direction(*rig.processor, slot) == R::Direction::Both);

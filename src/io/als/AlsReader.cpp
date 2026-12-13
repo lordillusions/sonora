@@ -764,6 +764,7 @@ Device readDevice(const XmlElement* x, std::vector<std::string>& warnings)
             plainReferenceName = userName == entry->displayName.substr(7);
     if (! userName.empty() && ! plainReferenceName)
         d.displayName = userName;
+    if (d.type == "SonoraWavetable") d.displayName = prismDisplayName(d.displayName);
     return d;
 }
 

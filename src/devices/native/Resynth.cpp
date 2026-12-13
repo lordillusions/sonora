@@ -58,6 +58,7 @@ std::vector<ParameterInfo> makeResynthParameters()
             makeParam("ScanMode", "Scan mode", 0, 2, 0, {}, false, {"Evolve and hold", "Loop", "Freeze"})};
     for (int h = 0; h < model::ResynthFrame::harmonics; ++h)
         infos.push_back(makeParam("Harmonic." + std::to_string(h + 1), "Harmonic " + std::to_string(h + 1), 0, 2, 1, "%"));
+    infos.push_back(makeParam("AnalysisFocus", "Analysis focus", 0, 1, 0, {}, false, {"Bass first", "Full range"}));
     return infos;
 }
 constexpr int tableSize = 512;
@@ -233,6 +234,8 @@ void Resynth::render(juce::AudioBuffer<float>& audio, int begin, int end)
         || p[Resonance] > 0 || std::abs(p[FilterEnv]) > 0.001f || (destination == 2 && p[LfoDepth] > 0));
     const float drive = dsp::dbToGain(p[Drive]);
     double displayPosition = 0;
+    int displayExample = -1;
+    uint64_t displayAge = 0;
     for (int sample = begin; sample < end; ++sample)
     {
         const float modulation = lfo_.next(lfoRate / rate_, shape) * p[LfoDepth];
@@ -268,7 +271,13 @@ void Resynth::render(juce::AudioBuffer<float>& audio, int begin, int end)
             else if (p[ScanMode] > 0.5f) position = start + std::fmod(std::max(0.0, position - start), extent);
             else position = std::min(position, (double) p[Sustain]);
             if (destination == 1) position += modulation * 0.5;
-            position = std::clamp(position, 0.0, 1.0); displayPosition = position;
+            position = std::clamp(position, 0.0, 1.0);
+            if (sample == end - 1 && voice.age >= displayAge)
+            {
+                displayPosition = position;
+                displayExample = voice.example;
+                displayAge = voice.age;
+            }
             const double framePosition = position * (double) (note.frames.size() - 1);
             const size_t frame = (size_t) framePosition, next = std::min(frame + 1, note.frames.size() - 1);
             const float mix = (float) (framePosition - (double) frame);
@@ -351,6 +360,7 @@ void Resynth::render(juce::AudioBuffer<float>& audio, int begin, int end)
         if (audio.getNumChannels() > 1) audio.addSample(1, sample, right);
     }
     playhead_.store((float) displayPosition, std::memory_order_relaxed);
+    activeExample_.store(displayExample, std::memory_order_relaxed);
 }
 
 void Resynth::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)

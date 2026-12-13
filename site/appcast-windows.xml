@@ -3,15 +3,15 @@
   <channel>
     <title>Sonora</title>
     <item>
-      <title>Sonora 0.1.55</title>
-      <pubDate>Fri, 20 Nov 2026 16:18:34 GMT</pubDate>
+      <title>Sonora 0.1.56</title>
+      <pubDate>Mon, 30 Nov 2026 13:23:14 GMT</pubDate>
       <link>https://sonoradaw.com/download.html</link>
-      <sparkle:version>0.1.55</sparkle:version>
-      <sparkle:shortVersionString>0.1.55</sparkle:shortVersionString>
-      <description><![CDATA[<p>Sonora 0.1.55. <a href="https://github.com/lordillusions/sonora/releases/tag/v0.1.55">What is new in this version</a>.</p>]]></description>
-      <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.55/Sonora-0.1.55-windows-x64-setup.exe" length="12238905" type="application/octet-stream" sparkle:os="windows-x64"
+      <sparkle:version>0.1.56</sparkle:version>
+      <sparkle:shortVersionString>0.1.56</sparkle:shortVersionString>
+      <description><![CDATA[<p>Sonora 0.1.56. <a href="https://github.com/lordillusions/sonora/releases/tag/v0.1.56">What is new in this version</a>.</p>]]></description>
+      <enclosure url="https://github.com/lordillusions/sonora/releases/download/v0.1.56/Sonora-0.1.56-windows-x64-setup.exe" length="12266609" type="application/octet-stream" sparkle:os="windows-x64"
                  sparkle:installerArguments="/SILENT /SP- /SUPPRESSMSGBOXES /NOCANCEL /NORESTART /CLOSEAPPLICATIONS"
-                 sparkle:edSignature="R6m3xGPN/E47WdnEgbqLBcl5unnw9kGhOkcm+f3/1LQOpMLNZULmCwsIVq2T7RRXhaQJmFn5VdMMc4HAnFeMCw=="/>
+                 sparkle:edSignature="kdKaNRsH9Mem4yamBTiHgMVdccgUt/ostH8EFqwVH4j7n+l15fS2IkNXbElLZXHLu0IcHQG5BlEuie5IYCWMCA=="/>
     </item>
   </channel>
 </rss>

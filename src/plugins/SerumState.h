@@ -85,10 +85,10 @@ private:
     friend SerumStateResult decodeSerumCbor(std::span<const uint8_t> bytes);
 };
 
-// Accepts only an observed format-version-9 Serum2/Serum2FX processor/controller container.
+// Accepts format versions 9..11 of the Serum2/Serum2FX processor/controller container.
 // The metadata hash is preserved as opaque text; its algorithm has not been verified.
 SerumStateResult decodeSerumState(std::span<const uint8_t> bytes, SerumDocumentKind kind = SerumDocumentKind::HostedState);
-// Explicit file route: observed SerumPreset versions 3..7; structurally decoded, not DSP admission.
+// Explicit file route: observed SerumPreset versions 3..10; structurally decoded, not DSP admission.
 inline SerumStateResult decodeSerumPreset(std::span<const uint8_t> bytes)
 {
     return decodeSerumState(bytes, SerumDocumentKind::Preset);

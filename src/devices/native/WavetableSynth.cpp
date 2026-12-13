@@ -268,6 +268,9 @@ std::vector<ParameterInfo> infos()
     for (int i = 0; i < W::kLfos; ++i)
         p.push_back(makeParam("Lfo." + std::to_string(i) + "/Type", "LFO Type", 0, W::NumLfoTypes - 1, 0, "", false,
                               {"Normal", "Chaos: Lorenz", "Chaos: Rossler", "Random S&H"}));
+    for (int filter = 0; filter < W::kFilters; ++filter)
+        p.push_back(makeParam("Filter." + std::to_string(filter) + "/K35", "K35", 0, 1, 0, "", true));
+    p.push_back(makeParam("Voice/HoldLegatoVelocity", "Hold Legato Velocity", 0, 1, 0, "", true));
     return p;
 }
 
@@ -1275,7 +1278,11 @@ void WavetableSynth::applyMonoTransition(const WavetableVoiceMode::Transition& t
     }
     voice.note = transition.after.note; voice.channel = transition.after.channel;
     voice.keyDown = transition.after.keyDown; voice.released = false;
-    voice.velocity = static_cast<float>(transition.after.velocity) / 127; voice.midiVelocity = transition.after.velocity;
+    if (! transition.legato || block_[HoldLegatoVelocity] < 0.5f)
+    {
+        voice.velocity = static_cast<float>(transition.after.velocity) / 127;
+        voice.midiVelocity = transition.after.velocity;
+    }
     voice.pressure = pressures_[static_cast<size_t>(voice.channel)];
     voice.pitchNote = monoVoice_.currentPitch(); voice.controlCountdown = 0;
 }
@@ -2048,8 +2055,9 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
         voice.filterResonance[static_cast<size_t>(f)] = res;
         voice.filterDrive[static_cast<size_t>(f)] = dsp::dbToGain(parameter(Drive));
         const int filterMode = choice(parameter(FilterMode), NumFilterTypes);
+        const bool k35Enabled = block_[static_cast<size_t>(filterK35Param(f))] >= 0.5f;
         if (const float driveModulation = normalizedModulation[static_cast<size_t>(Filter1Drive + f)];
-            std::abs(driveModulation) > 0 && (isLadderFilter(filterMode) || isMeasuredSvfFilter(filterMode) || filterMode > SerumLadderEms))
+            std::abs(driveModulation) > 0 && (k35Enabled || isLadderFilter(filterMode) || isMeasuredSvfFilter(filterMode) || filterMode > SerumLadderEms))
             voice.filterDrive[static_cast<size_t>(f)] = dsp::ladderDriveGain(unit(dsp::ladderDriveForGain(dsp::dbToGain(parameter(Drive))) + driveModulation));
         // Output level (measured): 4 u^2 with u the stored level's normalized position plus the routes, clamped.
         const float storedLevel = block_[static_cast<size_t>(filterOutputParam(f))];
@@ -2062,7 +2070,9 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
             ? unit(parameter(FilterMix) + normalizedModulation[static_cast<size_t>(Filter1Mix + f)]) : 0;
         for (int channel = 0; channel < 2; ++channel)
         {
-            if (isLadderFilter(filterMode))
+            if (k35Enabled)
+                voice.k35[static_cast<size_t>(f)][static_cast<size_t>(channel)].setup(sampleRate_, cutoff, res);
+            else if (isLadderFilter(filterMode))
                 voice.ladder[static_cast<size_t>(f)][static_cast<size_t>(channel)].setup(sampleRate_, filterMode == SerumDirtyMg ? cutoff * 0.841f : cutoff,
                     filterMode == SerumDirtyMg ? dirtyMgFeedback(res) : res, filterMode == SerumLadderMg || filterMode == SerumDirtyMg ? 4 : filterMode - MgLow6 + 1);
             else if (filterMode == SerumLadderEms)
@@ -2131,6 +2141,11 @@ float WavetableSynth::filterSample(Voice& voice, int filter, int channel, float 
     const auto at = static_cast<size_t>(filter), ch = static_cast<size_t>(channel);
     if (voice.filterMix[at] <= 0) return input;
     const float drive = voice.filterDrive[at];
+    if (block_[static_cast<size_t>(filterK35Param(filter))] >= 0.5f)
+    {
+        const float filtered = voice.k35[at][ch].process(dsp::LadderFilter::inputClip(input * drive), voice.filterVar[at]);
+        return input + (filtered - input) * voice.filterMix[at];
+    }
     const int mode = choice(block_[static_cast<size_t>(filterParam(filter, FilterMode))], NumFilterTypes);
     if (isLadderFilter(mode))
     {
@@ -3068,7 +3083,7 @@ std::vector<DeviceProcessor::UiGroup> WavetableSynth::uiGroups() const
     // The dedicated editor exposes every oscillator/envelope/LFO/route. This is a concise fallback panel.
     return {{"Main", {Volume, Transpose, Pan, SubOn, SubLevel, NoiseOn, NoiseLevel}, 4},
             {"Oscillator A", {oscParam(0, On), oscParam(0, Table), oscParam(0, Position), oscParam(0, Level), oscParam(0, Unison), oscParam(0, Detune), oscParam(0, Blend), oscParam(0, Width)}, 4},
-            {"Filter 1", {filterParam(0, FilterOn), filterParam(0, FilterMode), filterParam(0, Cutoff), filterParam(0, Resonance), filterParam(0, Drive), filterParam(0, EnvAmount)}, 3},
+            {"Filter 1", {filterParam(0, FilterOn), filterParam(0, FilterMode), filterParam(0, Cutoff), filterParam(0, Resonance), filterParam(0, Drive), filterParam(0, EnvAmount), filterK35Param(0)}, 3},
             {"Amplitude", {envParam(0, Attack), envParam(0, Decay), envParam(0, Sustain), envParam(0, Release)}, 2}};
 }
 bool WavetableSynth::parameterShown(int index) const

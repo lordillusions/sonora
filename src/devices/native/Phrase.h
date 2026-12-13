@@ -49,7 +49,7 @@ public:
     void dice(int slot, model::DiceKeep keep = model::DiceKeep::None);
     void answer(int from, int to, model::AnswerKind kind = model::AnswerKind::Answer);
     void mutate(int slot);
-    model::PhrasePart part() const { return (model::PhrasePart) std::clamp((int) std::lround(getParameter(Part)), 0, 3); }
+    model::PhrasePart part() const { return (model::PhrasePart) std::clamp((int) std::lround(getParameter(Part)), 0, (int) model::PhrasePart::Count - 1); }
 
     // The performance values from the parameters (and the link when following).
     model::PhraseLive liveValues() const;
@@ -84,7 +84,7 @@ public:
     std::string stateFormat() const override { return kStateFormat; }
     std::vector<uint8_t> saveState() const override;
     bool loadState(const uint8_t* data, size_t size, std::string& error) override;
-    std::unique_ptr<MidiGenerator> createEmpty() const override { return std::make_unique<Phrase>(link_); }
+    std::unique_ptr<MidiGenerator> createEmpty() const override;
     bool listensToInput() const override { return std::lround(getParameter(Chords)) == FromMidi; }
     double clipLengthBeats() const override;
 
@@ -97,7 +97,11 @@ protected:
     void blockStarted() override;
     void heldChanged() override;
     bool latchOn() const override { return value(Latch) > 0.5f; }
-    bool runsWhenStopped() const override { return heldCount() > 0 || auditionFresh_; }
+    bool clearsHeldOnTransportStop() const override { return true; }
+    bool runsWhenStopped() const override
+    {
+        return auditionFresh_ || (! host().playing && std::lround(value(Chords)) == FromMidi && heldCount() > 0);
+    }
 
 private:
     void updateLink();
@@ -114,6 +118,7 @@ private:
     uint32_t seenVersion_ = 0, publishedVersion_ = 0;
     int ledChannel_ = -1, lastKey_ = -1, lastScale_ = -1;
     bool superseded_ = false;
+    bool mayLead_ = true; // render/preview clones never take over a live link channel
     model::HarmonyLinkPayload linkData_;
     bool following_ = false;
     model::ChordTones held_;

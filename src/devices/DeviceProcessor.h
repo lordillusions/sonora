@@ -97,6 +97,10 @@ struct HostInfo
     int timeSigNumerator = 4, timeSigDenominator = 4;
     bool looping = false;
     double loopStart = 0.0, loopEnd = 0.0; // beats
+    // The track's generator clock can stop independently of the song. A queued launch/stop
+    // can flip this state at a sample within the block.
+    bool trackPlayback = true;
+    int trackPlaybackChange = -1;
 };
 
 class DeviceProcessor

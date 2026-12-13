@@ -16,6 +16,7 @@
 #include "dsp/ExponentialCurveGraph.h"
 #include "dsp/LadderFilter.h"
 #include "dsp/DiodeLadderFilter.h"
+#include "dsp/K35Filter.h"
 #include "dsp/MeasuredCombFilter.h"
 #include "dsp/MeasuredMultiFilter.h"
 #include "dsp/MeasuredSvfFilter.h"
@@ -196,7 +197,11 @@ public:
     static constexpr int LfoTypeStart = NoiseTypeParam + 1;
     enum LfoType { LfoNormal, LfoLorenz, LfoRossler, LfoRandomHold, NumLfoTypes };
     static constexpr int lfoTypeParam(int lfo) { return LfoTypeStart + lfo; }
-    static constexpr int ParameterCount = LfoTypeStart + kLfos;
+    // Keep the existing Filter Mode automation range and parameter IDs stable.
+    static constexpr int FilterK35Start = LfoTypeStart + kLfos;
+    static constexpr int filterK35Param(int filter) { return FilterK35Start + filter; }
+    static constexpr int HoldLegatoVelocity = FilterK35Start + kFilters;
+    static constexpr int ParameterCount = HoldLegatoVelocity + 1;
     // A normalized attractor point (0..1 each) for drawing: the trajectory a chaos LFO follows.
     static const std::vector<std::array<float, 2>>& chaosTrajectory(int type);
     float curveSourceAt(int curve, float input) const; // UI: the current curve (atomic controls)
@@ -460,6 +465,7 @@ private:
         std::array<std::array<dsp::StaggeredLadder, 2>, kFilters> staggered{};
         std::array<std::array<dsp::MeasuredMultiFilter, 2>, kFilters> multi{};
         std::array<std::array<dsp::DiodeLadderFilter, 2>, kFilters> diode{};
+        std::array<std::array<dsp::K35Filter, 2>, kFilters> k35{};
         std::array<std::array<dsp::MeasuredCombFilter, 2>, kFilters> comb{};
         std::array<float, kFilters> filterDrive{}, filterMix{}, filterResonance{};
         std::array<std::array<float, 2>, kRoutingSources> sourceSends{};

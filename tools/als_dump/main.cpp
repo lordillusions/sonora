@@ -8,7 +8,9 @@
 //   als_dump --new-set-demo <out.als>                  same, plus authored arrangement/session MIDI clips (interop probe)
 //   als_dump --new-set-group <out.als>                 demo project whose first two MIDI tracks are in a group, plus a nested group (interop probe)
 //   als_dump --new-set-audio <out.als> <sample.wav>   new project with that sample on the first audio track
-//   als_dump --new-set <out.als> [midi audio returns scenes]                       writes Sonora's generated empty project (File > New Project)
+//   als_dump --save-as <in.als> <out.als> [--no-copy]   ALS-18 probe: Save As as the app does it (samples copied along)
+//   als_dump --new-project-sample <out.als> <sample.wav>   ALS-18 probe: new project saved with a recording inside its Samples folder
+//   als_dump --new-set <out.als> [midi audio returns scenes]                      writes Sonora's generated empty project (File > New Project)
 //
 // Exit code 0 when every file loaded, 1 otherwise.
 
@@ -326,6 +328,84 @@ int main(int argc, char** argv)
         const auto saved = io::saveAls(song, out, options);
         std::printf("%s %s\n", saved.ok ? "wrote" : "failed", saved.ok ? out.getFullPathName().toRawUTF8() : saved.error.c_str());
         return saved.ok ? 0 : 1;
+    }
+    if (first == "--save-as" && argc >= 4)
+    {
+        // File > Save As of an opened set: portable references and the project's samples copied along (ALS-18 probe;
+        // [--no-copy] saves a copy that leaves the samples where they are).
+        const auto in = juce::File(juce::String::fromUTF8(argv[2]));
+        const auto out = juce::File::getCurrentWorkingDirectory().getChildFile(argv[3]);
+        auto loaded = io::loadAls(in);
+        if (! loaded || out.existsAsFile() || ! out.getParentDirectory().createDirectory())
+        {
+            std::printf("cannot save %s as %s\n", in.getFullPathName().toRawUTF8(), out.getFullPathName().toRawUTF8());
+            return 1;
+        }
+        io::AlsSaveOptions options;
+        options.portableReferences = true;
+        options.copyProjectSamples = argc < 5 || std::string(argv[4]) != "--no-copy";
+        const auto saved = io::saveAls(*loaded.song, out, options);
+        std::printf("%s %s (%d samples copied)\n", saved.ok ? "wrote" : "failed", saved.ok ? out.getFullPathName().toRawUTF8() : saved.error.c_str(), saved.samplesCopied);
+        return saved.ok ? 0 : 1;
+    }
+    if (first == "--new-project-sample" && argc >= 4)
+    {
+        // ALS-18 probe: a never-saved project whose recording lives in its Samples folder (a project-relative reference,
+        // as the recorder, the render/crop/stem jobs and Collect All write them), saved the way File > Save does for a new
+        // project: into "<out folder>" with the recordings copied along. Prints what the written set holds for the sample.
+        const auto out = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+        const juce::File wav(juce::String::fromUTF8(argv[3]));
+        const auto scratch = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("sonora_new_project_sample");
+        scratch.deleteRecursively();
+        const auto take = scratch.getChildFile("Samples/Recorded").getChildFile(wav.getFileName());
+        const auto base = scratch.getChildFile("Untitled.als");
+        std::string error;
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(wav));
+        if (out.existsAsFile() || ! reader || ! take.getParentDirectory().createDirectory() || ! wav.copyFileTo(take)
+            || ! io::writeAlsDom(*io::createNewSetDom(), base, error) || ! out.getParentDirectory().createDirectory())
+        {
+            std::printf("cannot create %s\n", out.getFullPathName().toRawUTF8());
+            return 1;
+        }
+        auto loaded = io::loadAls(base);
+        if (! loaded)
+            return 1;
+        auto& song = *loaded.song;
+        model::Clip clip;
+        clip.kind = model::Clip::Kind::Audio;
+        clip.resetSourceMarkers = true;
+        clip.name = wav.getFileNameWithoutExtension().toStdString();
+        clip.colorIndex = song.tracks[2].colorIndex;
+        clip.sample.absolutePath = take.getFullPathName().toStdString();
+        clip.sample.relativePath = "Samples/Recorded/" + wav.getFileName().toStdString();
+        clip.sample.relativePathType = 3;
+        clip.sample.sourceDirectory = scratch.getFullPathName().toStdString();
+        clip.sampleRate = reader->sampleRate;
+        clip.lengthSamples = reader->lengthInSamples;
+        const double seconds = (double) clip.lengthSamples / clip.sampleRate;
+        clip.loop = {0, seconds, 0, false};
+        clip.time = clip.currentStart = 0.0;
+        clip.currentEnd = seconds * song.tempo / 60.0;
+        clip.sourceXml = std::make_shared<const std::string>(io::audioClipTemplate(clip));
+        model::EditHistory history;
+        history.perform(song, model::insertClip(2, clip, "Insert Sample"));
+        io::AlsSaveOptions options;
+        options.portableReferences = options.copyProjectSamples = true;
+        const auto saved = io::saveAls(song, out, options);
+        std::printf("%s %s\n", saved.ok ? "wrote" : "failed", saved.ok ? out.getFullPathName().toRawUTF8() : saved.error.c_str());
+        if (! saved.ok)
+            return 1;
+        auto again = io::loadAls(out);
+        if (! again || again.song->tracks[2].arrangementClips.empty())
+            return 1;
+        const auto& ref = again.song->tracks[2].arrangementClips[0].sample;
+        std::printf("RelativePathType %d, RelativePath '%s', Path '%s', Ableton Project Info %s, resolves %s\n", ref.relativePathType,
+                    ref.relativePath.c_str(), ref.absolutePath.c_str(),
+                    out.getParentDirectory().getChildFile("Ableton Project Info").isDirectory() ? "present" : "absent",
+                    io::resolveSamplePath(*again.song, ref).empty() ? "no" : "yes");
+        return 0;
     }
     if (first == "--new-set" && argc >= 3)
     {

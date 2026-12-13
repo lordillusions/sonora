@@ -149,6 +149,19 @@ const CatalogEntry* findCatalogEntry(std::string_view xmlTag)
 std::span<const CatalogEntry> deviceCatalog() { return kCatalog; }
 std::span<const CatalogEntry> maxForLiveReplacements() { return kMaxReplacements; }
 
+std::string prismDisplayName(std::string_view savedName)
+{
+    if (savedName.empty() || savedName == "Wavetable" || savedName == "Sonora Wavetable") return "Sonora Prism";
+    constexpr std::string_view legacyPrefix = "Sonora Wavetable / ";
+    if (savedName.starts_with(legacyPrefix))
+    {
+        const auto preset = savedName.substr(legacyPrefix.size());
+        if (preset == "Init" || preset == "Pulse Stack" || preset == "Hollow Keys" || preset == "Slow Motion")
+            return "Sonora Prism / " + std::string(preset);
+    }
+    return std::string(savedName);
+}
+
 std::string_view deviceCategory(const CatalogEntry& entry)
 {
     const auto tag = entry.xmlTag;

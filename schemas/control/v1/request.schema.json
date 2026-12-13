@@ -19,6 +19,8 @@
     "devices.parameters",
     "edits.apply",
     "workflow.serum_supersaw",
+    "workflow.production",
+    "production.catalog",
     "history.undo",
     "devices.parameters.set",
     "devices.catalog",
@@ -70,6 +72,8 @@
        "devices.parameters",
        "edits.apply",
        "workflow.serum_supersaw",
+       "workflow.production",
+       "production.catalog",
        "history.undo",
        "devices.parameters.set",
        "devices.catalog",
@@ -111,6 +115,7 @@
       "enum": [
        "edits.apply",
        "workflow.serum_supersaw",
+       "workflow.production",
        "history.undo",
        "devices.parameters.set",
        "devices.insert",
@@ -189,6 +194,22 @@
     "properties": {
      "arguments": {
       "$ref": "#/$defs/serum"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "workflow.production"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/production"
      }
     }
    }
@@ -697,6 +718,62 @@
     }
    }
   },
+  "production": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["action", "style", "startBeat"],
+     "properties": {
+      "action": { "enum": ["markers", "template"] },
+      "style": { "$ref": "#/$defs/productionId" },
+      "startBeat": { "type": "number", "minimum": 0, "maximum": 1000000, "multipleOf": 4 }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["action", "groove", "trackId", "startBeat"],
+     "properties": {
+      "action": { "const": "bass_groove" },
+      "groove": { "$ref": "#/$defs/productionId" },
+      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+      "startBeat": { "type": "number", "minimum": 0, "maximum": 1000000, "multipleOf": 4 }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["action", "groove", "trackId"],
+     "properties": {
+      "action": { "const": "replace_bass" },
+      "groove": { "$ref": "#/$defs/productionId" },
+      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["action", "root", "scale"],
+     "properties": {
+      "action": { "const": "set_key" },
+      "root": { "type": "integer", "minimum": 0, "maximum": 11 },
+      "scale": { "type": "integer", "minimum": 0, "maximum": 34 }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["action", "preset", "trackId"],
+     "properties": {
+      "action": { "const": "voice_preset" },
+      "preset": { "$ref": "#/$defs/productionId" },
+      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+     }
+    }
+   ]
+  },
+  "productionId": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" },
   "serum": {
    "type": "object",
    "additionalProperties": false,

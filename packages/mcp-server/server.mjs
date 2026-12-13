@@ -244,6 +244,25 @@ function createServer() {
   tool('sonora_serum_supersaw', 'Create a NEW MIDI track with the real Serum 2 VST3 and a four-bar D# natural minor supersaw progression: D#m, B, F#, C#. Requires 4/4 and scanned Serum 2.0.24. Keeps project tempo; no save/export; returns actual settings and guarded undo token. Declare the minor assumption if the user omitted mode.', {
     ...mutation, root: z.literal('D#'), mode: z.literal('minor'), bars: z.literal(4), startBeat: z.number().min(0).max(1000000).default(0)
   }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.serum_supersaw', args, { expectedRevision, idempotencyKey }));
+  const productionBeat = z.number().min(0).max(1000000).multipleOf(4);
+  const productionId = z.string().regex(/^[a-z0-9_]{1,48}$/);
+  tool('sonora_production_catalog', 'List factory and custom arrangements, bass grooves, and factory lead, arpeggio and atmosphere presets with their IDs.', {},
+    () => call('production.catalog'), true);
+  tool('sonora_production_arrangement', 'Add arrangement markers or an entire starter template (eight new tracks, stock devices and editable MIDI). Read the style ID from sonora_production_catalog. Start on a 4/4 bar line. Existing locators at exact boundaries are kept, existing tracks and tempo/key are preserved. One undo step.', {
+    ...mutation, action: z.enum(['markers', 'template']), style: productionId, startBeat: productionBeat
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.production', args, { expectedRevision, idempotencyKey }));
+  tool('sonora_production_bass_groove', 'Insert a four-bar editable bass MIDI loop on an existing MIDI track, in the project key. The 4/4 Arrangement region must be empty. One undo step.', {
+    ...mutation, trackId: id, groove: productionId, startBeat: productionBeat
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.production', { action: 'bass_groove', ...args }, { expectedRevision, idempotencyKey }));
+  tool('sonora_production_replace_bass', 'Apply a bass groove to the existing Arrangement MIDI clips of one selected track in 4/4. Keeps clip placement, silent bars, approximate per-bar pitch, devices and Session clips. One undo step.', {
+    ...mutation, trackId: id, groove: productionId
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.production', { action: 'replace_bass', ...args }, { expectedRevision, idempotencyKey }));
+  tool('sonora_production_set_key', 'Retune the template bass, lead, arpeggio and atmosphere MIDI through Arrangement and Session in one undo. Root is a pitch class C=0 through B=11, scale is its Sonora index (Major 0, Minor 1, Phrygian 5, Harmonic Minor 13).', {
+    ...mutation, root: z.number().int().min(0).max(11), scale: z.number().int().min(0).max(34)
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.production', { action: 'set_key', ...args }, { expectedRevision, idempotencyKey }));
+  tool('sonora_production_voice_preset', 'Apply an instrument patch and related MIDI phrasing to the matching lead, arpeggio or atmosphere production track. Select the preset ID from sonora_production_catalog. One undo step.', {
+    ...mutation, trackId: id, preset: productionId
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.production', { action: 'voice_preset', ...args }, { expectedRevision, idempotencyKey }));
   tool('sonora_status_get', 'Read live status: transport (playing, positionBeats, tempo, metronome, loop), recording state, export and plug-in scan state, busy text, dirty flag, file path and the undo/redo labels that sonora_history_step needs. Poll this after asynchronous actions (transport, recording, scan, import).', {},
     () => call('status.get'), true);
   tool('sonora_automation_get', 'Read ALL breakpoints of one automation lane, paged (offset, limit 1-1024, default 512). Address it like automation.set: target volume/pan/activator/tempo (main track)/send+sendIndex/device+deviceId+parameterId, or targetId from inspect. Works on tracks, return tracks and the main track. Beats are song quarter notes; initialValue is the value before the first breakpoint. exists:false when the target has no lane.', {
