@@ -11,6 +11,17 @@ if command curl -V 2>/dev/null | grep -qi schannel; then
     curl() { command curl --ssl-no-revoke "$@"; }
 fi
 
+# Extracts a zip archive into the current folder, overwriting. GitHub's Windows runner image dropped unzip from Git Bash
+# (v0.1.60 tag build, 2026-12-13), so fall back to 7-Zip, then Python's zipfile.
+extract_zip() {
+    if command -v unzip >/dev/null; then unzip -q -o "$1"
+    elif command -v 7z >/dev/null; then 7z x -y -bd "$1" >/dev/null
+    else
+        local py; py="$(command -v python3 || command -v python)" || { echo "unzip, 7z or python is required" >&2; return 1; }
+        "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall()' "$1"
+    fi
+}
+
 JUCE_TAG="8.0.16-security"
 SKIA_RELEASE="m144-e2e6623374-4"
 SKIA_ZIP="Skia-${SKIA_RELEASE}-macos-Release-arm64.zip"
@@ -98,7 +109,7 @@ if [ -n "$SKIA_TARGET" ]; then
         zip="Skia-${SKIA_RELEASE}-${SKIA_TARGET}.zip"
         mkdir -p "$tp/skia"
         curl -fL -o "$tp/skia/$zip" "https://github.com/JetBrains/skia-pack/releases/download/${SKIA_RELEASE}/${zip}"
-        (cd "$tp/skia" && unzip -q -o "$zip" && rm "$zip")
+        (cd "$tp/skia" && extract_zip "$zip" && rm "$zip")
     fi
     if [ "${SONORA_FETCH_COLLAB_NET:-1}" != 0 ] && [ ! -d "$tp/libdatachannel" ]; then
         git clone --depth 1 --branch "$LIBDATACHANNEL_TAG" --recurse-submodules --shallow-submodules \
@@ -112,7 +123,7 @@ if [ -n "$SKIA_TARGET" ]; then
         curl -fL -o "$tp/winsparkle/ws.zip" \
             "https://github.com/vslavik/winsparkle/releases/download/v${WINSPARKLE_VERSION}/WinSparkle-${WINSPARKLE_VERSION}.zip"
         echo "${WINSPARKLE_SHA256}  $tp/winsparkle/ws.zip" | sha256sum -c -
-        (cd "$tp/winsparkle" && unzip -q ws.zip -x '__MACOSX/*' && mv "WinSparkle-${WINSPARKLE_VERSION}"/* . \
+        (cd "$tp/winsparkle" && extract_zip ws.zip && rm -rf __MACOSX && mv "WinSparkle-${WINSPARKLE_VERSION}"/* . \
             && rm -rf ws.zip "WinSparkle-${WINSPARKLE_VERSION}" x64/Release/WinSparkle.pdb)
         echo "$WINSPARKLE_VERSION" > "$tp/winsparkle/VERSION"
     fi
@@ -131,7 +142,7 @@ if [ ! -f third_party/skia/out/Release-macos-arm64/libskia.a ]; then
     mkdir -p third_party/skia
     curl -fL -o "third_party/skia/$SKIA_ZIP" \
         "https://github.com/JetBrains/skia-pack/releases/download/${SKIA_RELEASE}/${SKIA_ZIP}"
-    (cd third_party/skia && unzip -q "$SKIA_ZIP" && rm "$SKIA_ZIP")
+    (cd third_party/skia && extract_zip "$SKIA_ZIP" && rm "$SKIA_ZIP")
 fi
 
 if [ ! -f "third_party/sparkle/VERSION" ] || [ "$(cat third_party/sparkle/VERSION)" != "$SPARKLE_VERSION" ]; then
