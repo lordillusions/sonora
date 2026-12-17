@@ -10,7 +10,9 @@
 #include "ui/views/MainLayout.h"
 #include "ui/views/PianoRoll.h"
 
-#include <cxxabi.h>
+#if ! defined(_MSC_VER)
+ #include <cxxabi.h>
+#endif
 #include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <memory>
@@ -77,9 +79,13 @@ T* findWidget(ui::Widget& w)
 
 std::string typeName(const ui::Widget& w)
 {
+#if defined(_MSC_VER)
+    return typeid(w).name(); // MSVC names are already readable ("class sonora::ui::...")
+#else
     int status = 0;
     std::unique_ptr<char, void (*)(void*)> name(abi::__cxa_demangle(typeid(w).name(), nullptr, nullptr, &status), std::free);
     return status == 0 && name ? name.get() : typeid(w).name();
+#endif
 }
 
 // Child-index paths of every visible widget, so a widget can be found again after a key rebuilt parts of the tree.
