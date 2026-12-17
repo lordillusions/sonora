@@ -49,7 +49,11 @@ if(APPLE)
     add_executable(control_probe control_probe/main.cpp)
     target_link_libraries(control_probe PRIVATE sonora_agent)
     if(SONORA_WITH_UI)
-        target_sources(control_probe PRIVATE ../src/app/AssistantDock.mm)
+        target_sources(control_probe PRIVATE ../src/app/AssistantDock.mm ../src/app/LocalAgent.mm)
+        set_property(TARGET control_probe APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/src/agent/agent-router.mjs")
+        add_custom_command(TARGET control_probe POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/agent/agent-router.mjs" "$<TARGET_FILE_DIR:control_probe>/"
+            VERBATIM)
         target_link_libraries(control_probe PRIVATE sonora_ui)
         target_compile_options(control_probe PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
         target_compile_definitions(control_probe PRIVATE SONORA_PROBE_UI=1)

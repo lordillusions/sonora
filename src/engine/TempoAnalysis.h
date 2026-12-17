@@ -19,5 +19,6 @@ struct TempoEstimate
 constexpr double kMaxAnalysisSeconds = 90;
 
 // preferredBpm (the set's tempo) only breaks ties between equally likely octaves.
-TempoEstimate estimateSampleTempo(const juce::AudioBuffer<float>& audio, double sampleRate, double preferredBpm);
+TempoEstimate estimateSampleTempo(const juce::AudioBuffer<float>& audio, double sampleRate, double preferredBpm,
+                                  bool wholeFile = true); // false for arbitrary DJ excerpts with no loop-length prior
 }

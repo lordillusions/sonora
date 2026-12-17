@@ -10,6 +10,7 @@ set(SONORA_TEST_SOURCES
     test_freeze_recorder.cpp ../src/app/FreezeRecorder.cpp
     test_vst2_bank.cpp
     test_sample_drop.cpp
+    test_midi_import.cpp
     test_sample_files.cpp
     test_missing_media.cpp
     test_engine.cpp
@@ -85,6 +86,7 @@ set(SONORA_TEST_SOURCES
     test_plugin_playhead.cpp
     test_resynth.cpp
     test_tempo_analysis.cpp
+    test_dj.cpp
     test_ladder_filter.cpp
     test_stems.cpp
     test_clip_launch_mappings.cpp

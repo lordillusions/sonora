@@ -1793,17 +1793,17 @@ bool ArrangementView::browserDrop(const BrowserDrag& payload, const MouseEvent& 
     for (const auto& lane : lanes_)
         if (event.y >= lane.y && event.y < lane.y + lane.h)
         {
-            if (lane.takeLaneId >= 0) { ctx().statusText = "Drop samples onto the main track lane"; return true; }
+            if (lane.takeLaneId >= 0) { ctx().statusText = payload.kind == BrowserDrag::Kind::MidiFile ? "Drop MIDI files onto the main track lane" : "Drop samples onto the main track lane"; return true; }
             if (ctx().dropBrowserItem)
                 ctx().dropBrowserItem(payload, lane.controlIndex,
                     std::max(0.0, ui::snapToGrid(xToBeat(event.x), snapUnit(event))), -1);
             return true;
         }
-    // Samples dropped on the empty space below the last lane go to a new audio track.
+    // Samples (MIDI files, UI-25c) dropped on the empty space below the last lane go to a new audio (MIDI) track.
     const auto area = timelineArea();
     float lanesEnd = area.y;
     for (const auto& lane : lanes_) lanesEnd = std::max(lanesEnd, lane.y + lane.h);
-    if (payload.kind == BrowserDrag::Kind::Sample && event.y >= lanesEnd && event.y < area.bottom())
+    if ((payload.kind == BrowserDrag::Kind::Sample || payload.kind == BrowserDrag::Kind::MidiFile) && event.y >= lanesEnd && event.y < area.bottom())
     {
         const double beat = event.x < area.right() ? std::max(0.0, ui::snapToGrid(xToBeat(event.x), snapUnit(event))) : 0.0;
         if (ctx().dropBrowserItem) ctx().dropBrowserItem(payload, -1, beat, -1);

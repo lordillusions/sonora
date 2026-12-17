@@ -11,6 +11,7 @@
 #include <algorithm>
 #include "engine/AudioCapture.h"
 #include "engine/EngineGraph.h"
+#include "engine/DjMixer.h"
 #include "engine/EngineWorkers.h"
 #include "engine/MasterMonitor.h"
 #include "engine/Metronome.h"
@@ -142,6 +143,7 @@ public:
     int inputChannelCount() const;
 
     Transport& transport() { return transport_; }
+    DjMixer& dj() { return dj_; }
     AudioCapture& audioCapture() { return audioCapture_; } // TRK-4: last minute of the interface inputs
     const AudioCapture& audioCapture() const { return audioCapture_; }
     VoiceTap& voiceTap() { return voiceTap_; } // COL-7: collab voice in/out on the live callback only
@@ -250,6 +252,7 @@ private:
     plugins::PluginHost& host_;
     midi::MidiManager& midi_;
     juce::AudioDeviceManager deviceManager_;
+    DjMixer dj_{deviceManager_.getAudioCallbackLock()};
     juce::String savedInputDevice_, savedInputChannels_; // COM-15: the saved input, opened only when needed
     SampleCache samples_;
     juce::ThreadPool loaderPool_{2}; // declared after samples_: destroyed (jobs drained) first

@@ -1529,6 +1529,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputs, i
         if (const int index = inputPhysicalChannels_[(size_t) channel]; index >= 0 && inputs)
             physical[(size_t) index] = inputs[channel];
     renderBlock(outputs, numOutputs, numSamples, physical.data(), numPhysicalInputs_);
+    dj_.render(outputs, numOutputs, numSamples, sampleRate_);
     audioCapture_.write(physical.data(), numPhysicalInputs_, numSamples); // live device input only, never offline renders
     voiceTap_.process(physical.data(), numPhysicalInputs_, outputs, numOutputs, numSamples, sampleRate_); // after Main: never exported
 }

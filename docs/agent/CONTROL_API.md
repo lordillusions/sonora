@@ -1,12 +1,49 @@
 # Sonora control API version 1.0
 
-This is the implemented control surface (AGT-7e, MCP 0.6): inspection of the whole project, song/track/clip/take-lane edits, MIDI edits, native/rack/VST3 parameters (rack children included), device insertion/removal/move on tracks, returns and the main track, and live actions (mixer, transport, launching, recording, save, save a copy, audio export, plug-in scan, device switch and editor, view, media jobs, audio import). All calls execute on the message thread; JSON decoding and socket I/O use a
+This is the implemented control surface (AGT-7e, AGT-10 and AGT-12, MCP 0.8): inspection of the whole project, song/track/clip/take-lane edits, MIDI edits, native/rack/VST3 parameters (rack children included), device insertion/removal/move on tracks, returns and the main track, and live actions (mixer, transport, launching, recording, save, save a copy, audio export, plug-in scan, device switch and editor, view, media jobs, audio import). All calls execute on the message thread; JSON decoding and socket I/O use a
 worker. The audio callback receives the existing graph/clip updates and atomics. The API is headless-capable through
 `sonora_control`; the app supplies adapters to its live engine/history. The broader plan is in `../AGENT_DESIGN.md`.
 
 The request envelope and operation argument shapes are in `schemas/control/v1/request.schema.json`. The native
 service also validates values at execution; the MCP adapter publishes tool schemas for clients. Inspect reports both
 `gainLinear` (live where available) and `authoredGainLinear` (stored model value).
+
+## Private dock MCP transport (AGT-11)
+
+Codex and Claude Code launched from Sonora receive a per-turn stdio MCP server with 34 project tools
+from `agent::tools()` and one extra attachment tool when a file or clip is attached. It accepts initialization, ping, tool listing and tool calls. It has no discovery or attach
+operation. Its only target is the service and document captured by the dock. Each request uses the same
+`agent::executeTool` adapter as Native LLM. Metadata reads run directly. By default the dock holds audio reads, live and transactional calls
+for single-use approval. AGT-13 applies a project-scoped policy before dispatch. Auto edits admits undoable edits
+except imports and history. Auto all admits all registered tools, including audio and live actions. Unknown tools
+never inherit automatic approval. Neither setting bypasses validation or authorizes the external MCP endpoint. Switching documents, stopping or declining invalidates pending work.
+This transport does not register an instance for other clients or require changing their configuration.
+
+## Listening to audio (AGT-12)
+
+Use `sonora_project_inspect` to identify the audio clip. Call `sonora_clip_listen` with the track and clip IDs.
+The default is Arrangement. Add `scene` for Session or `laneId` for a take. For example:
+
+```json
+{"trackId":3,"clipId":42,"mode":"clip","offsetSeconds":1.5,"durationSeconds":6}
+```
+
+`mode` defaults to `clip`. This auditions the selected clip in isolation with the engine's clip player at project
+tempo. It includes the start marker, looping, gain, pitch, warp and fades as supported by that player.
+The audition ignores mute and excludes the track effect chain and mixer. Use `source` for the original sample file,
+including material outside the clip boundaries. Seconds are relative to the start of the chosen mode. Offset defaults
+to zero (0–86400), duration to 12 seconds (0.05–12, shortened at the end). Bounce MIDI to audio first.
+There is no path argument. The message thread validates the active target and captures the clip and sample handle.
+A worker renders and encodes the preview. The operation never changes transport, revisions or history.
+
+The control result includes `data.wav` and `data.spectrumPng`. Both MCP bridges extract these fields as typed
+`audio/wav` (stereo 44.1 kHz PCM16) and `image/png` content. Structured and text results contain only metadata
+and measurements. Peak and RMS are dBFS before any attenuation needed to fit PCM. The timeline follows the strongest
+spectral peak, which may be a harmonic. Clients can omit audio. Model replies should identify the evidence used.
+
+The private `sonora_attachment_listen` is limited to the current turn's user attachment. The initial excerpt is
+authorized by Send. For a file, a different `offsetSeconds` requests a new excerpt under the dock audio policy. The public
+MCP endpoint grants project audio access to authorized clients, independently of the private dock review.
 
 ## Envelope and identity
 
@@ -42,19 +79,21 @@ tables the dispatcher uses; a live action appears only when the host supplies it
 * **Mutations**: target + `expectedRevision` + `idempotencyKey`; one undo step, receipts, `undoToken`, `saved:false`,
   `audioVerified:false`.
 * **Live actions**: target only. No `expectedRevision` or key (sending one is `invalid_request`), because playback and
-  automation move the revision fingerprint constantly. Values are absolute, so repeating a request is harmless. They are not
-  undoable: the result says `"undoable": false` and returns the previous values. Status is `applied`.
+  automation move the revision fingerprint constantly. The receipt says `"undoable": false` with status `applied`.
+  Before retrying file operations, inspect the document, the destination and any outstanding job.
 
 | Operation | Class | Arguments | Behavior |
 | --- | --- | --- | --- |
 | `project.inspect` | query | none | See "Inspection". |
 | `capabilities.get` | query | none | Operations, edit types, live actions actually available, limits. |
 | `status.get` | query | none | Transport, recording, export, plug-in scan, busy text, dirty flag, path, undo/redo labels. |
+| `clips.listen` | query | `trackId`, `clipId`, optional `scene` OR `laneId`, `mode`, `offsetSeconds`, `durationSeconds` | Isolated audio clip or source excerpt, spectrogram and measurements. |
 | `clips.get` | query | `trackId`, `clipId`, optional `scene` OR `laneId`, `offset`, `limit` | Paged notes with revision-scoped indices, total, `hasMore`, loop bounds. Default limit 4096. |
 | `automation.get` | query | like `automation.set` addressing + `offset`, `limit` (1-1024, default 512) | All breakpoints of one lane, paged. Tracks, returns and the main track. |
 | `devices.parameters` | query | `trackId`, `deviceId` | Native/rack/VST3 parameters; `deviceId` may be a device nested at any depth in a rack (read only). Tracks, returns, main. |
 | `devices.catalog` | query | optional `filter`, `kind: native/vst3/vst2/au`, `offset`, `limit` | Insertable native devices and scanned VST3, VST2 (`vst2:`) and Audio Unit (`au:`) plug-ins, role and version. Default 64, maximum 128. |
 | `edits.apply` | mutation | `commands`, 1-32 | Validate against a staged model, then commit one undoable batch (edit types below). |
+| `devices.eq` | mutation | `trackId`, optional `deviceId`, `bands` | Edit up to eight bands on a single EQ Eight. See below. |
 | `devices.parameters.set` | mutation | `trackId`, `deviceId`, `parameters` (1-128 exact ID/name pairs with `normalized` OR `value`) | Top-level native/rack/VST3 devices on tracks, returns and main: capture live before-state; prepare and reload-verify isolated state; commit. Returns the NEW `deviceId`. VST3 accepts normalized only. |
 | `devices.insert` | mutation | `trackId`, exact `catalogId`, optional `position`, optional `replaceInstrument` | Insert on a track, return or main (audio effects only on returns/main). `replaceInstrument:true` swaps an existing instrument in one undo step (default is `instrument_conflict`). |
 | `devices.remove` | mutation | `trackId`, `deviceId` | Remove a top-level device, retaining its captured live state for undo. |
@@ -72,6 +111,9 @@ tables the dispatcher uses; a live action appears only when the host supplies it
 | `recording.set` | live | `mode` arrangement/session, `recording` | Asynchronous: poll `status.get` `recording`. |
 | `project.save` | live | none | Saves in place; `untitled_document` when a dialog would be needed (and for collaboration guests). Receipt `saved:true`, `path`. |
 | `plugins.scan` | live | `includeAudioUnits?` | Starts the app's scan; asynchronous (`status.get` `pluginScan.running`). Loads third-party code in-process. |
+| `project.create` | live | `path`, optional `tempo` 20–999, `audioTracks` and `midiTracks` 0–64 each, `returnTracks` 0–12, `scenes` 1–128 | Writes a new blank set and returns `createdPath` and `opened:false`. Defaults are 120 BPM, two tracks of each kind and eight scenes. |
+| `project.open` | live | `path` to an existing set | Queues an open in the app when stopped and clean, outside sharing and DJ mode. A successful switch revokes the old grant. |
+| `project.save_as` | live | `path` | First save or Save As. Copies project samples, marks the document saved and changes its file path. |
 | `project.save_copy` | live | `path` (absolute `.als`, parent exists, must not exist) | Writes a copy (samples copied in) like Save a Copy; the open project keeps its path and unsaved state. |
 | `project.export_audio` | live | `destination`, `target` main/track/stems, `trackId?` (target track), `startBeat`, `endBeat`, `format` wav/aiff/flac, `bitDepth` 16/24/32 (32 = WAV float), `normalize?`, `mono?`, `dither?` (default on), `tailSeconds?` XOR `autoTail?` | Through `beginExport`. `destination` must not exist, its parent must, the extension must match the format; for `stems` it is a NEW folder. Asynchronous: `status.get` `export`. Refused while recording; edits are `busy` while it runs. |
 | `project.export_cancel` | live | none | Cancels the running export (`invalid_request` when none runs). |
@@ -114,7 +156,7 @@ Arrangement clip (audio or MIDI) to a track of the same kind, which is how an em
 `clip.move {trackId, clipId, toTrackId?, startBeat}` and `clip.delete {trackId, clipId, scene? | laneId?}` are exposed too.
 `clip.create` and `clip.copy` refuse an Arrangement region that any clip already overlaps (`region_occupied`); they never
 trim other clips. The receipt lists every clip the batch created in `data.clips` (`trackId`, `clipId`, beats or `scene`).
-Audio clips cannot be created from files through this API.
+Use `clips.import_audio` for existing audio files.
 
 **Automation.** Inspect lists each track's lanes in `automation[]`: `targetId`, `target` (`volume`, `pan`, `activator`,
 `send` with `sendIndex`, `device` with `deviceId`/`parameterId`, `tempo`, `midi`), `pointCount`, `stepped` and up to
@@ -393,6 +435,29 @@ copy the UI makes; it never opens a dialog, so an untitled project or a collabor
 `clips.import_audio` is a mutation, not a live action: it is one undo step, runs on the message thread (decoding and tempo
 analysis of up to 16 files) and only reads the given files.
 
+## Working with projects and EQ Eight (AGT-10)
+
+Use absolute `.als` paths in existing folders. Creation, Save As and Save a Copy refuse existing destinations.
+To start from Sonora’s untitled set, edit it and call `sonora_project_save_as`. Later, use `sonora_project_save` to
+save in place with a backup. To prepare a separate blank set use `sonora_project_create`. Call `sonora_project_open`
+only for a requested switch. An open receipt acknowledges a queued request. A load can still fail or be cancelled
+if edits intervene. Save existing edits first. After the switch, enable access again and select the fresh document ID.
+
+For several EQ adjustments, inspect the track and use `sonora_devices_eq` with the mutation guards. For example,
+the arguments below apply a low cut and a bell on the same device in one history step.
+
+```json
+{"trackId":8,"bands":[{"band":1,"type":"low_cut","hz":32},{"band":4,"type":"bell","hz":310,"gainDb":-2.5,"q":1.1}]}
+```
+
+An absent top-level EQ Eight is inserted. One is reused. Several require `deviceId` or return `ambiguous_device`.
+A stale explicit ID fails. Use the returned new ID after a change. Bands are unique, numbered 1–8 on bank A,
+and enabled unless `enabled:false`. Unspecified settings stay intact. A new band with gain on a newly inserted EQ
+defaults to bell. Explicit shapes are `low_cut_48`, `low_cut`, `low_shelf`, `bell`, `notch`, `high_shelf`,
+`high_cut`, `high_cut_48`. Frequency is `hz` 10–22000, gain is `gainDb` −15 to 15, and `q` is 0.1–18.
+For bank B, global settings or a rack child use `sonora_parameters_get` then one batched `sonora_parameters_set`.
+No existing devices are removed or combined automatically.
+
 ## Not exposed
 
 Absent on purpose, with the reason; none is faked:
@@ -403,7 +468,7 @@ Absent on purpose, with the reason; none is faked:
 * Scene insert, delete and rename: the model has no such commands (scenes grow only when a clip is placed in a new slot).
 * Nested hosted plug-in (VST3/VST2/AU) parameter writes inside a rack, and VST2/AU parameter writes at any level.
 * Sample-zone, wavetable and other content authoring; routing; Max for Live patches; preset browsing.
-* Save As, Open/New project, quitting, audio/MIDI device settings: they need dialogs or change what the user sees and hears globally.
+* Quitting and audio/MIDI device settings: they need dialogs or change what the user sees and hears globally.
 
 ## Nested rack devices (AGT-7e)
 
@@ -431,9 +496,8 @@ Results contain `ok`, `status`, `instanceId`, `documentId`, `revision` and `data
 and `error.message`. Commits return `data.undoToken`, `saved: false`, and `audioVerified: false`. The Serum receipt includes
 actual normalized/display parameter values, plugin version/profile, assumptions, and created track/clip IDs.
 
-`committed` means history/model and app preparation completed. It does not claim an audio block was heard, a file was
-saved, or a subjective timbre was accepted. The standalone end-to-end probe separately reloads and renders the real
-plugin to verify audio. Native playback/save remain normal user actions.
+`committed` confirms the history and model change. Check a save receipt for persistence. The standalone end-to-end
+probe separately reloads and renders the real plug-in to verify audio.
 
 Common failures: `capacity`, `region_occupied`, `incompatible_track`, `instrument_conflict`, `untitled_document`, `save_failed`, `track_frozen`, `stale_instance`, `stale_document`, `stale_revision`, `busy`, `recording_conflict`, `automation_conflict`,
 `idempotency_conflict`, `undo_conflict`, `missing_plugin`, `unsupported_plugin_version`, `plugin_profile_mismatch`,
@@ -453,7 +517,6 @@ reads both, see UPDATES.md). Socket and credential files live in a private
 The endpoint verifies the OS peer user and credential, bounds message size/depth, and marshals execution to the message thread.
 
 This is a same-user local grant, not a sandbox against malicious software already running as that user. There is no shell,
-arbitrary code or network upload. File access is limited to: reading the audio files named in `clips.import_audio` (existing,
-absolute paths that the app's audio-file filter accepts), and writing the project's own file through `project.save` (with the
-app's backup copy). No operation takes a destination path for writing. `plugins.scan` loads plug-in binaries that are already
-installed. The grant is disabled on project switch/quit.
+arbitrary code or network upload through this API. Operations may read named sets and audio files, write new sets and
+exports, or save the current set in place with backup. Opening sets and scanning plug-ins can load installed third-party
+code. The grant ends on project switch or quit.

@@ -1,4 +1,5 @@
 #include "control/ControlService.h"
+#include "control/AudioPreview.h"
 #include "control/ProductionEdits.h"
 #include "core/AppDataFolder.h"
 #include "control/ControlInternal.h"
@@ -341,9 +342,9 @@ juce::var ControlService::context()
 namespace
 {
 // One table per envelope class. Dispatch, validation and capabilities.get all read these, so they cannot drift.
-const std::vector<std::string> queryOperations = {"project.inspect", "capabilities.get", "clips.get", "devices.parameters", "devices.catalog",
+const std::vector<std::string> queryOperations = {"project.inspect", "capabilities.get", "clips.get", "clips.listen", "devices.parameters", "devices.catalog",
                                                   "automation.get", "status.get", "production.catalog"};
-const std::vector<std::string> mutationOperations = {"edits.apply", "devices.parameters.set", "devices.insert", "devices.remove", "devices.move",
+const std::vector<std::string> mutationOperations = {"edits.apply", "devices.eq", "devices.parameters.set", "devices.insert", "devices.remove", "devices.move",
                                                      "workflow.serum_supersaw", "workflow.production", "history.undo", "history.step", "clips.import_audio"};
 const std::vector<std::string> legacyEditTypes = {"tempo.set", "track.set_gain", "clip.duplicate", "notes.add", "notes.update", "notes.delete", "notes.replace",
                                                   "locator.add", "locator.update", "locator.delete", "track.set_folded", "clip.create", "clip.copy",
@@ -382,8 +383,9 @@ juce::var ControlService::capabilities()
                    "on tracks, returns and main; top-level parameter writes. Live actions exist only when the host application supplies them."}});
 }
 
-juce::var ControlService::execute(const juce::var& request)
+juce::var ControlService::execute(const juce::var& request, AudioWork* deferred)
 {
+    if (deferred) *deferred = {};
     if (executing_) return failure("busy", "Another control request is executing");
     const juce::ScopedValueSetter<bool> executing(executing_, true);
     try
@@ -403,6 +405,25 @@ juce::var ControlService::execute(const juce::var& request)
             return failure("stale_document", "Inspect and explicitly target the current document");
         auto args = request["arguments"];
         if (args.isVoid()) args = object({});
+        if (operation == "clips.listen")
+        {
+            fields(args, {"trackId", "clipId", "scene", "laneId", "mode", "offsetSeconds", "durationSeconds"});
+            const auto* clip = model::findClip(*state.song, clipLocation(*state.song, args));
+            if (! clip) return failure("target_replaced", "Clip no longer exists");
+            if (clip->kind != model::Clip::Kind::Audio)
+                return failure("not_audio", "Choose an audio clip. Bounce MIDI to audio first.");
+            const auto mode = args.hasProperty("mode") ? string(args, "mode", 16) : juce::String("clip");
+            if (mode != "clip" && mode != "source") return failure("invalid_request", "Expected clip or source");
+            const double offset = args.hasProperty("offsetSeconds") ? number(args, "offsetSeconds", 0, 86400) : 0;
+            const double seconds = args.hasProperty("durationSeconds") ? number(args, "durationSeconds", .05, 12) : 12;
+            const auto path = io::resolveSamplePath(*state.song, clip->sample);
+            if (path.empty()) return failure("audio_unavailable", "This clip's sample is missing");
+            if (! deferred) return failure("unsupported_operation", "Audio previews require a worker");
+            auto slot = mode == "clip" && backend_.previewSample ? backend_.previewSample(path) : nullptr;
+            *deferred = audioPreview(juce::File(path), offset, seconds, result("observed"),
+                mode == "clip" ? std::make_optional(*clip) : std::nullopt, state.song->tempo, args.hasProperty("scene"), slot);
+            return result("preparing");
+        }
         if (listed(queryOperations, operation)) return dispatch(operation, args, state);
         if (isLiveOperation(operation))
         {
@@ -600,6 +621,51 @@ juce::var ControlService::dispatch(const juce::String& operation, const juce::va
     model::EditCommand command;
     juce::var report;
     int pluginTrack = -1, pluginDevice = -1, readbackDevice = -1;
+    // AGT-10: lower musical units into the normal transaction. An absent EQ is prepared with its
+    // complete curve before insertion, so even the first request has a single undo step.
+    juce::Array<juce::var> initialCurve;
+    if (operation == "devices.eq")
+    {
+        fields(args, {"trackId", "deviceId", "bands"});
+        const int trackId = integer(args, "trackId", 0, 1000000000);
+        const auto& track = *model::trackAt(*before.song, controlIndexOf(*before.song, trackId, true));
+        const int requested = args.hasProperty("deviceId") ? integer(args, "deviceId", 0, 1000000000) : -1;
+        int eq = -1;
+        for (const auto& device : track.devices)
+            if (device.type == "Eq8" && (requested < 0 || requested == device.id))
+            {
+                if (eq >= 0) return failure("ambiguous_device", "Choose one existing EQ Eight by deviceId");
+                eq = device.id;
+            }
+        if (requested >= 0 && eq < 0) return failure("target_replaced", "Choose an existing top-level EQ Eight");
+        const auto* bands = args["bands"].getArray();
+        if (! bands || bands->isEmpty() || bands->size() > 8) throw std::runtime_error("Expected 1-8 bands");
+        std::set<int> seen;
+        for (const auto& band : *bands)
+        {
+            fields(band, {"band", "enabled", "type", "hz", "gainDb", "q"});
+            const int n = integer(band, "band", 1, 8);
+            if (! seen.insert(n).second) throw std::runtime_error("Duplicate band number");
+            const auto write = [&](const char* key, const char* label, double value) {
+                initialCurve.add(object({{"parameterId", "Bands." + std::to_string(n - 1) + "/ParameterA/" + key},
+                                         {"name", "A" + std::to_string(n) + " " + label}, {"value", value}}));
+            };
+            write("IsOn", "On", ! band.hasProperty("enabled") || boolean(band, "enabled") ? 1 : 0);
+            if (band.hasProperty("type"))
+            {
+                const juce::StringArray modes{"low_cut_48", "low_cut", "low_shelf", "bell", "notch", "high_shelf", "high_cut", "high_cut_48"};
+                const int mode = modes.indexOf(string(band, "type"));
+                if (mode < 0) throw std::runtime_error("Unknown EQ shape");
+                write("Mode", "Type", mode);
+            }
+            else if (eq < 0 && band.hasProperty("gainDb")) write("Mode", "Type", 3);
+            if (band.hasProperty("hz")) write("Freq", "Freq", number(band, "hz", 10, 22000));
+            if (band.hasProperty("gainDb")) write("Gain", "Gain", number(band, "gainDb", -15, 15));
+            if (band.hasProperty("q")) write("Q", "Q", number(band, "q", 0.1, 18));
+        }
+        if (eq >= 0)
+            return dispatch("devices.parameters.set", object({{"trackId", trackId}, {"deviceId", eq}, {"parameters", juce::var(initialCurve)}}), before);
+    }
     if (operation == "devices.parameters.set")
     {
         fields(args, {"trackId", "deviceId", "parameters"});
@@ -681,18 +747,25 @@ juce::var ControlService::dispatch(const juce::String& operation, const juce::va
         if (! nestedPath.empty()) { report.getDynamicObject()->setProperty("nestedDeviceId", deviceId); readbackDevice = deviceId; }
         pluginTrack = trackId; pluginDevice = newId;
     }
-    else if (operation == "devices.insert")
+    else if (operation == "devices.insert" || operation == "devices.eq")
     {
-        fields(args, {"trackId", "catalogId", "position", "replaceInstrument"});
+        if (operation == "devices.insert") fields(args, {"trackId", "catalogId", "position", "replaceInstrument"});
         if (! backend_.prepareDevice) return failure("unsupported_operation", "Device insertion is unavailable");
         const int trackId = integer(args, "trackId", 0, 1000000000), index = controlIndexOf(*before.song, trackId, true);
         const bool replaceInstrument = args.hasProperty("replaceInstrument") && boolean(args, "replaceInstrument");
         const auto track = *model::trackAt(*before.song, index);
         if (track.devices.size() >= 64) return failure("capacity", "Agent insertion is limited to 64 top-level devices per track");
         model::Device device;
-        const auto id = string(args, "catalogId", 1024);
+        const auto id = operation == "devices.eq" ? juce::String("native:Eq8") : string(args, "catalogId", 1024);
         const auto prepared = backend_.prepareDevice(id.toStdString(), device, report);
         if (! prepared.ok) return failure(prepared.code, prepared.message);
+        for (const auto& write : initialCurve)
+        {
+            const auto path = write["parameterId"].toString().toStdString();
+            auto it = std::find_if(device.parameters.begin(), device.parameters.end(), [&](const auto& p) { return p.path == path; });
+            if (it == device.parameters.end()) return failure("parameter_mismatch", path);
+            it->value = static_cast<double>(write["value"]);
+        }
         if (replaceInstrument && backend_.syncModel) backend_.syncModel(); // the replaced instrument is kept with its live state for undo
         const auto current = backend_.state();
         if (! current.song || current.documentId != before.documentId || current.revision != before.revision || ! current.busy.empty())

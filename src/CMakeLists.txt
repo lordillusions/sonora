@@ -79,6 +79,7 @@ add_library(sonora_core STATIC
     io/als/MediaSearch.cpp
     io/als/DevicePresets.cpp
     io/midi/MidiFileExport.cpp
+    io/midi/MidiFileImport.cpp
     io/recovery/RecoveryStore.cpp
 )
 target_include_directories(sonora_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -103,6 +104,8 @@ add_library(sonora_engine STATIC
     engine/VoiceTap.cpp
     engine/AudioToMidi.cpp
     engine/TempoAnalysis.cpp
+    engine/DjMixer.cpp
+    engine/DjEffects.cpp
     engine/ResynthAnalysis.cpp
     engine/ResynthEdits.cpp
     engine/StemSeparator.cpp
@@ -230,7 +233,7 @@ set(_sonoraProductionFactory "${CMAKE_SOURCE_DIR}/resources/production/factory.j
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sonoraProductionFactory}")
 file(READ "${_sonoraProductionFactory}" SONORA_PRODUCTION_FACTORY_JSON)
 configure_file(control/ProductionFactory.h.in generated/ProductionFactory.h @ONLY)
-add_library(sonora_control STATIC control/ControlService.cpp control/Inspect.cpp control/EditCommands.cpp control/LiveActions.cpp control/DeviceControl.cpp control/SerumLead.cpp control/HostedParameters.cpp control/ProductionEdits.cpp control/ProductionPresets.cpp control/ProductionHarmonyEdits.cpp control/ProductionVoices.cpp)
+add_library(sonora_control STATIC control/AudioPreview.cpp control/ControlService.cpp control/Inspect.cpp control/EditCommands.cpp control/LiveActions.cpp control/DeviceControl.cpp control/SerumLead.cpp control/HostedParameters.cpp control/ProductionEdits.cpp control/ProductionPresets.cpp control/ProductionHarmonyEdits.cpp control/ProductionVoices.cpp)
 target_include_directories(sonora_control PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 if(WIN32)
     target_sources(sonora_control PRIVATE control/LocalEndpointUnsupported.cpp)
@@ -263,7 +266,7 @@ target_link_libraries(sonora_packs PUBLIC sonora_platform sonora_core)
 file(READ "${CMAKE_SOURCE_DIR}/schemas/control/v1/request.schema.json" SONORA_CONTROL_SCHEMA)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/schemas/control/v1/request.schema.json")
 configure_file(agent/ControlSchema.h.in generated/ControlSchema.h @ONLY)
-add_library(sonora_agent STATIC agent/AgentConfig.cpp agent/AgentSettings.cpp agent/AgentProtocol.cpp agent/AgentRunner.cpp agent/AgentHttp.cpp)
+add_library(sonora_agent STATIC agent/ProjectChat.cpp agent/AgentConfig.cpp agent/AgentSettings.cpp agent/AgentProtocol.cpp agent/AgentRunner.cpp agent/AgentHttp.cpp)
 target_include_directories(sonora_agent PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(sonora_agent PUBLIC sonora_control sonora_platform)
 
@@ -292,6 +295,7 @@ add_library(sonora_ui STATIC
     ui/views/MissingMediaPanel.cpp
     ui/views/BrowserPanel.cpp
     ui/views/SessionView.cpp
+    ui/views/DjView.cpp
     ui/views/InputControls.cpp
     ui/views/AutomationEditor.cpp
     ui/views/ArrangementView.cpp
@@ -673,7 +677,12 @@ target_compile_definitions(Sonora PRIVATE SONORA_UPDATE_LOCAL_TEST=${_sonoraLoca
 set(SONORA_COLLAB_RELAY "https://relay.sonoradaw.com" CACHE STRING "Default collab relay origin, https://... (empty = a relay on this Mac)")
 set_property(SOURCE app/AppCollab.cpp APPEND PROPERTY COMPILE_DEFINITIONS "SONORA_COLLAB_DEFAULT_RELAY=\"${SONORA_COLLAB_RELAY}\"")
 if(APPLE)
-    target_sources(Sonora PRIVATE app/AssistantDock.mm app/CollabChatDock.mm app/WindowChrome.mm)
+    set_property(TARGET Sonora APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/agent/agent-router.mjs")
+    add_custom_command(TARGET Sonora POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Sonora>/Resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/agent/agent-router.mjs" "$<TARGET_BUNDLE_CONTENT_DIR:Sonora>/Resources/"
+        VERBATIM)
+    target_sources(Sonora PRIVATE app/LocalAgent.mm app/AssistantDock.mm app/CollabChatDock.mm app/WindowChrome.mm)
 else()
     target_sources(Sonora PRIVATE app/AssistantDockPortable.cpp app/CollabChatDockPortable.cpp app/WindowChromePortable.cpp)
 endif()

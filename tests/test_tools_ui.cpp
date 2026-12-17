@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "engine/Transport.h"
+#include "ui/views/DjView.h"
 #include "gfx/SkiaCanvasComponent.h"
 #include "io/als/AlsReader.h"
 #include "io/als/AlsWriter.h"
@@ -788,4 +789,93 @@ TEST_CASE("Cmd+D duplicates the selected track however it was selected (header, 
     click(s.x + 40, s.y + ctx.theme.metrics.sessionHeaderHeight + ((float) emptyScene + 0.5f) * ctx.theme.metrics.sessionSlotHeight);
     CHECK(ctx.selectedTrack == 0); CHECK(ctx.selectedClipUid < 0);
     CHECK(pressCmdD()); CHECK(duplicates == 4);
+}
+
+TEST_CASE("DJ: toolbar, Finder drop, three-song auto mix and studio return leave the project intact")
+{
+    juce::CriticalSection lock;
+    engine::DjMixer mixer(lock);
+    BarRig rig;
+    rig.ctx.dj = &mixer;
+    const auto view = rig.ctx.mainView;
+    auto* dj = findWidget<ui::DjView>(*rig.root);
+    REQUIRE(dj);
+    bool assistant = false;
+    rig.ctx.toggleAssistant = [&] { assistant = true; };
+    for (const auto& child : rig.bar->children())
+    {
+        const auto* button = dynamic_cast<ui::TextButton*>(child.get());
+        if (! button || (button->label() != "AI" && button->label() != "DJ")) continue;
+        const auto b = child->boundsInRoot();
+        const auto e = mouseAt(b.centreX(), b.centreY());
+        rig.root->dispatchMouseDown(e); rig.root->dispatchMouseUp(e);
+    }
+    REQUIRE(assistant && dj->visible);
+    juce::TemporaryFile file(".wav");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream = file.getFile().createOutputStream();
+        auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(12000).withNumChannels(1).withBitsPerSample(16));
+        REQUIRE(writer);
+        juce::AudioBuffer<float> samples(1, 36000);
+        std::fill_n(samples.getWritePointer(0), 36000, .25f);
+        REQUIRE(writer->writeFromAudioSampleBuffer(samples, 0, samples.getNumSamples()));
+    }
+    const auto path = file.getFile().getFullPathName().toStdString();
+    REQUIRE(rig.root->dispatchFileDrop(mouseAt(90, 680), {path, path, path}));
+    const auto wait = [&] {
+        for (int i = 0; i < 500 && dj->loading(); ++i) { juce::Thread::sleep(5); dj->tick(); }
+    };
+    wait();
+    REQUIRE(mixer.track(0) && mixer.track(1));
+    mixer.automatic(true);
+    REQUIRE(rig.root->dispatchKey({.keyCode = juce::KeyPress::spaceKey}));
+    juce::AudioBuffer<float> block(2, 1200);
+    for (int i = 0; i < 50; ++i)
+    {
+        block.clear(); mixer.render(block.getArrayOfWritePointers(), 2, 1200, 12000);
+        dj->tick(); wait();
+        CHECK(block.getMagnitude(1, 0, 1200) > .18f);
+    }
+    CHECK(mixer.status().lead == 0 && mixer.status().decks[0].playing);
+    REQUIRE(rig.root->dispatchKey({.keyCode = juce::KeyPress::escapeKey}));
+    CHECK(! dj->visible && rig.bar->visible && ! mixer.status().decks[0].playing);
+    CHECK(! rig.history.canUndo() && rig.ctx.mainView == view);
+
+    // Drop a directory, including a nested song, while the studio browser is shown.
+    rig.ctx.browserVisible = true;
+    rig.ctx.toggleDj();
+    REQUIRE(dj->visible && rig.bar->visible);
+    juce::TemporaryFile folder;
+    const auto nested = folder.getFile().getChildFile("House");
+    REQUIRE(nested.createDirectory().wasOk());
+    const auto wavPath = nested.getChildFile("track.wav");
+    REQUIRE(file.getFile().copyFileTo(wavPath));
+    REQUIRE(file.getFile().copyFileTo(folder.getFile().getChildFile("first.wav")));
+    const auto format = engine::inspectDjFile(wavPath);
+    CHECK(format.lossless && format.label.find("16 bit") != std::string::npos);
+    CHECK_NEAR(format.duration, 3., .001);
+    for (auto& child : dj->children())
+        if (auto* button = dynamic_cast<ui::TextButton*>(child.get()); button && button->label() == "Clear") button->onClick();
+    REQUIRE(! mixer.track(0) && ! mixer.track(1));
+    REQUIRE(rig.root->dispatchFileDrop(mouseAt(90, 680), {folder.getFile().getFullPathName().toStdString()}));
+    wait();
+    CHECK(mixer.track(0) && mixer.track(1));
+    int djTargets = 0;
+    for (auto& child : dj->children())
+        if (child->midiTarget && child->midiTarget->kind == midi::ControlTarget::Kind::Dj) ++djTargets;
+    CHECK(djTargets >= 25);
+    mixer.automatic(true);
+    mixer.play(0);
+    for (int i = 0; i < 60; ++i)
+    {
+        mixer.render(block.getArrayOfWritePointers(), 2, 1200, 12000);
+        rig.root->tickTree();
+    }
+    REQUIRE(! mixer.status().decks[0].playing && ! mixer.status().decks[1].playing);
+    dj->enqueue({path});
+    wait();
+    CHECK(mixer.status().decks[0].playing || mixer.status().decks[1].playing);
+    rig.ctx.toggleDj();
+    folder.getFile().deleteRecursively();
 }

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "agent/ProjectChat.h"
 #include "agent/AgentProtocol.h"
 #include "io/als/AlsNewSet.h"
 #include "io/als/AlsReader.h"
@@ -63,7 +64,7 @@ TEST_CASE("agent: Responses framing preserves encrypted continuation and maps to
 {
     agent::Conversation c(agent::preset("openai"), "Set tempo to 128");
     const auto request = c.request(); CHECK(! static_cast<bool>(request["store"])); CHECK(request["input"][0]["role"].toString() == "user");
-    REQUIRE(request["tools"].isArray()); CHECK(request["tools"].size() == 29);
+    REQUIRE(request["tools"].isArray()); CHECK(request["tools"].size() == 33);
     CHECK(! juce::JSON::toString(request["tools"]).contains("$ref"));
     const auto response = object({{"status", "completed"}, {"output", juce::Array<juce::var>{
         object({{"type", "reasoning"}, {"encrypted_content", "opaque-state"}}),
@@ -140,4 +141,86 @@ TEST_CASE("agent: native tool adapter shares revision, target, undo and filtered
     REQUIRE(static_cast<bool>(values["ok"])); CHECK(values["data"]["parameters"].size() == 2);
     CHECK(values["data"]["parameters"][0]["parameterId"].toString() == "90"); CHECK(static_cast<bool>(values["data"]["hasMore"]));
     CHECK(agent::describeResult("MCP", "edits.apply", result).contains("Applied"));
+}
+
+TEST_CASE("agent: project chats resume only the selected saved conversation")
+{
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("chat-test", ".json");
+    agent::ProjectChat chat;
+    chat.open(file);
+    chat.session = "first";
+    REQUIRE(chat.remember("You\nBass level"));
+    REQUIRE(chat.remember("Codex\nChecked"));
+    chat.select(-1);
+    CHECK(chat.session.isEmpty());
+    CHECK(chat.messages.isEmpty());
+    chat.session = "second";
+    REQUIRE(chat.remember("You\nDrums"));
+    chat.open({});
+    CHECK(chat.titles().isEmpty());
+    REQUIRE(chat.remember("You\nUnsaved"));
+    chat.open(file);
+    REQUIRE(chat.titles().size() == 2);
+    CHECK(chat.session == "second");
+    CHECK(chat.titles()[0].contains("Drums"));
+    chat.select(1);
+    CHECK(chat.session == "first");
+    CHECK(chat.messages.size() == 2);
+    REQUIRE(chat.remember("You\nAgain"));
+    chat.open(file);
+    CHECK(chat.session == "first");
+    CHECK(chat.messages.size() == 3);
+    CHECK(file.deleteFile());
+}
+
+TEST_CASE("agent: only known read-only MCP tools bypass review")
+{
+    const auto tools = agent::tools();
+    const juce::StringArray read{"sonora_project_inspect", "sonora_status_get", "sonora_automation_get",
+        "sonora_capabilities_get", "sonora_clip_get", "sonora_parameters_get", "sonora_devices_catalog"};
+    for (const auto& tool : *tools.getArray())
+    {
+        const auto name = tool["name"].toString();
+        CHECK(agent::requiresApproval(name) == ! read.contains(name));
+    }
+    CHECK(agent::requiresApproval("unknown"));
+}
+
+TEST_CASE("agent: direct WAV is restricted to explicitly selected chat audio, other models get measurements")
+{
+    const auto audio = object({{"wav", "testWavData"}, {"measurements", object({{"peakDbFS", -6}})}});
+    const auto direct = agent::Conversation(agent::preset("gemini"), "Review", audio).request();
+    const auto wav = direct["messages"][1]["content"][1];
+    CHECK(wav["type"].toString() == "input_audio");
+    CHECK(wav["input_audio"]["format"].toString() == "wav");
+    CHECK(wav["input_audio"]["data"].toString() == "testWavData");
+    for (const auto& id : {"openai", "anthropic"})
+    {
+        const auto fallback = juce::JSON::toString(agent::Conversation(agent::preset(id), "Review", audio).request());
+        CHECK(! fallback.contains("testWavData"));
+        CHECK(fallback.contains("peakDbFS"));
+    }
+}
+
+TEST_CASE("agent: approval modes distinguish project edits from audio, files and live actions")
+{
+    using agent::ApprovalMode;
+    for (auto* name : {"sonora_project_inspect", "sonora_clip_get", "sonora_parameters_get"})
+        for (auto mode : {ApprovalMode::Ask, ApprovalMode::Edits, ApprovalMode::All})
+            CHECK(! agent::requiresApproval(name, mode));
+    for (auto* name : {"sonora_edits_apply", "sonora_devices_eq", "sonora_parameters_set", "sonora_devices_insert"})
+    {
+        CHECK(agent::requiresApproval(name));
+        CHECK(! agent::requiresApproval(name, ApprovalMode::Edits));
+        CHECK(! agent::requiresApproval(name, ApprovalMode::All));
+    }
+    for (auto* name : {"sonora_clip_listen", "sonora_attachment_listen", "sonora_project_save", "sonora_project_open",
+                       "sonora_mixer_set", "sonora_transport_set", "sonora_history_step", "sonora_history_undo",
+                       "sonora_clips_import_audio", "sonora_recording_set", "sonora_plugins_scan"})
+    {
+        CHECK(agent::requiresApproval(name));
+        CHECK(agent::requiresApproval(name, ApprovalMode::Edits));
+        CHECK(! agent::requiresApproval(name, ApprovalMode::All));
+    }
+    CHECK(agent::requiresApproval("unknown", ApprovalMode::All));
 }

@@ -56,6 +56,7 @@ private:
     IconButton* arrangementButton_;
     BrowserPanel* browser_;
     SessionView* session_;
+    class DjView* dj_;
     ArrangementView* arrangement_;
     DetailView* detail_;
     SamplerZoneEditor* zones_ = nullptr; // DEV-14b: a Sampler's zone editor, above the device view while its Zone tab is open

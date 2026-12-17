@@ -62,6 +62,7 @@ public:
     // ---- mappings + MIDI learn (message thread)
     void beginLearn(const ControlTarget& target);
     void cancelLearn();
+    void setDjMode(bool on) { cancelLearn(); djMode_.store(on); }
     bool isLearning() const { return learning_.load(); }
     std::vector<Mapping> mappings() const;
     void setMappings(std::vector<Mapping> m);
@@ -122,7 +123,7 @@ private:
     mutable std::mutex mappingMutex_;
     std::vector<Mapping> mappings_;
     std::map<int, EncoderDetector> encoders_; // MIDI-11: per (channel, CC) of a mapped knob, under mappingMutex_
-    std::atomic<bool> learning_{false};
+    std::atomic<bool> learning_{false}, djMode_{false};
     ControlTarget learnTarget_;
     struct RemoteHold { Mapping mapping; uint32_t port = 0; bool released = false; };
     std::vector<RemoteHold> remoteHolds_; // MIDI/message threads under mappingMutex_, never audio

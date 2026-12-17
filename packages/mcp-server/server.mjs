@@ -183,7 +183,7 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('take_lane.comp'), trackId: id, laneId: id, startBeat: beat, endBeat: beat }).strict()
 ]);
 function createServer() {
-  const server = new McpServer({ name: 'sonora', version: '0.6.0' });
+  const server = new McpServer({ name: 'sonora', version: '0.8.0' });
   server.registerResource('control-guide', 'sonora://docs/control-v1', { mimeType: 'text/markdown' }, async uri => ({
     contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await fs.readFile(new URL('../../docs/agent/CONTROL_API.md', import.meta.url), 'utf8') }]
   }));
@@ -195,7 +195,16 @@ function createServer() {
     }, async args => {
       try {
         const result = await handler(args);
-        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: !result.ok };
+        const content = [];
+        if (name === 'sonora_clip_listen' && result.ok) {
+          // Binary media belongs in MCP content, never in model-visible text or structured JSON.
+          const { wav, spectrumPng, ...summary } = result.data;
+          result.data = summary;
+          content.push({ type: 'image', mimeType: 'image/png', data: spectrumPng },
+            { type: 'audio', mimeType: 'audio/wav', data: wav });
+        }
+        content.unshift({ type: 'text', text: JSON.stringify(result) });
+        return { content, structuredContent: result, isError: !result.ok };
       } catch (error) {
         const result = { ok: false, error: { code: 'connection_error', message: error.message } };
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: true };
@@ -220,12 +229,35 @@ function createServer() {
   });
   tool('sonora_project_inspect', 'Read revision, tempo, time signature, loop/punch/scale/quantization, scenes, history labels (undo/redo), dirty flag and file path; per track: kind, color, mixer (pan, muted, solo, armed, sends with returns), monitoring, frozen, deactivated, takeLanes; tracks (kind audio/midi/group; groupId = parent group; groups list childTrackIds and folded, and hold no clips themselves: their content is on the child tracks), clips with kind/muted/color/sampleFile, devices (enabled, kind native/rack/vst3/vst2/au/max, role, nested chains), returnTracks (send order, mixer, devices) and mainTrack (its trackId addresses the main track in every tool). Read (kind audio/midi/group; groupId = parent group; groups list childTrackIds and folded, and hold no clips themselves: their content is on the child tracks), Arrangement/Session/take clip handles, top-level devices, automation lanes per track, returnTracks (send order) and Arrangement locators before editing.', {}, () => call('project.inspect'), true);
   tool('sonora_capabilities_get', 'Read implemented operations and explicit limitations.', {}, () => call('capabilities.get'), true);
+  tool('sonora_clip_listen', 'Listen to an audio clip. Returns a stereo WAV, spectrogram and timed measurements. Use clip for isolated playback before track effects with warping, trims, looping and gain, or source for the original sample file. Offset from the selected start in seconds. Default Arrangement. For Session specify scene, for takes specify laneId. If your client omits audio, identify the analysis you actually used.', {
+    ...location, mode: z.enum(['clip', 'source']).optional(), offsetSeconds: z.number().min(0).max(86400).optional(),
+    durationSeconds: z.number().min(0.05).max(12).optional()
+  }, args => call('clips.listen', args), true);
   tool('sonora_clip_get', 'Read MIDI notes with revision-scoped noteIndex handles and paging. Default Arrangement; scene selects Session, laneId selects take (never both). Times are clip-content quarter-note beats.', {
     ...location, offset: id.optional(), limit: z.number().int().min(1).max(4096).optional()
   }, args => call('clips.get', args), true);
   tool('sonora_parameters_get', 'Inspect native/rack/VST3 parameter IDs, full names and writable metadata. Native parameters include value/unit/minimum/maximum/choices and linear normalization.', {
     trackId: z.number().int().nonnegative(), deviceId: z.number().int().nonnegative()
   }, args => call('devices.parameters', args), true);
+  tool('sonora_project_create', 'Create a NEW .als in an existing folder. Current set stays open. To keep editing an untitled project use save_as instead.', {
+    path: z.string().min(1).max(4096), tempo: z.number().min(20).max(999).optional(),
+    midiTracks: z.number().int().min(0).max(64).optional(), audioTracks: z.number().int().min(0).max(64).optional(),
+    returnTracks: z.number().int().min(0).max(12).optional(), scenes: z.number().int().min(1).max(128).optional()
+  }, args => call('project.create', args), false, true);
+  tool('sonora_project_open', 'Queue opening an existing .als only on explicit request. Requires stopped, clean project. Switching revokes access and ends this session.', {
+    path: z.string().min(1).max(4096)
+  }, args => call('project.open', args), false, true);
+  tool('sonora_project_save_as', 'First save or Save As to a NEW absolute .als path in an existing folder. Makes it the current file. Never overwrites.', {
+    path: z.string().min(1).max(4096)
+  }, args => call('project.save_as', args), false, true);
+  tool('sonora_devices_eq', 'Prefer this for EQ changes. Adjust up to eight A bands on ONE top-level EQ Eight in one undo step. Reuses it or inserts if absent. Specify deviceId if ambiguous. Read settings first, use band 1-8, enabled defaults true. Specify type bell for gain boosts or cuts. Other fields retain existing values. Use returned new deviceId.', {
+    ...mutation, trackId: id, deviceId: id.optional(), bands: z.array(z.strictObject({
+      band: z.number().int().min(1).max(8), enabled: z.boolean().optional(),
+      type: z.enum(['low_cut_48','low_cut','low_shelf','bell','notch','high_shelf','high_cut','high_cut_48']).optional(),
+      hz: z.number().min(10).max(22000).optional(), gainDb: z.number().min(-15).max(15).optional(),
+      q: z.number().min(0.1).max(18).optional()
+    })).min(1).max(8)
+  }, ({ expectedRevision, idempotencyKey, ...args }) => call('devices.eq', args, { expectedRevision, idempotencyKey }));
   tool('sonora_parameters_set', 'Set 1–128 exact native/rack/VST3 parameter ID/name pairs. deviceId may also be a native device nested in a rack (any depth): the whole top-level rack is rebuilt and committed (receipt: nestedDeviceId, NEW deviceId of the rack); nested hosted plug-ins are refused. Supply exactly one of normalized (0–1) or native value (advertised units); VST3 accepts normalized only. Requires writable descriptors; rejects authored automation. Prepares and reload-verifies opaque state before one undoable commit. Rebuilds the affected processor (may interrupt voices/close editor); use the returned NEW deviceId. Does not save the project.', {
     ...mutation, trackId: id, deviceId: id, parameters: z.array(parameterWrite).min(1).max(128)
   }, ({ expectedRevision, idempotencyKey, ...args }) => call('devices.parameters.set', args, { expectedRevision, idempotencyKey }));
@@ -235,13 +267,13 @@ function createServer() {
   tool('sonora_devices_catalog', 'List insertable implemented native devices and scanned VST3, VST2 (vst2:) and Audio Unit (au:) plug-ins. Select exact catalogId, no file paths. No installation; sonora_plugins_scan refreshes the scan. VST2/AU state is captured as the browser drop does; only VST3 and native devices accept sonora_parameters_set.', {
     filter: z.string().min(1).max(256).optional(), kind: z.enum(['native', 'vst3', 'vst2', 'au']).optional(), offset: id.optional(), limit: z.number().int().min(1).max(128).optional()
   }, args => call('devices.catalog', args), true);
-  tool('sonora_devices_insert', 'Insert a catalogId on a track, return track or the main track (audio effects only on returns/main; trackId from inspect). Optional zero-based position; defaults to MIDI effects, instrument, audio effects order. MIDI devices require MIDI tracks. An existing instrument is refused (instrument_conflict) unless replaceInstrument is true, which swaps it in one undo step. Returns a new device ID and one undo token.', {
+  tool('sonora_devices_insert', 'Reuse existing processors first. For EQ Eight use sonora_devices_eq to avoid stacking devices. Insert a catalogId on a track, return track or the main track (audio effects only on returns/main; trackId from inspect). Optional zero-based position; defaults to MIDI effects, instrument, audio effects order. MIDI devices require MIDI tracks. An existing instrument is refused (instrument_conflict) unless replaceInstrument is true, which swaps it in one undo step. Returns a new device ID and one undo token.', {
     ...mutation, trackId: id, catalogId: z.string().min(1).max(1024), position: z.number().int().min(0).max(64).optional(), replaceInstrument: z.boolean().optional()
   }, ({ expectedRevision, idempotencyKey, ...args }) => call('devices.insert', args, { expectedRevision, idempotencyKey }));
   tool('sonora_devices_remove', 'Remove an exact top-level device (also on returns and the main track) after capturing live state for undo. Does not uninstall plugins or delete source media; can interrupt voices.', {
     ...mutation, trackId: id, deviceId: id
   }, ({ expectedRevision, idempotencyKey, ...args }) => call('devices.remove', args, { expectedRevision, idempotencyKey }));
-  tool('sonora_serum_supersaw', 'Create a NEW MIDI track with the real Serum 2 VST3 and a four-bar D# natural minor supersaw progression: D#m, B, F#, C#. Requires 4/4 and scanned Serum 2.0.24. Keeps project tempo; no save/export; returns actual settings and guarded undo token. Declare the minor assumption if the user omitted mode.', {
+  tool('sonora_serum_supersaw', 'Create a NEW MIDI track with the real Serum 2 VST3 and a four-bar D# natural minor supersaw progression: D#m, B, F#, C#. Requires 4/4 and scanned Serum 2.0.24 or 2.1.5. Keeps project tempo; no save/export; returns actual settings and guarded undo token. Declare the minor assumption if the user omitted mode.', {
     ...mutation, root: z.literal('D#'), mode: z.literal('minor'), bars: z.literal(4), startBeat: z.number().min(0).max(1000000).default(0)
   }, ({ expectedRevision, idempotencyKey, ...args }) => call('workflow.serum_supersaw', args, { expectedRevision, idempotencyKey }));
   const productionBeat = z.number().min(0).max(1000000).multipleOf(4);
@@ -297,7 +329,7 @@ function createServer() {
   tool('sonora_plugins_scan', 'LIVE, asynchronous: rescan installed plug-ins (VST3 and VST2; Audio Units when includeAudioUnits). Loads third-party plug-in code in the app process and can take minutes. Poll sonora_status_get pluginScan.running, then read sonora_devices_catalog.', {
     includeAudioUnits: z.boolean().optional()
   }, args => call('plugins.scan', args), false, false);
-  tool('sonora_project_save', 'LIVE: save the project in place (overwrites its .als; a backup copy goes to the Backup folder first). Fails with untitled_document when the project has no file yet or when the user is a collaboration guest: Save As needs the application dialog. The receipt has saved:true and the path.', {},
+  tool('sonora_project_save', 'LIVE: save the project in place (overwrites its .als; a backup copy goes to the Backup folder first). Fails with untitled_document when the project has no file yet or when the user is a collaboration guest: use sonora_project_save_as for an untitled set. The receipt has saved:true and the path.', {},
     () => call('project.save'), false, true);
   tool('sonora_project_save_copy', 'LIVE: write a copy of the project to a NEW absolute .als path (the parent folder must exist; an existing file is never overwritten; samples are copied in). The open project keeps its own file and its unsaved state.', {
     path: z.string().min(1).max(4096)

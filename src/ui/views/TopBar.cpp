@@ -3,6 +3,7 @@
 #include "ui/views/CollabPanel.h"
 
 #include "engine/Transport.h"
+#include "engine/DjMixer.h"
 #include "ui/Controls.h"
 #include "ui/Painter.h"
 #include "ui/RootWidget.h"
@@ -20,6 +21,20 @@ namespace sonora::ui
 
 namespace
 {
+class ModeButton final : public TextButton
+{
+public:
+    ModeButton(std::string name, SkColor tint) : TextButton(std::move(name)), tint_(tint) {}
+    void paint(SkCanvas& c, const Theme&) override
+    {
+        const bool selected = isOn && isOn();
+        paint::fillRounded(c, localBounds(), 4, selected ? tint_ : 0xff182135);
+        paint::text(c, label(), localBounds(), selected ? 0xff101521 : tint_, 11, Align::Centre, true);
+    }
+private:
+    SkColor tint_;
+};
+
 // "bar. beat. sixteenth" like Live's arrangement position display (1-based).
 std::string formatPosition(double beats, int num, int den)
 {
@@ -57,12 +72,13 @@ TopBar::TopBar()
 {
     play_ = add<IconButton>(IconButton::Icon::Play);
     play_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::TransportPlay, 0, 0, 0, {}};
-    play_->isOn = [this] { return ctx().transport && (ctx().transport->isPlaying() || ctx().transport->isCountingIn()); };
-    play_->onClick = [this] { startPlayback(ctx()); };
+    play_->isOn = [this] { if (ctx().djVisible && ctx().dj) { auto s = ctx().dj->status(); return s.decks[s.lead].playing; } return ctx().transport && (ctx().transport->isPlaying() || ctx().transport->isCountingIn()); };
+    play_->onClick = [this] { if (ctx().djVisible && ctx().dj) ctx().dj->play(ctx().dj->status().lead); else startPlayback(ctx()); };
 
     stop_ = add<IconButton>(IconButton::Icon::Stop);
     stop_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::TransportStop, 0, 0, 0, {}};
     stop_->onClick = [this] {
+        if (ctx().djVisible && ctx().dj) { ctx().dj->stop(); return; }
         if (auto* tr = ctx().transport)
         {
             // Live: first click stops, second click returns to the start.
@@ -192,7 +208,15 @@ TopBar::TopBar()
     scale_->tooltip = "Highlight Scale";
     scale_->isOn = [this] { return ctx().scaleHighlight; };
     scale_->onClick = [this] { ctx().scaleHighlight = ! ctx().scaleHighlight; repaint(); };
-    collab_ = add<CollabBadge>(); // last: tests address the other children by creation order
+    collab_ = add<CollabBadge>();
+    assistant_ = add<ModeButton>("AI", 0xffc7baff);
+    assistant_->tooltip = "Sonora AI  /  Project assistant and MCP access";
+    assistant_->onClick = [this] { if (ctx().toggleAssistant) ctx().toggleAssistant(); };
+    assistant_->isOn = [this] { return ctx().assistantVisible; };
+    dj_ = add<ModeButton>("DJ", 0xff45ead3);
+    dj_->tooltip = "DJ Mode  /  Two decks, recommendations and Auto Mix";
+    dj_->isOn = [this] { return ctx().djVisible; };
+    dj_->onClick = [this] { if (ctx().toggleDj) ctx().toggleDj(); };
 }
 
 void TopBar::pressKey(char letter)
@@ -215,9 +239,29 @@ void TopBar::layout()
     const auto& m = ctx().theme.metrics;
     Rect r{m.outerMargin, 6, width() - 2 * m.outerMargin - 54, 18};
     const float h = r.h;
+    for (auto& child : children()) child->visible = ! ctx().djVisible;
+    using K = midi::ControlTarget::Kind;
+    if (ctx().djVisible)
+    {
+        for (Widget* child : std::initializer_list<Widget*>{browserToggle_, play_, stop_, midiHit_, assistant_, dj_})
+            child->visible = true;
+        browserToggle_->setBounds(r.removeFromLeft(26));
+        r.removeFromLeft(8);
+        play_->setBounds(r.removeFromLeft(24)); stop_->setBounds(r.removeFromLeft(24));
+        play_->midiTarget.reset();
+        stop_->midiTarget = midi::ControlTarget{K::Dj, 0, 0, static_cast<int>(midi::DjControl::Stop), {}};
+        midiBox_ = r.removeFromRight(40); midiHit_->setBounds(midiBox_); r.removeFromRight(2);
+        cpuBox_ = r.removeFromRight(50); r.removeFromRight(8);
+        dj_->setBounds(r.removeFromRight(29)); r.removeFromRight(2);
+        assistant_->setBounds(r.removeFromRight(29));
+        positionBox_ = r.reduced(12, 0);
+        return;
+    }
+    play_->midiTarget = midi::ControlTarget{K::TransportPlay, 0, 0, 0, {}};
+    stop_->midiTarget = midi::ControlTarget{K::TransportStop, 0, 0, 0, {}};
     // Narrow windows drop the least important items (tap tempo, count-in, CPU/MIDI readouts, then the tool groups).
-    const bool compact = width() < 1100;
-    const bool tight = width() < 1000;
+    const bool compact = width() < 1160;
+    const bool tight = width() < 1060;
     const float boxW = tight ? 64.0f : 78.0f;
     browserToggle_->setBounds(r.removeFromLeft(26));
     r.removeFromLeft(10);
@@ -233,7 +277,7 @@ void TopBar::layout()
     countIn_->visible = ! compact;
     if (! compact)
         countIn_->setBounds(r.removeFromLeft(78));
-    scale_->visible = width() >= 1200;
+    scale_->visible = width() >= 1260;
     scaleRootBox_ = scaleModeBox_ = {};
     if (scale_->visible)
     {
@@ -252,6 +296,12 @@ void TopBar::layout()
         r.removeFromRight(2);
     cpuBox_ = compact ? Rect{} : r.removeFromRight(50);
     r.removeFromRight(8);
+    assistant_->visible = dj_->visible = width() >= 875;
+    if (assistant_->visible)
+    {
+        dj_->setBounds(r.removeFromRight(27)); r.removeFromRight(2);
+        assistant_->setBounds(r.removeFromRight(27)); r.removeFromRight(6);
+    }
     lastCollabWidth_ = collab_->preferredWidth();
     collab_->setBounds(r.removeFromRight(lastCollabWidth_));
     r.removeFromRight(10);
@@ -308,6 +358,21 @@ void TopBar::paint(SkCanvas& c, const Theme& t)
 {
     // The control bar has no surface of its own: items sit on the Desktop colour.
     auto& x = ctx();
+    if (x.djVisible && x.dj)
+    {
+        const auto s = x.dj->status();
+        const auto* track = x.dj->track(s.lead);
+        const double bpm = track ? track->analysis.bpm * s.decks[s.lead].speed : 0;
+        std::string summary = s.lead == 0 ? "Deck A" : "Deck B";
+        if (bpm > 0) summary += "    " + juce::String(bpm, 1).toStdString() + " BPM";
+        if (track) summary += "    " + track->analysis.key();
+        summary += s.fading ? "     /     Mixing" : s.automatic ? "     /     Auto Mix" : "     /     Manual";
+        ctl::barBox(c, t, positionBox_, summary, Align::Centre);
+        ctl::barBox(c, t, cpuBox_, std::to_string(static_cast<int>(x.cpuUsage * 100)) + " %", Align::Centre);
+        ctl::barBox(c, t, midiBox_, "MIDI", Align::Centre, x.midiMapMode || x.midiActivityFrames > 0,
+                    x.midiMapMode ? t.color("ChosenAlternative") : t.color("ChosenDefault"));
+        return;
+    }
     static const char* roots[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     if (! scaleRootBox_.isEmpty())
     {
@@ -417,6 +482,7 @@ void TopBar::mouseUp(const MouseEvent&)
 
 void TopBar::mouseDown(const MouseEvent& e)
 {
+    if (ctx().djVisible) return;
     if (e.right) return;
     if (sigBox_.contains(e.x, e.y) && ctx().song && ! ctx().recording && ! ctx().recordingRequested)
     {
@@ -505,6 +571,7 @@ void TopBar::mouseDown(const MouseEvent& e)
 
 void TopBar::mouseDrag(const MouseEvent& e)
 {
+    if (ctx().djVisible) return;
     if (draggingSignature_)
     {
         const int steps = (int) std::round((dragStartY_ - e.y) / 6);
@@ -564,6 +631,7 @@ void TopBar::commitSignature(int numerator, int denominator)
 
 void TopBar::mouseDoubleClick(const MouseEvent& e)
 {
+    if (ctx().djVisible) return;
     if (e.right) return;
     if (sigBox_.contains(e.x, e.y) && ctx().song)
     {
@@ -588,6 +656,7 @@ void TopBar::mouseDoubleClick(const MouseEvent& e)
 
 bool TopBar::mouseWheel(const MouseEvent& e)
 {
+    if (ctx().djVisible) return false;
     if (sigBox_.contains(e.x, e.y) && ctx().song && std::abs(e.wheelDeltaY) > 1e-8f)
     {
         const int step = e.wheelDeltaY > 0 ? 1 : -1;

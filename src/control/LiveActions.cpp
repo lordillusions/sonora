@@ -153,7 +153,7 @@ juce::File newPath(const juce::var& args, const char* name, bool allowExisting =
     if (! juce::File::isAbsolutePath(text)) throw std::runtime_error(std::string(name) + " must be an absolute path");
     const juce::File file(text);
     if (! file.getParentDirectory().isDirectory()) throw std::runtime_error("The parent folder does not exist: " + file.getParentDirectory().getFullPathName().toStdString());
-    if (! allowExisting && file.exists()) throw model::OpError("destination_exists", "Refusing to overwrite: " + file.getFullPathName().toStdString());
+    if (! allowExisting && (file.exists() || file.isSymbolicLink())) throw model::OpError("destination_exists", "Refusing to overwrite: " + file.getFullPathName().toStdString());
     return file;
 }
 juce::var projectSaveCopy(const juce::var& args)
@@ -275,7 +275,7 @@ juce::var mediaRun(const juce::var& args, const State& state)
 const std::vector<std::string>& liveOperationNames()
 {
     static const std::vector<std::string> names = {"mixer.set", "transport.set", "session.launch", "recording.set", "project.save",
-                                                   "plugins.scan", "devices.set_enabled", "project.save_copy", "project.export_audio", "project.export_cancel", "view.set",
+                                                   "plugins.scan", "devices.set_enabled", "project.create", "project.open", "project.save_as", "project.save_copy", "project.export_audio", "project.export_cancel", "view.set",
                                                    "devices.open_editor", "media.run"};
     return names;
 }
@@ -294,7 +294,25 @@ juce::var normaliseLive(const juce::String& operation, const juce::var& args, co
     if (operation == "project.save") { fields(args, {}); return copyOf(args); }
     if (operation == "plugins.scan") return pluginsScan(args);
     if (operation == "devices.set_enabled") return deviceEnabled(args, state);
-    if (operation == "project.save_copy") return projectSaveCopy(args);
+    if (operation == "project.save_copy" || operation == "project.save_as") return projectSaveCopy(args);
+    if (operation == "project.create" || operation == "project.open")
+    {
+        const bool opening = operation == "project.open";
+        if (opening) fields(args, {"path"});
+        else fields(args, {"path", "tempo", "audioTracks", "midiTracks", "returnTracks", "scenes"});
+        const auto file = newPath(args, "path", opening);
+        if (! file.hasFileExtension("als") || file.isSymbolicLink() || (opening && ! file.existsAsFile()))
+            throw std::runtime_error("Choose a valid .als file");
+        if (! opening)
+        {
+            if (args.hasProperty("tempo")) number(args, "tempo", 20, 999);
+            for (const auto* key : {"audioTracks", "midiTracks"})
+                if (args.hasProperty(key)) integer(args, key, 0, 64);
+            if (args.hasProperty("returnTracks")) integer(args, "returnTracks", 0, 12);
+            if (args.hasProperty("scenes")) integer(args, "scenes", 1, 128);
+        }
+        return copyOf(args);
+    }
     if (operation == "project.export_audio") return exportAudio(args, state);
     if (operation == "project.export_cancel") { fields(args, {}); return copyOf(args); }
     if (operation == "view.set") return viewSet(args, state);

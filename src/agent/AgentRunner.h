@@ -19,7 +19,7 @@ public:
     };
     explicit Runner(Transport transport = post);
     ~Runner();
-    control::ApplyResult start(control::ControlService&, Config, juce::String key, juce::String prompt, Events);
+    control::ApplyResult start(control::ControlService&, Config, juce::String key, juce::String prompt, Events, juce::var audio = {});
     void cancel();
     bool running() const;
 private:

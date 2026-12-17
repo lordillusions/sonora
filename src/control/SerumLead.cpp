@@ -28,7 +28,7 @@ ApplyResult prepareSerumLead(plugins::PluginHost& host, double sampleRate, int b
         return plugin.isInstrument && plugin.pluginFormatName == "VST3" && plugin.name.trim() == "Serum 2";
     });
     if (found == types.end()) return ApplyResult::failure("missing_plugin", "Scan the installed Serum 2 instrument VST3 first");
-    if (found->version != "2.0.24") return ApplyResult::failure("unsupported_plugin_version", "Supersaw profile is qualified for Serum 2.0.24 only");
+    if (found->version != "2.0.24" && found->version != "2.1.5") return ApplyResult::failure("unsupported_plugin_version", "Supersaw profile is qualified for Serum 2.0.24 and 2.1.5 only");
     juce::String error;
     auto plugin = host.formats().createPluginInstance(*found, sampleRate, blockSize, error);
     if (! plugin) return ApplyResult::failure("plugin_load_failed", error.toStdString());
@@ -89,7 +89,7 @@ ApplyResult prepareSerumLead(plugins::PluginHost& host, double sampleRate, int b
     if (table->find("embeddedWTData")) return ApplyResult::failure("plugin_profile_mismatch", "Custom embedded initialization is unsupported");
     output.kind = model::DeviceKind::PluginVst3; output.type = "PluginDevice"; output.displayName = "Serum 2";
     output.plugin = std::move(info);
-    report = object({{"plugin", found->name}, {"pluginVersion", found->version}, {"profile", "serum-2.0.24-supersaw-v1"},
+    report = object({{"plugin", found->name}, {"pluginVersion", found->version}, {"profile", "serum-" + found->version + "-supersaw-v1"},
                      {"parameters", values}, {"assumptions", "D# natural minor, 4/4, existing tempo; saw / 7 voices / detune 0.12 / 250 ms release"}});
     return ApplyResult::success();
 }

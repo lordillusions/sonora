@@ -250,6 +250,8 @@ void SkiaCanvasComponent::mouseExit(const juce::MouseEvent&)
 
 bool SkiaCanvasComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
+    if (root_.context().djVisible)
+        for (const auto& path : files) if (juce::File(path).isDirectory()) return true;
     return ui::RootWidget::acceptsFileDrag(toPaths(files));
 }
 

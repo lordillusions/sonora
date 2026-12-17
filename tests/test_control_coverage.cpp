@@ -489,7 +489,7 @@ TEST_CASE("control coverage: the revision a live action returns is accepted by t
 TEST_CASE("control coverage: export, copy, view, editor and media actions validate before any hook runs")
 {
     Rig r; int calls = 0; juce::var seen;
-    for (const char* name : {"project.save_copy", "project.export_audio", "project.export_cancel", "view.set", "devices.open_editor", "media.run"})
+    for (const char* name : {"project.create", "project.save_as", "project.open", "project.save_copy", "project.export_audio", "project.export_cancel", "view.set", "devices.open_editor", "media.run"})
         r.live[name] = [&](const juce::var& args, juce::var&) { seen = args; ++calls; return control::ApplyResult::success(); };
     control::ControlService s(r.backend());
     const auto temp = juce::File::getSpecialLocation(juce::File::tempDirectory);
@@ -516,6 +516,13 @@ TEST_CASE("control coverage: export, copy, view, editor and media actions valida
     REQUIRE(ok(r.query(s, "project.export_audio", stems)));
     CHECK(calls == valid + 2);
     const auto copy = temp.getChildFile("copy-" + unique + ".als").getFullPathName();
+    REQUIRE(ok(r.query(s, "project.create", object({{"path", copy}, {"tempo", 132}, {"audioTracks", 8}}))));
+    CHECK(! ok(r.query(s, "project.create", object({{"path", copy}, {"tempo", 0}}))));
+    CHECK(! ok(r.query(s, "project.create", object({{"path", copy}, {"scenes", 129}}))));
+    CHECK(! ok(r.query(s, "project.create", object({{"path", copy}, {"overwrite", true}}))));
+    CHECK(! ok(r.query(s, "project.open", object({{"path", copy}}))));
+    REQUIRE(ok(r.query(s, "project.save_as", object({{"path", copy}}))));
+    CHECK(code(r.query(s, "project.save_as", object({{"path", taken.getFullPathName()}}))) == "destination_exists");
     REQUIRE(ok(r.query(s, "project.save_copy", object({{"path", copy}}))));
     CHECK(! ok(r.query(s, "project.save_copy", object({{"path", wav}})))); // not .als
     CHECK(code(r.query(s, "project.save_copy", object({{"path", taken.getFullPathName()}}))) == "destination_exists");

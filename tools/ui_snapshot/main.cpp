@@ -55,6 +55,7 @@
 #include "core/AppDataFolder.h"
 #include "engine/SoundSimilarity.h"
 #include "ui/views/PianoRoll.h"
+#include "ui/views/DjView.h"
 #include "ui/DeviceMenu.h"
 #include "devices/DeviceFactory.h"
 #include "engine/EngineGraph.h"
@@ -191,6 +192,11 @@ int main(int argc, char** argv)
     std::string rackView; // UI-66: --rack-view letters for the selected track's racks
     std::string samplerZones; // DEV-14b: --sampler-zones k|v|s opens the selected track's Sampler zone editor on that tab
     ui::UiContext ctx;
+    juce::CriticalSection djLock;
+    engine::DjMixer dj(djLock);
+    ctx.dj = &dj;
+    std::vector<std::string> djFiles;
+    bool djMix = false;
     midi::MidiManager mappingInput; // no hardware ports opened by the snapshot tool
     ctx.midi = &mappingInput;
     int prefsTab = 0;
@@ -227,6 +233,9 @@ int main(int argc, char** argv)
         else if (a == "--native-swap") nativeSwap = true; // PLG-16: Replace All as if every Serum 2 / LFOTool were missing
         else if (a == "--arrangement-menu") arrangementMenu = true;
         else if (a == "--fold-scale") { ctx.scaleFold = ctx.scaleHighlight = true; }
+        else if (a == "--dj-mix") { djMix = true; ctx.djVisible = true; }
+        else if (a == "--dj") ctx.djVisible = true;
+        else if (a == "--dj-file") { ctx.djVisible = true; djFiles.push_back(next()); }
         else if (a == "--session")
             ctx.mainView = ui::MainView::Session;
         else if (a == "--set-view") setView = true; // UI-57: the view the set was saved with (like the app)
@@ -1019,6 +1028,31 @@ int main(int argc, char** argv)
     ui::MainLayout root(ctx);
     root.setBounds({0, 0, (float) width / ctx.uiZoom, (float) height / ctx.uiZoom});
     root.layout();
+    if (! djFiles.empty())
+        for (const auto& child : root.children())
+            if (auto* view = dynamic_cast<ui::DjView*>(child.get()))
+            {
+                view->enqueue(djFiles);
+                for (int i = 0; i < 2000 && view->loading(); ++i) { juce::Thread::sleep(5); view->tick(); }
+                if (! dj.track(0)) return 1;
+                dj.play(0); dj.seek(0, .36);
+                if (djMix)
+                {
+                    if (! dj.track(1)) return 1;
+                    dj.automatic(true);
+                    dj.mixNow();
+                    const auto s = dj.status();
+                    auto left = static_cast<int>((s.plan.start - s.decks[0].seconds + s.plan.duration * .53) * 48000);
+                    juce::AudioBuffer<float> buffer(2, 512);
+                    while (left > 0)
+                    {
+                        dj.render(buffer.getArrayOfWritePointers(), 2, std::min(left, 512), 48000);
+                        left -= 512;
+                    }
+                    view->tick();
+                    if (! dj.status().fading) return 1;
+                }
+            }
     if (wavetableBrowser && ! openWavetableBrowser(root, ctx, wavetablePreset, wavetableSearch))
     { std::fprintf(stderr, "error: --wavetable-browser found no Sonora Prism editor\n"); return 1; }
     if (! regionDrag.empty())

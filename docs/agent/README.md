@@ -1,29 +1,38 @@
 # Sonora application control
 
-Sonora provides a shared message-thread control API, an **Agent Control** panel and an MCP bridge for external agents.
-MCP needs no Sonora model API key: enter your prompt in the MCP client. Optionally configure a native LLM to chat
-inside Sonora. See [NATIVE_LLM.md](NATIVE_LLM.md) for provider/key setup and [CONTROL_API.md](CONTROL_API.md) for operations.
+Sonora provides a shared message-thread control API, the **Sonora AI** panel and an MCP bridge for external agents.
+On macOS, open **View > Sonora AI** (Cmd+Shift+P), choose **Codex** or **Claude Code** and type directly in Sonora.
+Use **Model** to select an available CLI model. **Approvals** offers **Ask first**, **Auto edits** and **Auto all**
+for the current project. The agent uses its existing CLI login and a private MCP channel. You can also choose **Native LLM** to use a configured
+provider. See [NATIVE_LLM.md](NATIVE_LLM.md) for setup, approvals and history, and [CONTROL_API.md](CONTROL_API.md)
+for operations. **External MCP** is a separate, project-wide grant for users sending prompts outside the app.
 
-Build with the usual CMake/Ninja commands. In the rebuilt app choose **View > Agent Control** or **Cmd+Shift+P**.
-The default panel shows the MCP access grant, request activity, readable action results, full receipt details and guarded
-undo. There is no prompt box or Run button until a native LLM is enabled with a model, endpoint and saved API key.
-
-The Serum recipe requires the scanned **Serum 2 instrument VST3, version 2.0.24**, a 4/4 project and a usable plugin
+The Serum recipe requires the scanned **Serum 2 instrument VST3, version 2.0.24 or 2.1.5**, a 4/4 project and a usable plugin
 installation. It adds a new MIDI track at bar 1, keeps the current tempo, creates D#m/B/F#/C# chords over 16 beats,
 and prepares an original seven-voice supersaw configuration using the plugin's initialized Default Shapes wavetable.
 No vendor preset or wavetable data is copied into the repository. This is the real hosted plugin.
 
-Both external MCP agents and the optional native LLM reason over the same typed tools (31 in MCP 0.6, 29 in the native
+Both external MCP agents and the optional native LLM reason over the same typed tools (42 in MCP 0.8, 33 in the native
 adapter). The surface covers the whole project: song settings, creating/grouping/moving/deleting tracks, clip properties,
 splits and regions, take lanes, automation (tracks, returns, main and tempo), MIDI notes, locators, native and plug-in devices
 (VST3, VST2, Audio Units) on tracks, returns and main, the live mixer, transport, Session launching, recording, in-place save,
-plug-in scan, save a copy, audio export, view control, plug-in editor windows, clip/track media jobs (freeze, bounce, reverse, crop, warp, audio to MIDI, strip silence) and audio import. Undoable edits come back with an undo token; live actions say they are not undoable. Save-as, open/new project, scenes, stem separation and Resynth are not exposed: CONTROL_API.md "Not exposed" lists them with the reasons.
+plug-in scan, save a copy, audio export, view control, plug-in editor windows, clip/track media jobs (freeze, bounce, reverse, crop, warp, audio to MIDI, strip silence) and audio import. Undoable edits come back with an undo token; live actions say they are not undoable. Project creation, opening, Save As and dedicated EQ editing are supported. See the limitations section in CONTROL_API.md for scene management, stem separation and Resynth.
 Inspect the tool descriptions, they state units, ID sources and what is asynchronous.
+
+## Projects and mixing
+
+Use `sonora_project_save_as` to keep an untitled project and continue working. For a separate set, use
+`sonora_project_create`, then `sonora_project_open` when the user wants to switch. Re-enable access after
+switching. Inspect existing devices before inserting an effect. For multiple tonal changes use
+`sonora_devices_eq` with one list of bands. See [projects and EQ](CONTROL_API.md#working-with-projects-and-eq-eight-agt-10).
+
+For audio, choose **Audio** or **Selected clip** in the dock. External clients can use
+[`sonora_clip_listen`](CONTROL_API.md#listening-to-audio-agt-12) to get a WAV, spectrogram and measurements.
 
 ## Connect an MCP client
 
-1. In the intended open project, enable **Allow MCP access to this project** in Agent Control. This grants same-user local agents
-   access to inspect/edit that project. It is disabled again on project switch or app exit.
+1. In the intended open project, enable **External MCP** in Sonora AI. This grants same-user local agents
+   access to read audio and edit that project. It is disabled again on project switch or app exit.
 2. Install the bridge dependencies with `npm ci --prefix packages/mcp-server` from the repository root. Node.js 22 or later
    is required for this development package. SDK and schema-library versions are pinned in its lockfile.
 3. Configure the MCP client to launch Node with an absolute path to `packages/mcp-server/server.mjs`. For this checkout,
@@ -48,7 +57,7 @@ both protocol eras. This package is a local stdio bridge; it opens no HTTP or LA
 to the project and local OS user, with owner-only credentials; per-client pairing/scopes and a bundled Node runtime
 are future release work. Do not share registry credentials or commit them to projects.
 
-The app shows MCP operation outcomes in Agent Control. Request activity means an authenticated request was received;
+The app shows MCP operation outcomes in Sonora AI. Request activity means an authenticated request was received;
 stdio MCP does not provide a persistent connected-client session. The bridge exposes this guide's API companion as
 the read-only resource `sonora://docs/control-v1`.
 
@@ -80,8 +89,8 @@ independently of the client registration. Do not remove other MCP servers or qui
 
 After changing configuration, use a new Codex session that loads it. If the current desktop session does not show
 `sonora`, reload its MCP configuration or restart the client when convenient; editing the file does not retrofit the
-tool catalog of an already running conversation. In Sonora, choose the intended project, open **View > Agent Control**, and
-explicitly enable **Allow MCP access to this project**. Then ask Codex to list instances, attach to the chosen instance/document, and
+tool catalog of an already running conversation. In Sonora, choose the intended project, open **View > Sonora AI**, and
+explicitly enable **External MCP**. Then ask Codex to list instances, attach to the chosen instance/document, and
 inspect it without edits. An empty instance list means no enabled project was discovered; it is not an app-control pass.
 
 ## Verification

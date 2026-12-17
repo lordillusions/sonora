@@ -30,7 +30,7 @@ void Runner::cancel()
     const std::lock_guard lock(state_->mutex);
     if (state_->interruptWait) state_->interruptWait();
 }
-control::ApplyResult Runner::start(control::ControlService& service, Config config, juce::String key, juce::String prompt, Events events)
+control::ApplyResult Runner::start(control::ControlService& service, Config config, juce::String key, juce::String prompt, Events events, juce::var audio)
 {
     if (running()) return control::ApplyResult::failure("busy", "A native LLM request is already running");
     if (const auto checked = validate(config); ! checked.ok) return checked;
@@ -43,7 +43,7 @@ control::ApplyResult Runner::start(control::ControlService& service, Config conf
     auto state = std::make_shared<State>(); state->events = std::move(events); state->key = std::move(key);
     state->service = &service; state->document = document; state_ = state;
     const auto transport = transport_;
-    worker_ = std::thread([state, config, prompt, transport] {
+    worker_ = std::thread([state, config, prompt, transport, audio] {
         int calls = 0, edits = 0;
         const auto notify = [state](std::function<void()> callback) {
             juce::MessageManager::callAsync([state, queued = std::move(callback)] { if (state->alive) queued(); });
@@ -52,7 +52,7 @@ control::ApplyResult Runner::start(control::ControlService& service, Config conf
         juce::String final;
         try
         {
-            Conversation conversation(config, prompt);
+            Conversation conversation(config, prompt, audio);
             const auto started = std::chrono::steady_clock::now();
             bool completed = false;
             for (int round = 0; round < 12 && ! state->cancelled; ++round)

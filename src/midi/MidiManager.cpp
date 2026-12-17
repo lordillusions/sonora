@@ -316,19 +316,20 @@ void MidiManager::handleMessage(const juce::MidiMessage& msg, bool trackRole, bo
                 mappings_.push_back(m);
                 learned = true;
             }
+            const bool dj = djMode_.load();
             for (const auto& m : mappings_)
-                if (m.keyCode == 0 && m.channel == ch && m.isNote == (isNoteOn || isNoteOff) && m.number == number)
+                if ((m.target.kind == ControlTarget::Kind::Dj) == dj && m.keyCode == 0 && m.channel == ch && m.isNote == (isNoteOn || isNoteOff) && m.number == number)
                     hit = m;
             // MIDI-11: a mapped knob that turns out to be an endless encoder switches to the relative mode it sends
             // (stored with the mapping, so it is learned once).
             if (hit && isCC && ! hit->target.isButton())
             {
-                auto& detector = encoders_[(ch << 7) | number];
+                auto& detector = encoders_[(dj ? 4096 : 0) | (ch << 7) | number];
                 const auto mode = detector.observe(raw);
                 if (detector.relative() && mode != hit->mode)
                 {
                     for (auto& m : mappings_)
-                        if (m.keyCode == 0 && m.channel == ch && ! m.isNote && m.number == number) m.mode = mode;
+                        if (m.sameSource(*hit)) m.mode = mode;
                     hit->mode = mode;
                     modeLearned = true;
                 }

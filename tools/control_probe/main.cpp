@@ -1,4 +1,5 @@
 #include "control/ControlService.h"
+#include "control/AudioPreview.h"
 #include "agent/AgentRunner.h"
 #include "control/LocalEndpoint.h"
 #include "core/Op.h"
@@ -272,7 +273,7 @@ int main(int argc, char** argv)
     if (args.contains("--serve"))
     {
         control::LocalEndpoint endpoint;
-        const auto started = endpoint.enable(service.instanceId(), document, [&](const auto& request) { return service.execute(request); });
+        const auto started = endpoint.enable(service.instanceId(), document, [&](const auto& request, control::AudioWork& work) { return service.execute(request, &work); });
         if (! started.ok) { std::fprintf(stderr, "%s\n", started.message.c_str()); return 1; }
         std::printf("%s\n", endpoint.registryFile().getFullPathName().toRawUTF8()); std::fflush(stdout);
         std::signal(SIGTERM, interrupt); std::signal(SIGINT, interrupt);
@@ -322,6 +323,176 @@ int main(int argc, char** argv)
         return 0;
     }
 #if SONORA_PROBE_UI
+    const int approvalMode = args.contains("--auto-all") ? 2 : args.contains("--auto-edits") ? 1 : 0;
+    if (args.contains("--agent-audio"))
+    {
+        // Tones are generated here. The opt-in live probe never reads a user's set or media.
+        const auto wav = folder.getChildFile("Reference.wav");
+        {
+            juce::AudioBuffer<float> tones(1, 3 * 44100);
+            for (int i = 0; i < tones.getNumSamples(); ++i)
+            {
+                const int hz = i < 44100 ? 880 : i < 88200 ? 440 : 220;
+                tones.setSample(0, i, static_cast<float>(.5 * std::sin(juce::MathConstants<double>::twoPi * hz * i / 44100)));
+            }
+            std::unique_ptr<juce::OutputStream> stream = wav.createOutputStream();
+            auto writer = juce::WavAudioFormat().createWriterFor(stream, juce::AudioFormatWriterOptions{}
+                .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+            if (! writer || ! writer->writeFromAudioSampleBuffer(tones, 0, tones.getNumSamples())) return 1;
+        }
+        auto& track = song->tracks.back();
+        model::Clip clip;
+        clip.kind = model::Clip::Kind::Audio; clip.uid = 4242; clip.name = "Cut"; clip.warped = false;
+        clip.loop = {0, 3, 1, false}; clip.currentStart = 8; clip.currentEnd = 8 + song->tempo / 60.;
+        clip.gain = .5; clip.sample.absolutePath = wav.getFullPathName().toStdString();
+        track.arrangementClips.push_back(clip);
+        const auto address = control::object({{"trackId", track.id}, {"clipId", clip.uid}});
+        juce::DocumentWindow window("Sonora audio test", juce::Colours::darkgrey, juce::DocumentWindow::allButtons);
+        auto* dock = new app::AssistantDock(false);
+        dock->setControlService(service);
+        window.setContentOwned(dock, false); window.centreWithSize(420, 780); window.setVisible(true);
+        dock->setApprovalMode(approvalMode);
+        dock->probeAgent(args.contains("--claude"), "Compare the attached file via sonora_attachment_listen with the project audio via sonora_clip_listen mode clip " +
+            juce::JSON::toString(address, true) + ". Use both tools. What are the tone frequencies in order for each? Report measured Hz and peak levels briefly. No edits.", wav);
+        bool approved = false, additional = false, passed = false;
+        std::function<void()> poll;
+        poll = [&] {
+            const auto state = dock->probeState();
+            const auto pending = state["pending"];
+            if (pending.isObject())
+            {
+                if (pending["name"].toString() == "sonora_attachment_listen")
+                {
+                    const bool allow = ! additional && std::abs(static_cast<double>(pending["args"]["offsetSeconds"]) - 2.) < .001;
+                    additional = true;
+                    dock->approve(allow);
+                }
+                else
+                {
+                    approved = ! approved && pending["name"].toString() == "sonora_clip_listen"
+                        && static_cast<int>(pending["args"]["trackId"]) == track.id
+                        && static_cast<int>(pending["args"]["clipId"]) == clip.uid;
+                    dock->writeSnapshot(folder.getChildFile("audio-approval.png"));
+                    dock->approve(approved);
+                }
+            }
+            if (static_cast<bool>(state["busy"])) { juce::Timer::callAfterDelay(100, poll); return; }
+            const auto log = state["log"].toString();
+            const auto messages = state["messages"];
+            const auto reply = messages[messages.size() - 1].toString();
+            const auto measured = [&](double hz) {
+                for (const auto& word : juce::StringArray::fromTokens(reply, " \t\n,|/~(*", ""))
+                    if (std::abs(word.getDoubleValue() - hz) < 1.) return true;
+                return false;
+            };
+            const bool expected = approvalMode == 2 ? ! approved && ! additional && log.contains("Auto-approved  /  clips.listen")
+                && log.contains("Auto-approved  /  attachment.listen") : approved;
+            passed = expected && ! log.contains("Failed:") && log.contains("Audio preview")
+                && measured(440) && measured(880) && measured(220);
+            dock->writeSnapshot(folder.getChildFile("audio-result.png"));
+            std::fprintf(stderr, "%s\nAudio test %s\n%s\n", log.toRawUTF8(), passed ? "PASS" : "FAIL", folder.getFullPathName().toRawUTF8());
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+        };
+        juce::Timer::callAfterDelay(100, poll);
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return passed ? 0 : 1;
+    }
+    if (args.contains("--agent-turn") || args.contains("--models-only"))
+    {
+        // Opt-in only. Use the actual dock, approving just one synthetic tempo change.
+        const bool claude = args.contains("--claude");
+        juce::DocumentWindow window("Sonora agent test", juce::Colours::darkgrey, juce::DocumentWindow::allButtons);
+        auto* dock = new app::AssistantDock(false);
+        dock->setControlService(service);
+        window.setContentOwned(dock, false); window.centreWithSize(420, 780); window.setVisible(true);
+        dock->setApprovalMode(approvalMode);
+        bool selectingModel = args.contains("--picker") || args.contains("--models-only");
+        const auto startTurn = [&] {
+            dock->probeAgent(claude, "Use sonora_project_inspect then sonora_edits_apply to set tempo to 137 BPM. One tempo.set only. Confirm briefly.");
+        };
+        if (selectingModel) dock->probeModels(claude);
+        else startTurn();
+        juce::String session;
+        bool approved = false, passed = false;
+        const bool decline = args.contains("--decline"), cancel = args.contains("--stop"), change = args.contains("--switch");
+        const bool prevent = decline || cancel || change;
+        const auto initial = song->tempo;
+        std::function<void()> poll;
+        poll = [&] {
+            if (selectingModel)
+            {
+                const int count = dock->probeModelSelection();
+                if (count < 0) { juce::Timer::callAfterDelay(50, poll); return; }
+                dock->writeSnapshot(folder.getChildFile("model-picker.png"));
+                std::fprintf(stderr, "%d models in %s\n", count, folder.getFullPathName().toRawUTF8());
+                if (count == 0 || args.contains("--models-only"))
+                {
+                    passed = count > 0;
+                    juce::MessageManager::getInstance()->stopDispatchLoop();
+                    return;
+                }
+                selectingModel = false;
+                startTurn();
+            }
+            const auto state = dock->probeState();
+            const auto pending = state["pending"];
+            if (pending.isObject())
+            {
+                const auto edits = pending["args"]["commands"];
+                const bool allow = ! approved && std::abs(song->tempo - initial) < .001
+                    && pending["name"].toString() == "sonora_edits_apply" && edits.size() == 1
+                    && edits[0]["type"].toString() == "tempo.set" && std::abs(static_cast<double>(edits[0]["bpm"]) - 137) < .001;
+                dock->writeSnapshot(folder.getChildFile("approval.png"));
+                if (change) document = juce::Uuid().toString().toStdString();
+                if (cancel) dock->stop();
+                else if (args.contains("--change-mode") && allow) dock->setApprovalMode(1);
+                else dock->approve(allow && ! decline);
+                approved = allow;
+            }
+            if (static_cast<bool>(state["busy"]))
+            {
+                juce::Timer::callAfterDelay(100, poll);
+                return;
+            }
+            const auto log = state["log"].toString();
+            const auto messages = state["messages"];
+            const auto id = state["session"].toString();
+            const bool expected = approvalMode == 0 ? approved : ! approved && log.contains("Auto-approved  /  edits.apply");
+            passed = expected && (! args.contains("--change-mode") || log.contains("Auto-approved")) && id.isNotEmpty() && log.contains("project.inspect") && ! log.contains("Failed:")
+                && messages.size() >= 2 && ! messages[messages.size() - 1].toString().startsWith("You\n")
+                && std::abs(song->tempo - 137) < .001;
+            if (prevent)
+            {
+                passed = approved && std::abs(song->tempo - initial) < .001 && ! history.canUndo();
+                std::fprintf(stderr, "Pending change blocked %s\n", passed ? "PASS" : "FAIL");
+                juce::MessageManager::getInstance()->stopDispatchLoop();
+                return;
+            }
+            if (passed && args.contains("--resume-check") && session.isEmpty())
+            {
+                session = id;
+                dock->probeAgent(claude, "What tempo did you just set? Verify by calling sonora_project_inspect again. Reply with the number only.");
+                juce::Timer::callAfterDelay(100, poll);
+                return;
+            }
+            if (session.isNotEmpty()) passed = passed && session == id && messages[messages.size() - 1].toString().contains("137");
+            dock->writeSnapshot(folder.getChildFile("chat.png"));
+            if (passed) dock->undo();
+            if (approvalMode != 0)
+            {
+                document = juce::Uuid().toString().toStdString();
+                dock->setControlService(service);
+                passed = passed && static_cast<int>(dock->probeState()["mode"]) == 0;
+            }
+            passed = passed && std::abs(song->tempo - initial) < .001;
+            std::fprintf(stderr, "%s\nAgent approval + edit + undo %s\n%s\n", log.toRawUTF8(), passed ? "PASS" : "FAIL",
+                folder.getFullPathName().toRawUTF8());
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+        };
+        juce::Timer::callAfterDelay(100, poll);
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return passed ? 0 : 1;
+    }
     if (args.contains("--native-snapshot"))
     {
         juce::DocumentWindow window("Sonora Assistant verification", juce::Colours::darkgrey, juce::DocumentWindow::allButtons);
@@ -332,6 +503,9 @@ int main(int argc, char** argv)
         juce::Timer::callAfterDelay(500, [&] {
             const bool input = dock->verifyNativeInput() && dock->verifyPanelModes();
             captured = dock->writeSnapshot(image) && input;
+            window.centreWithSize(420, 560);
+            captured = dock->writeSnapshot(folder.getChildFile("assistant-small.png")) && captured;
+            window.centreWithSize(420, 780);
             dock->previewNativeConfiguration(true);
             captured = dock->writeSnapshot(folder.getChildFile("agent-control-native-llm.png")) && captured;
             dock->previewNativeConfiguration(false);
@@ -449,7 +623,23 @@ int main(int argc, char** argv)
             ++toolEvents; if (operation == "workflow.serum_supersaw") nativeReceipt = result.clone();
         };
         events.finished = [&](const juce::String& outcome) { completion = outcome; std::printf("Native runner: %s\n", outcome.toRawUTF8()); finished = true; };
-        const auto started = runner.start(service, config, "dummy-fixture-key", "Please make me a supersaw lead chord progression with Serum 2, in D# minor, with 4 bars", std::move(events));
+        juce::var audio;
+        if (args.contains("--audio-payload"))
+        {
+            const auto file = folder.getChildFile("Tone.wav");
+            juce::AudioBuffer<float> tone(1, 12 * 48000);
+            for (int i = 0; i < tone.getNumSamples(); ++i)
+                tone.setSample(0, i, static_cast<float>(.25 * std::sin(juce::MathConstants<double>::twoPi * 330 * i / 48000)));
+            std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+            auto writer = juce::WavAudioFormat().createWriterFor(stream, juce::AudioFormatWriterOptions{}
+                .withSampleRate(48000).withNumChannels(1).withBitsPerSample(16));
+            if (! writer || ! writer->writeFromAudioSampleBuffer(tone, 0, tone.getNumSamples())) return 1;
+            writer.reset();
+            const auto preview = control::audioPreview(file, 0, 12, control::object({{"ok", true}}))();
+            if (! static_cast<bool>(preview["ok"])) return 1;
+            audio = preview["data"];
+        }
+        const auto started = runner.start(service, config, "dummy-fixture-key", "Please make me a supersaw lead chord progression with Serum 2, in D# minor, with 4 bars", std::move(events), audio);
         auto timerActive = std::make_shared<std::atomic<bool>>(true);
         if (args.contains("--agent-cancel")) juce::Timer::callAfterDelay(100, [timerActive, &runner] { if (*timerActive) runner.cancel(); });
         if (args.contains("--agent-document-change")) juce::Timer::callAfterDelay(100, [timerActive, &document] { if (*timerActive) document = juce::Uuid().toString().toStdString(); });

@@ -1077,10 +1077,12 @@ bool SessionView::mouseWheel(const MouseEvent& e)
 
 bool SessionView::browserDrop(const BrowserDrag& payload, const MouseEvent& event)
 {
-    const int track = columnAt(event.x); // -1: samples dropped in the empty area right of the last track get a new audio track
-    if (track < 0 && (payload.kind != BrowserDrag::Kind::Sample || event.x >= tracksViewport())) return false;
+    // -1: samples (MIDI files, UI-25c) dropped in the empty area right of the last track get a new audio (MIDI) track
+    const int track = columnAt(event.x);
+    const bool clipFiles = payload.kind == BrowserDrag::Kind::Sample || payload.kind == BrowserDrag::Kind::MidiFile;
+    if (track < 0 && (! clipFiles || event.x >= tracksViewport())) return false;
     int scene = -1;
-    if (payload.kind == BrowserDrag::Kind::Sample)
+    if (clipFiles)
     {
         const auto& metrics = ctx().theme.metrics;
         if (event.y < metrics.sessionHeaderHeight || event.y >= gridBottom()) return false;

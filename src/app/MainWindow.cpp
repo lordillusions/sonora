@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "engine/DjMixer.h"
 #include "control/ProductionEdits.h"
 #include "util/Log.h"
 #include "ui/TrackMenu.h"
@@ -78,6 +79,7 @@ enum MenuIds
     ZoomOutTrackHeights,
     UnfoldAllGroups,
     ToggleAssistant,
+    ToggleDj,
     CloseWindow, ClearRecent, RemoveUnavailable, AddFolder, ShowBackups, RevealBackups,
     SelectAll, ToggleClipActive, SoloTrack, ArmTrack, Quantize, QuantizeSettings, ApplyMidiTool,
     InsertAudioTrack, InsertMidiTrack, InsertReturnTrack, CaptureMidi, CaptureAudio, SeparateStems,
@@ -178,8 +180,59 @@ MainWindow::MainWindow(AppController& app)
     app_.forwardKeyToMainWindow = [this](const juce::KeyPress& key) { return canvas_ != nullptr && canvas_->keyPressed(key); };
     app_.ui().insertMidiClip = [this] { menuItemSelected(InsertMidiClip, 2); };
     app_.ui().toggleFullScreen = [this] { setFullScreen(! isFullScreen()); };
+    app_.ui().toggleAssistant = [this] { toggleAssistant(); };
     assistant_ = new AssistantDock();
+#if JUCE_MAC
+    assistant_->projectPath = [this] {
+        const auto* song = app_.ui().song;
+        return song ? juce::String::fromUTF8(song->sourcePath.c_str()) : juce::String();
+    };
+    assistant_->selection = [this] {
+        using control::object;
+        const auto& x = app_.ui();
+        auto context = object({{"view", x.djVisible ? "DJ" : x.mainView == ui::MainView::Session ? "Session" : "Arrangement"}});
+        auto* data = context.getDynamicObject();
+        if (x.song)
+        {
+            juce::Array<juce::var> tracks, devices;
+            for (int index : x.selectedTrackIndices())
+                if (const auto* track = x.trackAt(index)) tracks.add(track->id);
+            for (int id : x.selectedDeviceIds()) devices.add(id);
+            data->setProperty("selectedTrackIds", tracks);
+            data->setProperty("selectedDeviceIds", devices);
+            if (const auto* track = x.trackAt(x.selectedTrack)) data->setProperty("focusedTrackId", track->id);
+            if (x.selectedClip())
+                if (const auto* track = x.trackAt(x.selectedClipTrack))
+                    data->setProperty("clip", object({{"trackId", track->id}, {"clipId", x.selectedClipUid},
+                        {"scene", x.selectedClipScene}, {"takeLane", x.selectedTakeLane},
+                        {"kind", x.selectedClip()->kind == model::Clip::Kind::Audio ? "audio" : "midi"},
+                        {"name", x.selectedClip()->name}}));
+        }
+        if (x.dj && x.djVisible)
+        {
+            const auto state = x.dj->status();
+            data->setProperty("autoMix", state.automatic);
+            data->setProperty("mixBars", state.mixBars);
+            data->setProperty("crossfade", state.crossfade);
+            for (int i = 0; i < 2; ++i)
+                if (const auto* track = x.dj->track(i))
+                {
+                    const auto& deck = state.decks[i];
+                    data->setProperty(i ? "deckB" : "deckA", object({{"playing", deck.playing}, {"seconds", deck.seconds},
+                        {"bpm", track->analysis.bpm * deck.speed}, {"key", track->analysis.key()},
+                        {"energy", track->analysis.energy}, {"duration", track->analysis.duration}}));
+                }
+        }
+        return context;
+    };
+#endif
     assistant_->setControlService(app_.control());
+    assistant_->projectSummary = [this] {
+        const auto& x = app_.ui();
+        if (! x.song) return juce::String("PROJECT ASSISTANT");
+        return juce::String(x.song->tracks.size()) + " tracks  /  " + juce::String(x.song->tempo, 1) + " BPM";
+    };
+    assistant_->onClose = [this] { toggleAssistant(); };
     assistant_->onActivity = [this] { return app_.localControlActivity(); };
     assistant_->onFocus = [this] { layout_->releaseMappedKeys(); };
     assistant_->onAutomation = [this](bool enabled) {
@@ -258,6 +311,7 @@ MainWindow::~MainWindow()
     app_.ui().setWindowTitle = nullptr;
     app_.forwardKeyToMainWindow = nullptr;
     app_.ui().insertMidiClip = nullptr;
+    app_.ui().toggleAssistant = nullptr;
     app_.ui().toggleFullScreen = nullptr;
     app_.ui().shortcuts = nullptr;
     app_.ui().userShortcut = nullptr;
@@ -350,6 +404,7 @@ void MainWindow::updateChrome()
 void MainWindow::toggleAssistant()
 {
     assistant_->setVisible(! assistant_->isVisible());
+    app_.ui().assistantVisible = assistant_->isVisible();
     getContentComponent()->resized();
     if (assistant_->isVisible()) assistant_->focusEditor(); else canvas_->grabKeyboardFocus();
 }
@@ -651,7 +706,8 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
         m.addItem(ZoomInTime, "Zoom In Time    (+)", loaded); m.addItem(ZoomOutTime, "Zoom Out Time    (-)", loaded);
         m.addItem(ZoomInTrackHeights, "Increase All Track Heights    (Shift+Opt++)", loaded);
         m.addItem(ZoomOutTrackHeights, "Decrease All Track Heights    (Shift+Opt+-)", loaded);
-        m.addSeparator(); m.addItem(ToggleAssistant, "Agent Control    (Cmd+Shift+P)", true, assistant_->isVisible());
+        m.addSeparator(); m.addItem(ToggleDj, "DJ Mode", true, app_.ui().djVisible);
+        m.addItem(ToggleAssistant, "Sonora AI    (Cmd+Shift+P)", true, assistant_->isVisible());
     }
     else if (index == 5)
     {
@@ -1160,6 +1216,7 @@ void MainWindow::menuItemSelected(int itemId, int)
             if (guide.existsAsFile()) guide.startAsProcess();
             break;
         }
+        case ToggleDj: if (app_.ui().toggleDj) app_.ui().toggleDj(); break;
         case ToggleAssistant: toggleAssistant(); break;
         default: break;
     }

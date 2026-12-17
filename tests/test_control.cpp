@@ -1,4 +1,6 @@
 #include "TestFramework.h"
+#include "control/AudioPreview.h"
+#include "engine/SampleCache.h"
 #include "control/ControlService.h"
 #include "io/als/AlsNewSet.h"
 #include "io/als/AlsReader.h"
@@ -491,4 +493,54 @@ TEST_CASE("control: production uses guarded receipts for marker maps and shares 
     CHECK(harness.song->tracks[0].arrangementClips[0].notes.size() == 32);
     CHECK(service.applyProduction(groove)["error"]["code"].toString() == "region_occupied");
     CHECK(harness.history.version() == 2);
+}
+
+TEST_CASE("control: audio previews isolate session and take addresses and never take a path")
+{
+    using control::object;
+    Harness h;
+    auto& track = h.song->tracks.back();
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("clip-preview", ".wav");
+    juce::AudioBuffer<float> samples(1, 44100);
+    for (int i = 0; i < samples.getNumSamples(); ++i)
+        samples.setSample(0, i, static_cast<float>(.5 * std::sin(juce::MathConstants<double>::twoPi * 220 * i / 44100)));
+    std::unique_ptr<juce::OutputStream> out = file.createOutputStream();
+    auto writer = juce::WavAudioFormat().createWriterFor(out,
+        juce::AudioFormatWriterOptions{}.withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+    REQUIRE(writer && writer->writeFromAudioSampleBuffer(samples, 0, samples.getNumSamples()));
+    writer.reset();
+    model::Clip clip;
+    clip.kind = model::Clip::Kind::Audio; clip.sample.absolutePath = file.getFullPathName().toStdString();
+    clip.uid = 142; clip.warped = false; clip.loop = {0, 1, 0, true}; clip.gain = .5;
+    track.slots.resize(2); track.slots[1].clip = clip;
+    clip.uid = 143; clip.gain = .25;
+    model::TakeLane lane; lane.id = 77; lane.clips.push_back(clip); track.takeLanes.push_back(lane);
+    clip.uid = 144; clip.kind = model::Clip::Kind::Midi; track.arrangementClips.push_back(clip);
+    engine::SampleCache cache;
+    auto backend = h.backend();
+    backend.previewSample = [&](const std::string& path) { return cache.request(path); };
+    control::ControlService service(backend);
+    control::AudioWork work;
+    const auto stage = [&](juce::var args) { return service.execute(h.request(service, "clips.listen", args), &work); };
+    auto session = object({{"trackId", track.id}, {"clipId", 142}, {"scene", 1}, {"durationSeconds", .5}, {"offsetSeconds", 1.2}});
+    REQUIRE(stage(session)["status"].toString() == "preparing" && work);
+    const auto rendered = work();
+    REQUIRE(static_cast<bool>(rendered["ok"]));
+    CHECK_NEAR(static_cast<double>(rendered["data"]["peakDbFS"]), -12.04, .1);
+    CHECK_NEAR(static_cast<double>(rendered["data"]["timeline"][0]["peakHz"]), 220, 1.);
+    CHECK(! control::previewSummary(rendered)["data"].hasProperty("wav"));
+    auto take = object({{"trackId", track.id}, {"clipId", 143}, {"laneId", 77}, {"durationSeconds", .5}});
+    REQUIRE(static_cast<bool>(stage(take)["ok"]) && work);
+    CHECK_NEAR(static_cast<double>(work()["data"]["peakDbFS"]), -18.06, .1);
+    take.getDynamicObject()->setProperty("mode", "source");
+    REQUIRE(static_cast<bool>(stage(take)["ok"]) && work);
+    CHECK_NEAR(static_cast<double>(work()["data"]["peakDbFS"]), -6.02, .1);
+    take.getDynamicObject()->setProperty("path", "/tmp/file.wav");
+    CHECK(! static_cast<bool>(stage(take)["ok"]) && ! work);
+    CHECK(stage(object({{"trackId", track.id}, {"clipId", 144}}))["error"]["code"].toString() == "not_audio");
+    auto request = h.request(service, "clips.listen", session);
+    h.document = "other";
+    CHECK(service.execute(request, &work)["error"]["code"].toString() == "stale_document" && ! work);
+    CHECK(! h.history.canUndo());
+    CHECK(file.deleteFile());
 }

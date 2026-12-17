@@ -109,6 +109,7 @@ std::optional<float> readControl(const midi::ControlTarget& t, const EngineGraph
         case Kind::TransportToggle: return transport.isPlaying() ? 1.0f : 0.0f;
         case Kind::TransportStop: return transport.isPlaying() ? 0.0f : 1.0f;
         case Kind::Tempo: return (float) ((transport.tempo() - kTempoMin) / kTempoRange);
+        case Kind::Dj:
         case Kind::SessionClip: return std::nullopt; // model resolution is message-thread only
     }
     return std::nullopt;
@@ -203,6 +204,7 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
         case Kind::Tempo:
             transport.setTempo(kTempoMin + resolve(change, (float) ((transport.tempo() - kTempoMin) / kTempoRange)) * kTempoRange);
             return true;
+        case Kind::Dj:
         case Kind::SessionClip: return false;
     }
     return false;

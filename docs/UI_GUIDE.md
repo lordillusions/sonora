@@ -5,7 +5,7 @@ Native device faces and the new compact Vector/Impulse/Echo instruments/effect a
 Sonora-only state identities and the remaining visual/DSP parity boundaries.
 
 ## Principles
-- The DAW is drawn with Skia on a single canvas. Agent Control is a bounded AppKit panel/input exception (ADR 0008).
+- The DAW is drawn with Skia on a single canvas. Sonora AI is a bounded AppKit panel/input exception (ADR 0008).
 - Live 12 look: **rounded panels on the `Desktop` colour**, 8 px outer margin, 6 px gaps, a dark 2 px frame around the
   focused main view; flat control-bar boxes without frames; framed light fields/dropdowns inside panels; small type.
 - Colours **only** from `ui::Theme` tokens (names = Live `.ask` keys). The built-in defaults reproduce Live's
@@ -911,29 +911,99 @@ shortcuts keep working).
 - `ui_snapshot` gained `--monitor bars|curve|scope`, `--export idle|running|done|failed` and `--bench N` (frame timing); a Release UI build lives in `build-release-ui`.
 
 
-## Agent Control and optional native LLM
+## DJ Mode (DJ-1 through DJ-3, DJ-5 and DJ-6)
 
-View > Agent Control or Cmd+Shift+P opens the native dock. The default view has **Allow MCP access to this project**,
-request activity, readable action results/errors, receipt details and guarded **Undo agent edit**. Enter prompts in your
-MCP client. Activity distinguishes access off, waiting, processing and the last authenticated request; it does not claim
-a persistent client connection.
+Click **DJ** on the control bar or choose **View > DJ Mode**. Entering stops the studio transport. Sonora keeps
+the browser, control bar, MIDI mapping and status area. The browser collapses on narrow screens. Return to the
+studio with **DJ**, Session, Arrangement, Tab or Escape. This pauses the decks. DJ playback goes to the live
+output only. It does not change the project or its exports.
 
-**Configure…** optionally enables a native LLM using OpenAI, Anthropic, Gemini, DeepSeek, GLM/Z.ai, OpenRouter or a custom
-OpenAI-compatible endpoint. Model, base URL and protocol are editable; API keys stay in macOS Keychain. Only a valid,
-enabled configuration with a stored key reveals the prompt and Run button. Native LLM and MCP access are independent.
-Disable the native LLM to hide the composer; removing its key also hides it. The setup sheet explains that prompts and
-queried project data are sent to the selected provider. No audio is uploaded.
+### Load a set
 
-In the configured composer, Enter runs, Shift+Enter inserts a line, and Return while Japanese IME text is marked commits
-composition without submitting. Text undo belongs to the composer. Entering it releases held computer MIDI/mapping keys.
-Stop cancels future model/tool work; edits already committed remain available for guarded undo. Switching projects ends
-the request. Results are session-only and changes remain unsaved.
+- Drop audio or folders from Finder, use **+ Files** or **+ Folder**, or drag audio and folders from the browser.
+  Double-click a browser sample to queue it. The browser context menu can send it straight to A or B.
+  **+ From set** adds source files used in Arrangement and Session audio clips, without clip edits or effects.
+- Subfolders are scanned in the background. The queue shows readable formats and sample rates, confirmed PCM
+  WAV, AIFF and FLAC lossless encodings with bit depth, or approximate average bitrate calculated from file
+  size and duration. This describes the encoding. It cannot identify a lossy master re-encoded as FLAC.
+- Search by filename, key or quality (try `mp3` or `lossless`). Escape clears the search. Click a column heading
+  to sort. Search and sort affect the display only. The two columns share one queue. The loaded track heads
+  each independently scrollable column. Double-click a row to load its deck or choose **A** or **B** to send
+  the track to either stopped deck. **Clear**
+  stops playback and empties the temporary queue. Deck loads decode up to 48 million source frames each.
 
-The Serum workflow requires the scanned Serum 2 instrument VST3 version 2.0.24 and a 4/4 project. It creates a new
+### Perform
+
+- **Auto Mix** starts playback and cues the next recommendation. **Hold energy** cycles through building, easing
+  and holding energy. Fit weighs current tempo (45%), key compatibility (32%) and the energy target (23%).
+  Background workers analyse up to 23.73 seconds per candidate. Key and beat estimates can be wrong, especially
+  with irregular rhythm or live tempo. A dash means the analyser could not make a reliable estimate.
+- **Auto Mix** chooses a handoff near the end of the lead track, favouring a phrase with kicks through the
+  bass exchange. **Mix now** starts the same blend at the next available downbeat, without waiting for the
+  outro. The **16 bars** button cycles through 32, 8 and 16 bars. It sets the preferred length for the next
+  transition. The readout shows the actual length available. Short tracks or late requests shorten the mix.
+  Move the crossfader to take over manually. Space toggles playback on the lead deck.
+- **Kick sync** means the analyser found repeating low-frequency attacks on both tracks. The incoming track
+  enters at its first confirmed kick, skipping earlier material. Sonora locates the attack within each bass
+  pulse and checks the timing against nearby kicks. The detail displays mark the kicks above the
+  waveform. The shaded overview indicates the planned overlap. Click the overview to seek, drag the upper
+  waveform to scrub, or press **Cue** to return to the beginning.
+- The mixer adjusts the incoming speed against measured kicks and preserves pitch with overlap-add. Low, mid
+  and high indicators show the automatic band gains. The bass crosses first, then mids, then highs. Sonora
+  compares the stereo mid and high levels in the overlapping sections over roughly two bars. It eases in a
+  brighter or denser part more gradually, with up to 2 dB of lift for the quieter side. Your manual EQ stays
+  independent. The detector assumes a regular four-beat dance grid. If kick evidence is
+  missing, nearby tempos can still sync. Larger tempo differences outside the supported range, or unknown
+  tempos, use a short native-speed handoff with outgoing echo. A live manual blend keeps its current cue.
+- Each deck has gain, three-band EQ, a bipolar low/high-pass filter, half-beat echo, stereo reverb (Space),
+  eight-beat flanger and a half-beat Roll. Press Roll again to return to the continuing timeline. The knobs
+  stay live during automatic transitions.
+- To map a MIDI controller, click **MIDI** or press Cmd+M, click a highlighted DJ control, then move the
+  controller or press a pad. Repeat for more controls and exit with Cmd+M or Escape. Right-click a highlighted
+  control to remove a mapping. DJ assignments persist globally and can reuse studio MIDI notes and CC numbers.
+
+## Sonora AI and optional native LLM
+
+Click **AI** on the control bar or press Cmd+Shift+P on macOS. Choose **Codex** or **Claude Code**.
+Install Node.js and sign in to the corresponding CLI in Terminal. The dock detects installed and running agents.
+A dedicated project chat opens on send. **Chats** resumes an earlier Sonora session, and **New chat** starts fresh.
+The dock never takes over unrelated desktop conversations.
+
+Use **Model** to choose a model reported by the agent. **CLI default** leaves the choice to that CLI.
+**Refresh models…** reloads the list. Sonora remembers a separate selection for each agent.
+
+**Approvals** starts at **Ask first**. Choose **Auto edits** for undoable edits without prompts. Audio requests,
+file imports, history and live controls still require approval. **Auto all** also allows sharing project audio,
+opening and saving files, recording and other live actions. Changing modes can approve a pending request immediately.
+Both agents share this setting until you switch projects or quit.
+
+Type a message or start with **Review the mix**, **Shape an EQ** or **Build a groove**. Enter sends, Shift+Enter adds
+a line and Return during IME composition commits the marked text. The agent receives project context, including
+selection IDs and DJ deck analysis in DJ view. MCP runs locally. Your CLI may send the prompt and tool results
+to a cloud provider. Sonora keeps recent CLI messages locally by file path and agent. Unsaved sets use memory only.
+
+Choose **Audio** or paste or drag an audio file into the message. **Selected clip** attaches the current
+audio clip before track effects. Enter a start time in seconds for a preview up to 12 seconds long. You can also
+ask an agent to compare an isolated clip with its source sample. Review requests for additional audio in the dock.
+
+Codex and Claude Code can use a spectrogram and timed measurements even when their models cannot hear WAV input.
+For direct audio, configure a compatible native Chat Completions model and check **Send WAV**. In CLI mode this
+asks the native provider for listening notes to share with the agent. The external MCP grant includes project audio.
+
+When prompted, read the proposed changes, open **Review details…** to see all arguments and choose **Approve once** or **Decline**.
+**Stop** ends further work. **Undo agent edit** can reverse the latest eligible unchanged transaction.
+Live actions such as transport and saving have no agent undo. Switching projects ends the request.
+
+**Native LLM > Configure…** optionally enables a direct provider with an API key in Keychain. This route uses
+the native tool loop. **External MCP** separately grants external local agents project access until
+you switch projects or quit. These two routes run without in-chat approvals. Leave the external grant off for
+in-app Codex and Claude Code chat.
+
+The Serum workflow requires the scanned Serum 2 instrument VST3 version 2.0.24 or 2.1.5 and a 4/4 project. It creates a new
 track with D#m/B/F#/C# chords, keeps project tempo and leaves the edits unsaved. Undo refuses to remove intervening
 manual changes. Missing plugins and unsupported operations report errors instead of silently substituting an instrument.
 
-Enable MCP access in the intended project. Switching projects or quitting revokes it. Setup and current limitations are
+Setup and current limitations are
 in `docs/agent/{README,NATIVE_LLM,CONTROL_API}.md`; broader controls and per-client pairing remain roadmap work.
 Reviewed native screenshots: `screenshots/agent-control-{mcp,native-llm,settings}.png`.
 

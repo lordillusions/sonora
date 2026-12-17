@@ -16,7 +16,7 @@ struct LocalEndpoint::Shared
     std::atomic<bool> active{true};
     std::atomic<int> processing{0};
     std::atomic<int64_t> requests{0}, lastRequestMs{0};
-    std::function<juce::var(const juce::var&)> handler;
+    std::function<juce::var(const juce::var&, AudioWork&)> handler;
 };
 namespace
 {
@@ -91,7 +91,7 @@ void LocalEndpoint::disable()
     shared_.reset(); token_.clear();
 }
 ApplyResult LocalEndpoint::enable(const std::string& instanceId, const std::string& documentId,
-                                  std::function<juce::var(const juce::var&)> handler)
+                                  std::function<juce::var(const juce::var&, AudioWork&)> handler)
 {
     disable();
     const juce::File folder("/tmp/sonora-control-" + juce::String(static_cast<int>(::geteuid())));
@@ -155,8 +155,15 @@ void LocalEndpoint::run()
                 const auto shared = shared_;
                 juce::MessageManager::callAsync([shared, pending, input = request["request"]] {
                     if (! shared->active || pending->expired) return;
-                    auto output = shared->handler(input);
-                    const std::lock_guard lock(pending->mutex); pending->result = output; pending->done = true;
+                    AudioWork work;
+                    auto output = shared->handler(input, work);
+                    const auto complete = [pending](juce::var value) {
+                        const std::lock_guard lock(pending->mutex);
+                        pending->result = std::move(value);
+                        pending->done = true;
+                    };
+                    if (work) juce::Thread::launch([complete, work] { complete(work()); });
+                    else complete(output);
                 });
                 // Plugin construction can be slow. Timeout is an unknown outcome, never a safe automatic retry.
                 const auto finishBy = juce::Time::getMillisecondCounterHiRes() + 120000;

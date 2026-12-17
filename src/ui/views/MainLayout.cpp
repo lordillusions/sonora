@@ -19,6 +19,7 @@
 #include "ui/views/MissingMediaPanel.h"
 #include "ui/views/ExportPanel.h"
 #include "ui/views/SessionView.h"
+#include "ui/views/DjView.h"
 #include "ui/views/StatusBar.h"
 #include "ui/views/TopBar.h"
 #include "ui/views/PianoRoll.h"
@@ -47,11 +48,11 @@ MainLayout::MainLayout(UiContext& ctx) : RootWidget(ctx)
     sessionButton_ = add<IconButton>(IconButton::Icon::SessionView);
     sessionButton_->tooltip = "Session View";
     sessionButton_->isOn = [this] { return context().mainView == MainView::Session; };
-    sessionButton_->onClick = [this] { context().mainView = MainView::Session; layout(); setKeyboardFocus(session_); markDirty(); };
+    sessionButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); context().mainView = MainView::Session; layout(); setKeyboardFocus(session_); markDirty(); };
     arrangementButton_ = add<IconButton>(IconButton::Icon::ArrangementView);
     arrangementButton_->tooltip = "Arrangement View";
     arrangementButton_->isOn = [this] { return context().mainView == MainView::Arrangement; };
-    arrangementButton_->onClick = [this] { context().mainView = MainView::Arrangement; layout(); setKeyboardFocus(arrangement_); markDirty(); };
+    arrangementButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); context().mainView = MainView::Arrangement; layout(); setKeyboardFocus(arrangement_); markDirty(); };
     // Dividers between the panels (Live lets every boundary be dragged). Added after the panels so they win hit tests.
     browserSplit_ = add<Splitter>(Splitter::Orientation::Vertical);
     browserSplit_->getSize = [this] { return context().theme.metrics.browserWidth; };
@@ -74,6 +75,30 @@ MainLayout::MainLayout(UiContext& ctx) : RootWidget(ctx)
     detailSplit_->finished = [this] { if (context().layoutChanged) context().layoutChanged(); };
     missing_ = add<MissingMediaPanel>(); // LIB-6: docked at the right of the main view
     video_ = add<CollabVideoTiles>(); // over the views, under the modal panels
+    dj_ = add<DjView>();
+    ctx.djEnqueue = [this](const std::vector<std::string>& paths, int deck) {
+        if (context().djVisible) dj_->enqueue(paths, deck);
+    };
+    ctx.toggleDj = [this] {
+        auto& x = context();
+        if (! x.dj) return;
+        if (! x.djVisible && (x.recording || x.recordingRequested || x.exportOpen))
+        {
+            x.statusText = "Finish recording or export before DJ mode";
+            return;
+        }
+        releaseMappedKeys();
+        x.keyMapMode = x.midiMapMode = false;
+        x.mapSelection.reset();
+        x.djVisible = ! x.djVisible;
+        if (x.midi) x.midi->setDjMode(x.djVisible);
+        if (x.djVisible && x.previewSample) x.previewSample("");
+        top_->layout();
+        if (x.djVisible && x.transport) x.transport->stop();
+        if (! x.djVisible) x.dj->stop();
+        setKeyboardFocus(x.djVisible ? dj_ : nullptr);
+        layout(); markDirty();
+    };
     prefs_ = add<PreferencesPanel>();
     collab_ = add<CollabPanel>();
     cpu_ = add<CpuPanel>(); // UI-82: over the views, under Export
@@ -124,6 +149,8 @@ bool MainLayout::hasResynthEditor()
 
 MainLayout::~MainLayout()
 {
+    context().djEnqueue = nullptr;
+    context().toggleDj = nullptr;
     context().deviceChainFocused = nullptr;
 }
 
@@ -166,7 +193,7 @@ void MainLayout::layout()
     r.removeFromLeft(m.outerMargin);
     r.removeFromRight(m.outerMargin);
 
-    detail_->visible = context().detailVisible;
+    detail_->visible = context().detailVisible && ! context().djVisible;
     if (detail_->visible)
     {
         const bool resynth = hasResynthEditor();
@@ -179,7 +206,7 @@ void MainLayout::layout()
     {
         // DEV-14b: the reference opens a Sampler's zone editor between the main view and the device view.
         const auto target = sampler::zoneEditorTarget(context());
-        zones_->visible = target.device != nullptr && r.h > SamplerZoneEditor::kHeight + 80;
+        zones_->visible = ! context().djVisible && target.device != nullptr && r.h > SamplerZoneEditor::kHeight + 80;
         if (zones_->visible)
         {
             zones_->setBounds(r.removeFromBottom(SamplerZoneEditor::kHeight));
@@ -189,17 +216,18 @@ void MainLayout::layout()
         lastZoneDevice_ = target.device != nullptr ? target.device->id : -1;
     }
 
-    browser_->visible = context().browserVisible;
+    browser_->visible = context().browserVisible && (! context().djVisible || r.w >= 850);
     if (browser_->visible)
     {
-        browser_->setBounds(r.removeFromLeft(std::clamp(m.browserWidth, 140.0f, std::max(140.0f, r0.w * 0.6f))));
+        const float maxWidth = context().djVisible ? std::min(r.w - 640, r0.w * .32f) : r0.w * .6f;
+        browser_->setBounds(r.removeFromLeft(std::clamp(m.browserWidth, 140.f, std::max(140.f, maxWidth))));
         browserSplit_->setBounds({browser_->bounds().right() - 1, browser_->bounds().y, m.panelGap + 2, browser_->bounds().h});
         r.removeFromLeft(m.panelGap);
     }
     browserSplit_->visible = browser_->visible;
 
     // LIB-6: the File Manager's Missing Media Files view docks at the right, like the reference's.
-    missing_->visible = context().missingMediaOpen && r.w > MissingMediaPanel::kWidth + 200;
+    missing_->visible = ! context().djVisible && context().missingMediaOpen && r.w > MissingMediaPanel::kWidth + 200;
     if (missing_->visible)
     {
         missing_->setBounds(r.removeFromRight(MissingMediaPanel::kWidth));
@@ -211,8 +239,8 @@ void MainLayout::layout()
     arrangementButton_->setBounds({width() - m.outerMargin - 24, 6, 22, 18});
 
     const bool sessionMode = context().mainView == MainView::Session;
-    session_->visible = sessionMode;
-    arrangement_->visible = ! sessionMode;
+    session_->visible = sessionMode && ! context().djVisible;
+    arrangement_->visible = ! sessionMode && ! context().djVisible;
     (sessionMode ? static_cast<Widget*>(session_) : arrangement_)->setBounds(r);
     mainBounds_ = r;
     for (Widget* panel : {static_cast<Widget*>(browser_), static_cast<Widget*>(session_), static_cast<Widget*>(arrangement_),
@@ -231,6 +259,12 @@ void MainLayout::layout()
     }
     prefs_->visible = context().preferencesOpen;
     prefs_->setBounds(r0);
+    dj_->visible = context().djVisible;
+    if (dj_->visible)
+    {
+        dj_->cornerRadius = m.panelRadius;
+        dj_->setBounds(r);
+    }
     export_->visible = context().exportOpen;
     export_->setBounds(r0);
     collab_->visible = context().collabOpen && ! context().exportOpen;
@@ -298,6 +332,7 @@ void MainLayout::paintOverChildren(SkCanvas& c, const Theme& t)
     if (context().preferencesOpen || context().exportOpen || context().collabOpen) return;
     RootWidget::paintOverChildren(c, t);
     auto& x = context();
+    if (! x.djVisible)
     {
         // Live marks the focused main view with a dark 2 px rounded frame.
         SkPaint frame;
@@ -308,7 +343,7 @@ void MainLayout::paintOverChildren(SkCanvas& c, const Theme& t)
         const auto inner = mainBounds_.reduced(1.0f);
         c.drawRoundRect(inner.sk(), t.metrics.panelRadius, t.metrics.panelRadius, frame);
     }
-    if (x.automationWriteMode && ! x.midiMapMode && ! x.keyMapMode)
+    if (! x.djVisible && x.automationWriteMode && ! x.midiMapMode && ! x.keyMapMode)
     {
         // UI-77: every control that can be automated is tinted orange; automated ones a little stronger.
         const SkColor orange = t.color("AutomationWrite");
@@ -387,6 +422,15 @@ void MainLayout::tick()
 
 bool MainLayout::interceptKey(const KeyEvent& k)
 {
+    auto& ui = context();
+    if (ui.djVisible && (ui.valueEntry.active() || (keyboardFocus() && keyboardFocus()->wantsTextInput()))) return false;
+    if (ui.djVisible && ! ui.preferencesOpen && ! ui.exportOpen && ! ui.collabOpen && ! k.cmd && ! k.ctrl && ! k.alt)
+    {
+        if (k.keyCode == juce::KeyPress::escapeKey || k.keyCode == juce::KeyPress::tabKey) ui.toggleDj();
+        else if (k.keyCode == juce::KeyPress::spaceKey && ui.dj) ui.dj->play(ui.dj->status().lead);
+        else return false;
+        return true;
+    }
     // UI-116: plain Tab toggles Session / Arrangement from anywhere, like the reference. A text field being typed in (browser
     // search, tempo, a lane value) loses the focus first, which ends its edit.
     if (k.keyCode != juce::KeyPress::tabKey || k.cmd || k.alt || k.ctrl || k.shift) return false;
@@ -409,6 +453,7 @@ bool MainLayout::keyPressed(const KeyEvent& k)
         return prefs_->keyPressed(k) ? (layout(), markDirty(), true) : false;
     if (x.collabOpen)
         return collab_->keyPressed(k) ? (layout(), markDirty(), true) : false;
+    if (x.djVisible && ! k.cmd && ! k.alt && ! k.ctrl && ! x.midiMapMode && ! x.keyMapMode && ! x.cpuPanelOpen) return true;
     if (x.cpuPanelOpen && cpu_->keyPressed(k)) { layout(); markDirty(); return true; } // Escape closes the CPU details
     const auto ch = k.textChar >= 'A' && k.textChar <= 'Z' ? k.textChar + ('a' - 'A') : k.textChar;
     auto focusDetail = [this](DetailTab tab) {

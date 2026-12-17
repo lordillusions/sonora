@@ -11,7 +11,7 @@ LocalEndpoint::LocalEndpoint() : Thread("Sonora local control") {}
 LocalEndpoint::~LocalEndpoint() { disable(); }
 LocalEndpoint::Activity LocalEndpoint::activity() const { return {}; }
 void LocalEndpoint::disable() {}
-ApplyResult LocalEndpoint::enable(const std::string&, const std::string&, std::function<juce::var(const juce::var&)>)
+ApplyResult LocalEndpoint::enable(const std::string&, const std::string&, std::function<juce::var(const juce::var&, AudioWork&)>)
 {
     return ApplyResult::failure("ipc_unsupported", "Local MCP access is not available on this platform yet");
 }

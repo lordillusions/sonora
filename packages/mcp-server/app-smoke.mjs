@@ -24,7 +24,7 @@ const argBuild = process.argv.indexOf('--build');
 const build = path.resolve(repo, argBuild >= 0 ? process.argv[argBuild + 1] : 'build-mcp');
 const app = path.join(build, 'src/Sonora_artefacts/Debug/Sonora.app');
 const probe = path.join(build, 'tools/control_probe'), alsDump = path.join(build, 'tools/als_dump');
-const dataFolder = 'SonoraMcpTest';
+const dataFolder = 'SonoraMcpTest-' + process.pid;
 const registryDir = path.join(os.homedir(), 'Library/Application Support', dataFolder, 'Automation/instances');
 const work = await fs.mkdtemp(path.join(os.tmpdir(), 'sonora-app-smoke-'));
 const setPath = path.join(work, 'Smoke.als'), wavPath = path.join(work, 'tone.wav'), log = path.join(work, 'app.log');
@@ -253,6 +253,14 @@ try {
   check(copy.ok && dump(copyPath).includes('Smoke Lead') && (await c.tool('sonora_project_inspect')).data.path === setPath, 'project.save_copy wrote a loadable copy and the open project kept its own path');
   check((await c.tool('sonora_project_save_copy', { path: copyPath })).error.code === 'destination_exists', 'save_copy never overwrites');
 
+  const fresh = path.join(work, 'Fresh.als'), renamed = path.join(work, 'Renamed.als');
+  const created = await c.tool('sonora_project_create', {path: fresh, tempo: 136, audioTracks: 3, midiTracks: 1, scenes: 12});
+  check(created.ok && !created.data.opened && dump(fresh).includes('136'), 'new project with requested tempo');
+  check((await c.tool('sonora_project_create', {path: fresh})).error.code === 'destination_exists', 'create refuses overwrite');
+  const renamedResult = await c.tool('sonora_project_save_as', {path: renamed});
+  check(renamedResult.ok && dump(renamed).includes('Smoke Lead') && (await c.tool('sonora_project_inspect')).data.path === renamed, 'Save As changes current file');
+  check((await c.tool('sonora_project_save_as', {path: renamed})).error.code === 'destination_exists', 'Save As refuses overwrite');
+
   // Export a few bars.
   const out = path.join(work, 'mix.wav');
   const exported = await c.tool('sonora_project_export_audio', { destination: out, target: 'main', startBeat: 0, endBeat: 16, format: 'wav', bitDepth: 16, tailSeconds: 0 });
@@ -272,6 +280,11 @@ try {
   check(cancelled.ok && state.phase === 'cancelled', `project.export_cancel stopped a long export (phase ${state.phase})`);
   const cancelIdle = await c.tool('sonora_project_export_cancel');
   check(cancelIdle.ok === false, 'export_cancel with nothing running is refused');
+  const opened = await c.tool('sonora_project_open', {path: fresh});
+  check(opened.ok && opened.data.queued, 'clean document switch queued');
+  await sleep(2200);
+  const newer = await c.tool('sonora_instances_list');
+  check(!newer.instances.some(item => item.documentId === entry.documentId), 'old grant retired on project change');
   console.log(`\nAll ${passed} checks passed. Not run in the real app: recording.set (recording:true), arming tracks, plugins.scan.`);
 } finally {
   if (c) { c.child.stdin.end(); }

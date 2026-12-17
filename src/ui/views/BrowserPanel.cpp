@@ -3,6 +3,7 @@
 #include "ui/WheelScale.h"
 
 #include "engine/AudioFileFormats.h"
+#include "io/midi/MidiFileImport.h"
 
 #include "ui/Controls.h"
 #include "gfx/Fonts.h"
@@ -424,9 +425,11 @@ void BrowserPanel::appendCategory(int category, std::vector<Item>& result, bool 
             {
                 const juce::File path(file.path);
                 const bool sample = ! file.directory && engine::isAudioFile(path);
-                result.push_back({path.getFileName().toStdString(), file.path, file.directory, sample,
-                                  sample ? std::optional<BrowserDrag>{{BrowserDrag::Kind::Sample, file.path, path.getFileName().toStdString()}} : std::nullopt,
-                                  {}, false, depth, parent});
+                const bool midiFile = ! file.directory && ! sample && io::isMidiFile(file.path); // UI-25c
+                std::optional<BrowserDrag> drag;
+                if (sample) drag = BrowserDrag{BrowserDrag::Kind::Sample, file.path, path.getFileName().toStdString()};
+                else if (midiFile) drag = BrowserDrag{BrowserDrag::Kind::MidiFile, file.path, path.getFileName().toStdString(), {file.path}};
+                result.push_back({path.getFileName().toStdString(), file.path, file.directory, sample, std::move(drag), {}, false, depth, parent});
                 const auto children = context.browserFolderChildren.find(file.path);
                 if (file.directory && expandedFolders_.contains(file.path) && children != context.browserFolderChildren.end())
                     append(children->second, depth + 1, file.path);
@@ -524,10 +527,11 @@ std::vector<BrowserPanel::Item> BrowserPanel::buildItems(bool filtered, bool gro
     {
         if (item.directory || ! item.packId.empty() || item.splice) continue; // SPL-3: Splice rows carry their own tags
         item.key = item.drag && item.drag->kind != BrowserDrag::Kind::Sample && item.drag->kind != BrowserDrag::Kind::DevicePreset
+                           && item.drag->kind != BrowserDrag::Kind::MidiFile
                        ? (item.drag->kind == BrowserDrag::Kind::Plugin ? "plugin:" : "native:") + item.drag->value : "file:" + item.path;
         if (item.tags.empty())
         {
-            item.tags = {{"Type", item.sample ? "Sample" : "Set"}};
+            item.tags = {{"Type", item.sample ? "Sample" : item.drag && item.drag->kind == BrowserDrag::Kind::MidiFile ? "MIDI" : "Set"}};
             const auto extension = juce::File(item.path).getFileExtension().substring(1).toUpperCase().toStdString();
             if (! extension.empty()) item.tags.push_back({"Format", extension});
             if (const auto pack = context.samplePackFileTags.find(item.path); pack != context.samplePackFileTags.end())
@@ -1190,6 +1194,7 @@ void BrowserPanel::activate(const Item& item)
     }
     else if (! item.disclosure.empty() && ! item.drag) disclose(item, ! item.open); // LIB-2: a preset folder
     else if (item.directory) disclose(item, ! expandedFolders_.contains(item.path));
+    else if (item.sample && ctx().djVisible && ctx().djEnqueue) ctx().djEnqueue({item.path}, -1);
     else if (item.sample && swapBar()) // LIB-5c: the replace target takes any sample row
         replaceClipSampleWith(ctx(), ctx().sampleSwap.clip, item.path);
     else if (item.sample && similarList() && ctx().similarSamples.clip.uid >= 0) // LIB-4/5: swap the clip's sample
@@ -1197,6 +1202,11 @@ void BrowserPanel::activate(const Item& item)
     else if (item.sample && ctx().previewSample) ctx().previewSample(item.path);
     else if (item.drag && item.drag->kind == BrowserDrag::Kind::DevicePreset) // LIB-2: loads like a device (selected track)
     { if (ctx().dropBrowserItem) ctx().dropBrowserItem(*item.drag, ctx().selectedTrack, 0, -1); }
+    else if (item.drag && item.drag->kind == BrowserDrag::Kind::MidiFile) // UI-25c: the selected track at the playhead / slot
+    {
+        if (ctx().dropBrowserItem)
+            ctx().dropBrowserItem(*item.drag, ctx().selectedTrack, -1, ctx().mainView == MainView::Session ? std::max(0, ctx().selectedSessionScene) : -1);
+    }
     else if (! item.path.empty() && ctx().openFile) ctx().openFile(item.path);
     else if (item.drag && ctx().dropBrowserItem) ctx().dropBrowserItem(*item.drag, ctx().selectedTrack, 0, -1);
 }
@@ -1205,6 +1215,19 @@ void BrowserPanel::showItemMenu(Item item)
 {
     if (! item.packId.empty()) { showPackMenu(item); return; }
     juce::PopupMenu menu;
+    if (ctx().djVisible && ctx().djEnqueue && (item.sample || item.directory))
+    {
+        for (int deck = -1; deck < (item.directory ? 0 : 2); ++deck)
+        {
+            juce::PopupMenu::Item add(deck == 0 ? "Load on Deck A" : deck == 1 ? "Load on Deck B"
+                                        : item.directory ? "Add Folder to DJ Queue" : "Add to DJ Queue");
+            add.action = [this, path = item.path, deck] {
+                if (Widget::isAlive(this) && ctx().djEnqueue) ctx().djEnqueue({path}, deck);
+            };
+            menu.addItem(std::move(add));
+        }
+        menu.addSeparator();
+    }
     const bool preset = item.drag && item.drag->kind == BrowserDrag::Kind::DevicePreset;
     if (item.heading || item.directory || (! item.disclosure.empty() && ! item.drag))
     {
@@ -1216,7 +1239,7 @@ void BrowserPanel::showItemMenu(Item item)
     }
     else
     {
-        juce::PopupMenu::Item load(item.path.empty() || item.sample || preset ? "Load" : "Open Set");
+        juce::PopupMenu::Item load(item.sample && ctx().djVisible ? "Load onto Studio Track" : item.path.empty() || item.sample || preset ? "Load" : "Open Set");
         load.action = [this, item] {
             if (! Widget::isAlive(this)) return;
             if (item.sample && item.drag && ctx().dropBrowserItem) ctx().dropBrowserItem(*item.drag, ctx().selectedTrack, 0, -1);
@@ -1416,6 +1439,8 @@ void BrowserPanel::mouseDown(const MouseEvent& event)
             }
             if (item.heading || (item.directory && event.x < listArea().x + 22 + (float) item.depth * 14)) activate(item);
             else if (! item.disclosure.empty() && event.x < listArea().x + rowInset(item) - 2) disclose(item, ! item.open);
+            else if (item.directory && ctx().djVisible)
+                pendingDrag_ = BrowserDrag{BrowserDrag::Kind::Sample, item.path, juce::File(juce::String(item.path)).getFileName().toStdString()};
             else pendingDrag_ = item.drag;
         }
         if (selectedItem_ >= 0 && (size_t) selectedItem_ < entries.size() && entries[(size_t) selectedItem_].sample

@@ -90,6 +90,7 @@ public:
     void saveFileAs();
     void saveCopy();
     void exportMidiClip(); // File > Export MIDI Clip: the selected MIDI clip as a .mid file (UI-25b)
+    void dropMidiFiles(const ui::BrowserDrag& item, int trackIndex, double beat, int scene); // UI-25c: .mid files -> MIDI clips
     void reverseClipSample(const model::ClipLocation& location);
     void toggleClipWarp(const model::ClipLocation&);
     // Clip > Stems (AppStems.cpp): runs an installed separator (audio-separator / demucs) on the clip's sample and puts each stem
@@ -242,6 +243,7 @@ private:
     void preloadPluginsThenInstall(std::shared_ptr<io::AlsLoadResult> result, std::shared_ptr<std::vector<const model::Device*>> plugins,
                                    size_t index, int generation, int busy, std::string name);
     int openGeneration_ = 0;
+    int controlOpenGeneration_ = -1, controlOpenDocument_ = -1; // reject intervening edits during an agent load
     std::atomic<bool> stemsCancel_{false};
     bool exporting_ = false;
     // COM-4: when prepareForRestart resolved unsaved changes for the update's quit (ms counter, 0 = never). Honoured for

@@ -34,6 +34,7 @@
 namespace sonora::engine
 {
 class Transport;
+class DjMixer;
 class ControlBank;
 class MasterMonitor;
 struct EngineGraph;
@@ -190,6 +191,10 @@ enum class DetailTab
 struct UiContext
 {
     Theme theme;
+    engine::DjMixer* dj = nullptr;
+    bool djVisible = false, assistantVisible = false;
+    std::function<void()> toggleDj, toggleAssistant;
+    std::function<void(const std::vector<std::string>&, int)> djEnqueue;
 
     // Width of the Arrangement track headers: title + [I/O] + mixer + meters.
     float arrangementHeaderWidth() const { return theme.metrics.arrangementHeaderWidth - (ioVisible ? 0.0f : 81.0f); }

@@ -7,6 +7,7 @@
 #include <map>
 #include <type_traits>
 
+namespace sonora::engine { class SampleSlot; }
 namespace sonora::control
 {
 struct Field
@@ -54,8 +55,10 @@ struct State
 // resolved to `trackIndex`, a control index) and the backend performs it, filling `receipt` with previous/new values.
 using LiveHandler = std::function<ApplyResult(const juce::var& arguments, juce::var& receipt)>;
 
+using AudioWork = std::function<juce::var()>;
 struct Backend
 {
+    std::function<std::shared_ptr<engine::SampleSlot>(const std::string&)> previewSample;
     std::function<State()> state;
     std::function<ApplyResult(model::EditCommand)> apply;
     std::function<ApplyResult()> undo;
@@ -93,7 +96,7 @@ class ControlService
 public:
     explicit ControlService(Backend backend);
     // Strict v1 JSON envelope. Mutations require exact target/revision and a unique idempotency key.
-    juce::var execute(const juce::var& request);
+    juce::var execute(const juce::var& request, AudioWork* deferred = nullptr);
     // Deliberately bounded built-in grammar, not an LLM; unsupported prompts return an explicit error.
     juce::var submit(const juce::String& prompt);
     juce::var applyProduction(const juce::var& arguments); // native menus use the same workflow as MCP

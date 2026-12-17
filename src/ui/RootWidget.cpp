@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/AudioFileFormats.h"
+#include "io/midi/MidiFileImport.h"
 #include "midi/MidiManager.h"
 #include "ui/Painter.h"
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -227,6 +228,12 @@ std::optional<BrowserDrag> RootWidget::fileDragPayload(const std::vector<std::st
     for (const auto& path : paths)
         if (engine::isAudioFile(juce::File(juce::String::fromUTF8(path.c_str()))))
             payload.files.push_back(path);
+    if (payload.files.empty()) // UI-25c: MIDI files (audio wins when a drag mixes both)
+    {
+        payload.kind = BrowserDrag::Kind::MidiFile;
+        for (const auto& path : paths)
+            if (io::isMidiFile(path)) payload.files.push_back(path);
+    }
     if (payload.files.empty()) return std::nullopt;
     payload.value = payload.files.front();
     payload.label = payload.files.size() == 1 ? juce::File(juce::String::fromUTF8(payload.value.c_str())).getFileName().toStdString()
@@ -266,6 +273,14 @@ bool RootWidget::dispatchFileDrop(MouseEvent e, const std::vector<std::string>& 
     dispatchFileDragExit();
     if (ctx_.exportOpen) { ctx_.statusText = "Finish audio processing before dropping files"; markDirty(); return false; }
     if (ctx_.recording || ctx_.recordingRequested) { ctx_.statusText = "Finish recording before dropping files"; markDirty(); return false; }
+    if (ctx_.djVisible && ctx_.djEnqueue && std::any_of(paths.begin(), paths.end(), [](const auto& path) {
+        return juce::File(juce::String(path)).isDirectory();
+    }))
+    {
+        ctx_.djEnqueue(paths, -1);
+        markDirty();
+        return true;
+    }
     if (auto payload = fileDragPayload(paths))
     {
         dropBrowserPayload(std::move(*payload), e);
@@ -414,7 +429,7 @@ bool RootWidget::dispatchKey(const KeyEvent& k)
         }
         else setKeyboardFocus(nullptr);
     }
-    if (ctx_.mainView == MainView::Session && code != 0 && ! k.cmd && ! k.alt && ! k.ctrl && ! k.shift
+    if (! ctx_.djVisible && ctx_.mainView == MainView::Session && code != 0 && ! k.cmd && ! k.alt && ! k.ctrl && ! k.shift
         && ctx_.midi && ctx_.mappedControl)
         for (const auto& mapping : ctx_.midi->mappings())
             if (mapping.keyCode == code && mapping.target.kind == midi::ControlTarget::Kind::SessionClip)

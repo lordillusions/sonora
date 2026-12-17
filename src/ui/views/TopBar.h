@@ -65,6 +65,7 @@ private:
     TextButton* scale_ = nullptr;
     Rect scaleRootBox_, scaleModeBox_;
     Widget* midiHit_ = nullptr; // transparent click target over the MIDI box (MIDI map mode)
+    TextButton *assistant_ = nullptr, *dj_ = nullptr;
     class CollabBadge* collab_ = nullptr; // COL-5: people in the session, or "Share"
     float lastCollabWidth_ = -1;
     int lastCollabState_ = -1;

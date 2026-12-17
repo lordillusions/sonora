@@ -24,6 +24,7 @@
 #include "ui/views/AutomationEditor.h"
 #include "io/als/AlsWriter.h"
 #include "io/midi/MidiFileExport.h"
+#include "io/midi/MidiFileImport.h"
 #include "io/als/AlsTemplates.h"
 #include "io/als/SampleDrop.h"
 #include "core/AppDataFolder.h"
@@ -154,6 +155,7 @@ std::string locateMaxPatch(const model::Song& song, const std::string& userLibra
 AppController::AppController() : engine_(host_, midi_)
 {
     ui_.transport = &engine_.transport();
+    ui_.dj = &engine_.dj();
     ui_.monitor = &engine_.monitor();
     ui_.midi = &midi_;
     ui_.openFileDialog = [this] { openFileDialog(); };
@@ -464,6 +466,15 @@ AppController::AppController() : engine_(host_, midi_)
 
     midi_.onActivity = [this] { ui_.midiActivityFrames = 6; };
     ui_.mappedControl = [this](const midi::ControlTarget& t, const midi::ControlChange& change) {
+        if (t.kind == midi::ControlTarget::Kind::Dj)
+        {
+            if (ui_.djVisible)
+            {
+                engine_.dj().control(t.track, static_cast<midi::DjControl>(t.index), change);
+                if (ui_.requestRepaint) ui_.requestRepaint();
+            }
+            return;
+        }
         if (t.kind == midi::ControlTarget::Kind::SessionClip)
         {
             if (song_ && engine::applySessionClipControl(t, change, *song_, engine_.latestGraph(), engine_.transport(), &engine_.recorder()))
@@ -893,6 +904,15 @@ void AppController::preloadPluginsThenInstall(std::shared_ptr<io::AlsLoadResult>
             preloadPluginsThenInstall(result, plugins, index + 1, generation, busy, name);
             return;
         }
+        if (generation == controlOpenGeneration_ && (documentGeneration_ != controlOpenDocument_ || ui_.documentDirty
+            || ui_.recording || ui_.recordingRequested || ui_.djVisible || engine_.transport().isPlaying()
+            || editingDevices_ || syncingModel_ || exporting_ || inCollabSession()))
+        {
+            ui_.endBusy(busy);
+            ui_.statusText = "Agent open cancelled because the current project changed";
+            if (ui_.requestRepaint) ui_.requestRepaint();
+            return;
+        }
         installSong(std::move(result->song));
         ui_.endBusy(busy);
         if (ui_.requestRepaint)
@@ -909,6 +929,7 @@ void AppController::installSong(std::unique_ptr<model::Song> song)
         if (inCollabSession()) collab_->leave();
         endCollabDocument();
     }
+    if (ui_.djVisible && ui_.toggleDj) ui_.toggleDj();
     ++documentGeneration_;
     ui_.trackRename = {}; // track ids belong to the previous document
     ui_.valueEntry = {};
@@ -2021,7 +2042,7 @@ void AppController::indexBrowserFolder(const std::string& path)
         const juce::File folder(juce::String::fromUTF8(path.c_str()));
         // COM-15: searching ~/Music must not open the Apple Music library (a privacy prompt), nor a link to Documents.
         core::walkFolder(folder, juce::File::getSpecialLocation(juce::File::userHomeDirectory), [&](const juce::File& file, bool directory) {
-            if (directory || file.hasFileExtension("als") || engine::isAudioFile(file))
+            if (directory || file.hasFileExtension("als") || engine::isAudioFile(file) || io::isMidiFile(file.getFullPathName().toStdString()))
                 found.push_back({file.getFileName(), {file.getFullPathName().toStdString(), directory}});
             return found.size() < kMaxEntries;
         }, [&] { return current->load() != generation; });
@@ -2057,7 +2078,7 @@ void AppController::readBrowserFolder(const std::string& path, bool root)
         {
             const auto& file = entry.file;
             const bool directory = entry.directory || (entry.link && file.isDirectory());
-            if (directory || file.hasFileExtension("als") || engine::isAudioFile(file))
+            if (directory || file.hasFileExtension("als") || engine::isAudioFile(file) || io::isMidiFile(file.getFullPathName().toStdString()))
                 files.push_back({file.getFullPathName().toStdString(), directory});
         }
         std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
@@ -3079,7 +3100,7 @@ void AppController::saveMappings()
     for (const auto& m : midi_.mappings())
     {
         const auto k = m.target.kind;
-        const bool isGlobal = k == midi::ControlTarget::Kind::TransportPlay || k == midi::ControlTarget::Kind::TransportStop
+        const bool isGlobal = k == midi::ControlTarget::Kind::Dj || k == midi::ControlTarget::Kind::TransportPlay || k == midi::ControlTarget::Kind::TransportStop
                               || k == midi::ControlTarget::Kind::TransportToggle || k == midi::ControlTarget::Kind::Tempo;
         (isGlobal ? global : perSet).push_back(m);
     }
@@ -3791,6 +3812,7 @@ void AppController::dropBrowserItem(const ui::BrowserDrag& item, int trackIndex,
     if (! song_ || editingDevices_ || syncingModel_) return;
     const int dropGeneration = documentGeneration_;
     if (ui_.recording) { ui_.statusText = "Finish recording before dropping browser items"; return; }
+    if (item.kind == ui::BrowserDrag::Kind::MidiFile) { dropMidiFiles(item, trackIndex, beat, scene); return; } // UI-25c
     if (item.kind == ui::BrowserDrag::Kind::Sample && collabGuest() && inCollabSession())
     {
         // COL-4: the file goes to the host, which drops it for everyone (its copy lands in the host's project).
@@ -3944,6 +3966,43 @@ void AppController::dropBrowserItem(const ui::BrowserDrag& item, int trackIndex,
     ui_.detailTab = ui::DetailTab::Devices;
     ui_.detailVisible = true;
     ui_.statusText = (replacing ? "Replaced instrument with " : "Inserted ") + item.label;
+}
+
+// UI-25c: .mid files from Finder or the browser become MIDI clips (io::placeMidiFiles). The files are small: read here.
+void AppController::dropMidiFiles(const ui::BrowserDrag& item, int trackIndex, double beat, int scene)
+{
+    if (! song_ || editingDevices_ || syncingModel_ || exporting_) return;
+    if (ui_.recording || ui_.recordingRequested) { ui_.statusText = "Finish recording before dropping MIDI files"; return; }
+    if (trackIndex >= (int) song_->tracks.size()) { ui_.statusText = "Drop MIDI files on a MIDI track"; return; }
+    if (beat < 0) beat = engine_.transport().positionBeats(); // the browser's Enter / double-click: at the playhead
+    std::vector<io::ImportedMidi> files;
+    std::string firstError;
+    const auto paths = item.files.empty() ? std::vector<std::string>{item.value} : item.files;
+    for (const auto& path : paths)
+    {
+        io::ImportedMidi file;
+        std::string error;
+        if (io::readMidiFile(path, file, error)) files.push_back(std::move(file));
+        else if (firstError.empty()) firstError = juce::File(juce::String::fromUTF8(path.c_str())).getFileName().toStdString() + ": " + error;
+    }
+    if (files.empty()) { ui_.statusText = "Could not read " + firstError; return; }
+    syncModelFromEngine();
+    auto plan = io::placeMidiFiles(*song_, files, {trackIndex, beat, scene, item.oneTrackPerFile});
+    if (! plan.command.apply) { ui_.statusText = plan.error; return; }
+    const bool structural = plan.command.structureChanged;
+    if (! applyEdit(std::move(plan.command)).ok) return;
+    if (plan.firstTrack >= 0 && plan.firstTrack < ui_.numTracks())
+    {
+        ui_.selectTrack(plan.firstTrack, false, false);
+        if (structural && ui_.modelChanged) ui_.modelChanged();
+    }
+    const int skipped = (int) paths.size() - plan.placed;
+    size_t notes = 0;
+    for (const auto& file : files) notes += file.notes.size();
+    ui_.statusText = (plan.placed == 1 ? "Inserted " + files.front().name + " (" + std::to_string(notes) + " notes)"
+                                       : "Inserted " + std::to_string(plan.placed) + " MIDI files")
+                   + (plan.newTrackForKind || trackIndex < 0 ? " on a new MIDI track" : "")
+                   + (skipped > 0 ? " (" + std::to_string(skipped) + " could not be read: " + firstError + ")" : "");
 }
 
 void AppController::scanPlugins(bool includeAu)

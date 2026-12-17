@@ -1,8 +1,11 @@
 #include "app/AppController.h"
 #include "control/SerumLead.h"
+#include "control/AudioPreview.h"
 #include "control/DeviceControl.h"
 #include "engine/TempoAnalysis.h"
 #include "io/als/SampleDrop.h"
+#include "io/als/AlsNewSet.h"
+#include "io/als/AlsWriter.h"
 #include "plugins/PluginDevice.h"
 #include "ui/Locators.h"
 #include <bit>
@@ -68,7 +71,7 @@ control::ApplyResult AppController::controlSaveInPlace(juce::var& receipt)
     if (exporting_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_) return busy();
     const juce::File file(juce::String::fromUTF8(song_->sourcePath.c_str()));
     if (isUntitled() || file.getFileExtension() != ".als")
-        return control::ApplyResult::failure("untitled_document", "This project has no file yet; use Save As in the application (it needs a dialog)");
+        return control::ApplyResult::failure("untitled_document", "This project has no file yet; use project.save_as with a new absolute .als path");
     io::AlsSaveOptions options;
     options.portableReferences = true;
     if (! writeSet(file, options)) return control::ApplyResult::failure("save_failed", ui_.statusText.empty() ? "The project could not be saved" : ui_.statusText);
@@ -79,6 +82,7 @@ control::ApplyResult AppController::controlSaveInPlace(juce::var& receipt)
 void AppController::initialiseControl()
 {
     control::Backend backend;
+    backend.previewSample = [this](const std::string& path) { return engine_.sampleCache().request(path); };
     backend.state = [this] { return controlState(); };
     backend.apply = [this](model::EditCommand command) { return applyEdit(std::move(command)); };
     backend.undo = [this] {
@@ -315,6 +319,49 @@ juce::var AppController::controlMediaStatus()
 void AppController::installControlActions(control::Backend& backend)
 {
     const auto ready = [this] { return song_ && ! exporting_ && ! editingDevices_ && ! syncingModel_; };
+    backend.live["project.create"] = [ready](const juce::var& args, juce::var& receipt) {
+        if (! ready()) return busy();
+        const juce::File file(args["path"].toString());
+        io::NewSetOptions options;
+        if (args.hasProperty("tempo")) options.tempo = args["tempo"];
+        if (args.hasProperty("midiTracks")) options.midiTracks = args["midiTracks"];
+        if (args.hasProperty("audioTracks")) options.audioTracks = args["audioTracks"];
+        if (args.hasProperty("returnTracks")) options.returnTracks = args["returnTracks"];
+        if (args.hasProperty("scenes")) options.scenes = args["scenes"];
+        std::string error;
+        if (! io::writeAlsDom(*io::createNewSetDom(options), file, error))
+            return control::ApplyResult::failure("save_failed", error);
+        receipt = control::object({{"createdPath", file.getFullPathName()}, {"opened", false}, {"undoable", false}});
+        return control::ApplyResult::success();
+    };
+    backend.live["project.open"] = [this, ready](const juce::var& args, juce::var& receipt) {
+        if (! ready() || ui_.waitingForBusy() || ui_.djVisible || inCollabSession() || engine_.transport().isPlaying() || ui_.recording || ui_.recordingRequested) return busy();
+        if (ui_.documentDirty) return control::ApplyResult::failure("unsaved_changes", "Save the current edits before switching sets");
+        const juce::File file(args["path"].toString());
+        // Installing the document retires the calling socket and grant. Check again after asynchronous loading.
+        juce::MessageManager::callAsync([this, alive = std::weak_ptr<bool>(alive_), generation = documentGeneration_, file] {
+            if (! alive.expired() && generation == documentGeneration_ && ! ui_.documentDirty && ! ui_.recording
+                && ! ui_.recordingRequested && ! engine_.transport().isPlaying() && ! inCollabSession() && ! ui_.waitingForBusy()
+                && ! ui_.djVisible && ! exporting_ && ! editingDevices_ && ! syncingModel_)
+            {
+                openFileNow(file);
+                controlOpenGeneration_ = openGeneration_;
+                controlOpenDocument_ = generation;
+            }
+        });
+        receipt = control::object({{"queued", true}, {"path", file.getFullPathName()}, {"undoable", false},
+                                   {"note", "Switching ends access. Enable MCP in the new project and attach again."}});
+        return control::ApplyResult::success();
+    };
+    backend.live["project.save_as"] = [this, ready](const juce::var& args, juce::var& receipt) {
+        if (! ready() || inCollabSession() || ui_.recording || ui_.recordingRequested) return busy();
+        const juce::File file(args["path"].toString());
+        io::AlsSaveOptions options;
+        options.portableReferences = options.copyProjectSamples = true;
+        if (! writeSet(file, options)) return control::ApplyResult::failure("save_failed", ui_.statusText);
+        receipt = control::object({{"saved", true}, {"path", file.getFullPathName()}, {"undoable", false}});
+        return control::ApplyResult::success();
+    };
     backend.live["project.save_copy"] = [this, ready](const juce::var& args, juce::var& receipt) {
         if (! ready()) return busy();
         if (collabGuest()) return control::ApplyResult::failure("untitled_document", "A collaboration guest saves a copy through the Save dialog");
@@ -420,11 +467,23 @@ control::ApplyResult AppController::enableLocalControl(bool enabled)
     if (! enabled) { controlEndpoint_.disable(); return control::ApplyResult::success(); }
     if (! song_) return control::ApplyResult::failure("no_document", "Open a project before enabling local automation");
     const auto document = controlDocumentId_;
-    return controlEndpoint_.enable(control_->instanceId(), document, [this, document](const juce::var& request) {
+    return controlEndpoint_.enable(control_->instanceId(), document, [this, document](const juce::var& request, control::AudioWork& work) {
         if (controlDocumentId_ != document)
             return control::object({{"ok", false}, {"error", control::object({{"code", "stale_document"}, {"message", "Document changed; enable automation again"}})}});
-        auto result = control_->execute(request);
-        if (onControlActivity) onControlActivity(request["operation"].toString(), result);
+        auto result = control_->execute(request, &work);
+        if (work)
+        {
+            work = [this, task = std::move(work), alive = std::weak_ptr<bool>(alive_), grant = controlGrantGeneration_] {
+                auto preview = task();
+                const auto summary = control::previewSummary(preview);
+                juce::MessageManager::callAsync([this, alive, grant, summary] {
+                    if (! alive.expired() && grant == controlGrantGeneration_ && onControlActivity)
+                        onControlActivity("clips.listen", summary);
+                });
+                return preview;
+            };
+        }
+        else if (onControlActivity) onControlActivity(request["operation"].toString(), result);
         return result;
     });
 }

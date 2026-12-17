@@ -52,7 +52,7 @@ test('MCP: legacy initialize exposes validated tools and requires explicit attac
   try {
     await initialize(c);
     const list = await c.request('tools/list');
-    assert.equal(list.result.tools.length, 37);
+    assert.equal(list.result.tools.length, 42);
     const guide = await c.request('resources/read', { uri: 'sonora://docs/control-v1' });
     assert.match(guide.result.contents[0].text, /Sonora control API/);
     assert.equal((await c.tool('sonora_project_inspect')).ok, false);
@@ -66,7 +66,7 @@ test('MCP: modern discover and per-request metadata work through official SDK', 
     const discovery = await c.request('server/discover');
     assert.ok(discovery.result, JSON.stringify(discovery));
     const list = await c.request('tools/list');
-    assert.equal(list.result.tools.length, 37);
+    assert.equal(list.result.tools.length, 42);
   } finally { await c.close(); }
 });
 test('MCP: real Serum workflow over authenticated IPC, retry and guarded undo', { timeout: 150000 }, async () => {
@@ -422,6 +422,47 @@ test('MCP: complete control coverage, status, mixer, transport, structure, autom
     assert.ok(withAudio, 'an audio clip exists after the import');
     assert.equal(withAudio.clips.find(clip => clip.kind === 'audio').sampleFile, path.basename(wav));
 
+    const audioAddress = { trackId: withAudio.trackId, clipId: withAudio.clips.find(clip => clip.kind === 'audio').clipId };
+    for (const mode of ['clip', 'source']) {
+      const response = await c.request('tools/call', { name: 'sonora_clip_listen',
+        arguments: { ...audioAddress, mode, offsetSeconds: 0.25, durationSeconds: 0.5 } });
+      const { content, structuredContent: receipt } = response.result;
+      assert.equal(receipt.ok, true, JSON.stringify(receipt.error));
+      assert.equal(receipt.revision, current.revision);
+      assert.equal(receipt.data.wav, undefined);
+      assert.equal(receipt.data.spectrumPng, undefined);
+      assert.equal(receipt.data.durationSeconds, 0.5);
+      assert(Math.abs(receipt.data.timeline[0].peakHz - 351) < 2);
+      const bytes = Buffer.from(content.find(item => item.type === 'audio').data, 'base64');
+      assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
+      const fmt = bytes.indexOf('fmt ');
+      assert(fmt >= 12);
+      assert.equal(bytes.readUInt32LE(fmt + 12), 44100);
+      assert.equal(bytes.readUInt16LE(fmt + 10), 2);
+      assert.equal(Buffer.from(content.find(item => item.type === 'image').data, 'base64').readUInt32BE(0), 0x89504e47);
+      assert(content[0].text.length < 3000);
+    }
+    for (const invalid of [{ path: wav }, { durationSeconds: 200 }, { scene: 0, laneId: 1 }, { offsetSeconds: 100 }]) {
+      const res = await c.request('tools/call', { name: 'sonora_clip_listen', arguments: { ...audioAddress, ...invalid } });
+      assert(res.error || res.result.isError);
+    }
+
+    // A second adjustment must target the same EQ, preserving untouched bands.
+    const beforeEq = await c.tool('sonora_project_inspect');
+    const trackId = beforeEq.data.tracks[0].trackId;
+    const curve = await c.tool('sonora_devices_eq', { trackId, expectedRevision: beforeEq.revision, idempotencyKey: 'curve',
+      bands: [{ band: 1, type: 'low_cut', hz: 45 }, { band: 4, hz: 420, q: 1.4, gainDb: -3 }] });
+    assert.equal(curve.ok, true, JSON.stringify(curve));
+    const fine = await c.tool('sonora_devices_eq', { trackId, expectedRevision: curve.revision, idempotencyKey: 'fine',
+      bands: [{ band: 4, gainDb: -2 }] });
+    assert.equal(fine.ok, true, JSON.stringify(fine));
+    assert.equal(fine.data.previousDeviceId, curve.data.deviceId);
+    const values = (await c.tool('sonora_parameters_get', { trackId, deviceId: fine.data.deviceId })).data;
+    for (const [name, value] of [['A1 Freq', 45], ['A4 Gain', -2], ['A4 Freq', 420]])
+      assert.ok(Math.abs(values.find(p => p.name === name).value - value) < 0.01);
+    const dup = await c.tool('sonora_devices_eq', { trackId, expectedRevision: fine.revision, idempotencyKey: 'dup',
+      bands: [{ band: 2, hz: 400 }, { band: 2, hz: 300 }] });
+    assert.equal(dup.error.code, 'invalid_request');
     // Save in place (the headless engine saves to its working file).
     const saved = await c.tool('sonora_project_save');
     assert.equal(saved.ok, true, JSON.stringify(saved)); assert.equal(saved.data.saved, true);

@@ -12,7 +12,7 @@ public:
     LocalEndpoint();
     ~LocalEndpoint() override;
     ApplyResult enable(const std::string& instanceId, const std::string& documentId,
-                       std::function<juce::var(const juce::var&)> handler);
+                       std::function<juce::var(const juce::var&, AudioWork&)> handler);
     void disable();
     bool enabled() const { return isThreadRunning(); }
     juce::File registryFile() const { return registry_; }

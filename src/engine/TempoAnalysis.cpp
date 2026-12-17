@@ -301,7 +301,7 @@ double gridPhase(const std::vector<float>& smooth, double framesPerSecond, doubl
 }
 }
 
-TempoEstimate estimateSampleTempo(const juce::AudioBuffer<float>& audio, double sampleRate, double preferredBpm)
+TempoEstimate estimateSampleTempo(const juce::AudioBuffer<float>& audio, double sampleRate, double preferredBpm, bool wholeFile)
 {
     if (! std::isfinite(preferredBpm) || preferredBpm < 20 || preferredBpm > 999) preferredBpm = 120;
     if (! std::isfinite(sampleRate) || sampleRate < 1000 || audio.getNumSamples() <= 0) return {};
@@ -355,7 +355,7 @@ TempoEstimate estimateSampleTempo(const juce::AudioBuffer<float>& audio, double 
 
     TempoEstimate result;
     double phase = 0, strength = 0, support = 0;
-    if (const double fromLength = lengthTempo(seconds, evidence, audioValue, audioScore, support); fromLength > 0)
+    if (const double fromLength = wholeFile ? lengthTempo(seconds, evidence, audioValue, audioScore, support) : 0.; fromLength > 0)
     {
         result.bpm = fromLength;
         result.fromLength = true;

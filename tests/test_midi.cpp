@@ -680,3 +680,32 @@ TEST_CASE("UI-118: an Auto Filter Freq lane plays without letting go of its knob
     (void) key;
     CHECK(! engine::automationOverridden(*graph));
 }
+
+TEST_CASE("DJ: a controller can learn separate studio and deck functions on the same CC")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    midi::MidiManager mm;
+    mm.postToMessageThread = [](std::function<void()> f) { f(); };
+    ControlTarget got;
+    mm.onControl = [&](const ControlTarget& t, const ControlChange&) { got = t; };
+    const ControlTarget pan{Kind::TrackPan, 3, 0, 0, {}};
+    const ControlTarget filter{Kind::Dj, 1, 0, static_cast<int>(midi::DjControl::Filter), {}};
+    auto send = [&] { mm.handleMessage(juce::MidiMessage::controllerEvent(2, 16, 92), true, true); };
+    mm.beginLearn(pan);
+    send();
+    mm.setDjMode(true);
+    mm.beginLearn(filter);
+    send();
+    REQUIRE(mm.mappings().size() == 2);
+    juce::TemporaryFile tmp(".json");
+    REQUIRE(midi::saveMappings(tmp.getFile(), mm.mappings()));
+    std::vector<midi::Mapping> restored;
+    REQUIRE(midi::loadMappings(tmp.getFile(), restored));
+    CHECK(restored == mm.mappings());
+    mm.setMappings(restored);
+    send();
+    CHECK(got == filter);
+    mm.setDjMode(false);
+    send();
+    CHECK(got == pan);
+}

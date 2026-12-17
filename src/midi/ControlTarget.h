@@ -7,6 +7,13 @@
 namespace sonora::midi
 {
 
+// DJ-3. Stored as ControlTarget::index. Keep the wire values stable across releases.
+enum class DjControl
+{
+    Trim = 0, Low, Mid, High, Filter, Echo, Reverb, Flanger, Crossfade,
+    Play = 32, Cue, Auto, Mix, Roll, Stop
+};
+
 struct ControlTarget
 {
     enum class Kind
@@ -24,6 +31,7 @@ struct ControlTarget
         TransportToggle,
         Tempo,
         SessionClip,
+        Dj,
     };
     Kind kind = Kind::TrackVolume;
     int track = 0;  // ControlBank index (tracks..., returns..., main)
@@ -44,6 +52,7 @@ struct ControlTarget
     }
     bool isButton() const
     {
+        if (kind == Kind::Dj) return index >= static_cast<int>(DjControl::Play);
         return kind != Kind::TrackVolume && kind != Kind::TrackPan && kind != Kind::TrackSend
                && kind != Kind::DeviceParameter && kind != Kind::Tempo;
     }
@@ -132,6 +141,7 @@ struct Mapping
 
     bool sameSource(const Mapping& other) const
     {
+        if ((target.kind == ControlTarget::Kind::Dj) != (other.target.kind == ControlTarget::Kind::Dj)) return false;
         return keyCode > 0 || other.keyCode > 0 ? keyCode > 0 && keyCode == other.keyCode
                                               : channel == other.channel && isNote == other.isNote && number == other.number;
     }

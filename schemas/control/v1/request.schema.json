@@ -16,6 +16,7 @@
     "project.inspect",
     "capabilities.get",
     "clips.get",
+    "clips.listen",
     "devices.parameters",
     "edits.apply",
     "workflow.serum_supersaw",
@@ -43,7 +44,11 @@
     "project.export_cancel",
     "view.set",
     "devices.open_editor",
-    "media.run"
+    "media.run",
+    "project.save_as",
+    "project.create",
+    "project.open",
+    "devices.eq"
    ]
   },
   "target": {
@@ -69,6 +74,7 @@
      "operation": {
       "enum": [
        "clips.get",
+       "clips.listen",
        "devices.parameters",
        "edits.apply",
        "workflow.serum_supersaw",
@@ -96,7 +102,11 @@
        "project.export_cancel",
        "view.set",
        "devices.open_editor",
-       "media.run"
+       "media.run",
+       "project.save_as",
+       "project.create",
+       "project.open",
+       "devices.eq"
       ]
      }
     }
@@ -122,7 +132,8 @@
        "devices.remove",
        "history.step",
        "clips.import_audio",
-       "devices.move"
+       "devices.move",
+       "devices.eq"
       ]
      }
     }
@@ -146,6 +157,22 @@
     "properties": {
      "arguments": {
       "$ref": "#/$defs/clipQuery"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "clips.listen"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/clipListen"
      }
     }
    }
@@ -503,7 +530,10 @@
        "project.export_cancel",
        "view.set",
        "devices.open_editor",
-       "media.run"
+       "media.run",
+       "project.save_as",
+       "project.create",
+       "project.open"
       ]
      }
     }
@@ -620,6 +650,70 @@
      }
     }
    }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "project.create"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/createProject"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "project.open"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/saveCopy"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "project.save_as"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/saveCopy"
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "operation": {
+      "const": "devices.eq"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "arguments": {
+      "$ref": "#/$defs/eqCurve"
+     }
+    }
+   }
   }
  ],
  "$defs": {
@@ -649,6 +743,53 @@
      "type": "string",
      "minLength": 1
     }
+   }
+  },
+  "clipListen": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "trackId",
+    "clipId"
+   ],
+   "properties": {
+    "trackId": {
+     "$ref": "#/$defs/id"
+    },
+    "clipId": {
+     "$ref": "#/$defs/id"
+    },
+    "scene": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "laneId": {
+     "$ref": "#/$defs/id"
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "clip",
+      "source"
+     ]
+    },
+    "offsetSeconds": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 86400
+    },
+    "durationSeconds": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 12
+    }
+   },
+   "not": {
+    "required": [
+     "scene",
+     "laneId"
+    ]
    }
   },
   "clipQuery": {
@@ -723,57 +864,132 @@
     {
      "type": "object",
      "additionalProperties": false,
-     "required": ["action", "style", "startBeat"],
+     "required": [
+      "action",
+      "style",
+      "startBeat"
+     ],
      "properties": {
-      "action": { "enum": ["markers", "template"] },
-      "style": { "$ref": "#/$defs/productionId" },
-      "startBeat": { "type": "number", "minimum": 0, "maximum": 1000000, "multipleOf": 4 }
+      "action": {
+       "enum": [
+        "markers",
+        "template"
+       ]
+      },
+      "style": {
+       "$ref": "#/$defs/productionId"
+      },
+      "startBeat": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1000000,
+       "multipleOf": 4
+      }
      }
     },
     {
      "type": "object",
      "additionalProperties": false,
-     "required": ["action", "groove", "trackId", "startBeat"],
+     "required": [
+      "action",
+      "groove",
+      "trackId",
+      "startBeat"
+     ],
      "properties": {
-      "action": { "const": "bass_groove" },
-      "groove": { "$ref": "#/$defs/productionId" },
-      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
-      "startBeat": { "type": "number", "minimum": 0, "maximum": 1000000, "multipleOf": 4 }
+      "action": {
+       "const": "bass_groove"
+      },
+      "groove": {
+       "$ref": "#/$defs/productionId"
+      },
+      "trackId": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1000000000
+      },
+      "startBeat": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1000000,
+       "multipleOf": 4
+      }
      }
     },
     {
      "type": "object",
      "additionalProperties": false,
-     "required": ["action", "groove", "trackId"],
+     "required": [
+      "action",
+      "groove",
+      "trackId"
+     ],
      "properties": {
-      "action": { "const": "replace_bass" },
-      "groove": { "$ref": "#/$defs/productionId" },
-      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+      "action": {
+       "const": "replace_bass"
+      },
+      "groove": {
+       "$ref": "#/$defs/productionId"
+      },
+      "trackId": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1000000000
+      }
      }
     },
     {
      "type": "object",
      "additionalProperties": false,
-     "required": ["action", "root", "scale"],
+     "required": [
+      "action",
+      "root",
+      "scale"
+     ],
      "properties": {
-      "action": { "const": "set_key" },
-      "root": { "type": "integer", "minimum": 0, "maximum": 11 },
-      "scale": { "type": "integer", "minimum": 0, "maximum": 34 }
+      "action": {
+       "const": "set_key"
+      },
+      "root": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 11
+      },
+      "scale": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 34
+      }
      }
     },
     {
      "type": "object",
      "additionalProperties": false,
-     "required": ["action", "preset", "trackId"],
+     "required": [
+      "action",
+      "preset",
+      "trackId"
+     ],
      "properties": {
-      "action": { "const": "voice_preset" },
-      "preset": { "$ref": "#/$defs/productionId" },
-      "trackId": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+      "action": {
+       "const": "voice_preset"
+      },
+      "preset": {
+       "$ref": "#/$defs/productionId"
+      },
+      "trackId": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1000000000
+      }
      }
     }
    ]
   },
-  "productionId": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" },
+  "productionId": {
+   "type": "string",
+   "pattern": "^[a-z0-9_]{1,48}$"
+  },
   "serum": {
    "type": "object",
    "additionalProperties": false,
@@ -2874,6 +3090,114 @@
       "drums",
       "slices"
      ]
+    }
+   }
+  },
+  "createProject": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "path"
+   ],
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4096
+    },
+    "tempo": {
+     "type": "number",
+     "minimum": 20,
+     "maximum": 999
+    },
+    "audioTracks": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 64
+    },
+    "midiTracks": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 64
+    },
+    "returnTracks": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 12
+    },
+    "scenes": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 128
+    }
+   }
+  },
+  "eqCurve": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "trackId",
+    "bands"
+   ],
+   "properties": {
+    "trackId": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000000
+    },
+    "deviceId": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000000
+    },
+    "bands": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 8,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "band"
+      ],
+      "properties": {
+       "band": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8
+       },
+       "enabled": {
+        "type": "boolean"
+       },
+       "type": {
+        "enum": [
+         "low_cut_48",
+         "low_cut",
+         "low_shelf",
+         "bell",
+         "notch",
+         "high_shelf",
+         "high_cut",
+         "high_cut_48"
+        ]
+       },
+       "hz": {
+        "type": "number",
+        "minimum": 10,
+        "maximum": 22000
+       },
+       "gainDb": {
+        "type": "number",
+        "minimum": -15,
+        "maximum": 15
+       },
+       "q": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 18
+       }
+      }
+     }
     }
    }
   }

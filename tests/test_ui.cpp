@@ -878,6 +878,82 @@ TEST_CASE("ui: Finder file drags show the drag label and drop audio files like b
     CHECK(drops == 5);
 }
 
+TEST_CASE("ui: Finder drags of .mid files are accepted and dropped on tracks, below them and in Session slots (UI-25c)")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    model::Song song;
+    model::Track track;
+    track.kind = model::TrackKind::Midi;
+    song.tracks = {track};
+    song.scenes = {{"Scene", -1, {}}, {"Scene 2", -1, {}}};
+    ui::UiContext ctx;
+    ctx.song = &song;
+    ctx.ioVisible = false;
+    ctx.detailVisible = false;
+    ctx.mainView = ui::MainView::Arrangement;
+    int drops = 0, droppedTrack = -2, droppedScene = -2;
+    ui::BrowserDrag payload;
+    ctx.dropBrowserItem = [&](const auto& item, int index, double, int scene) { ++drops; payload = item; droppedTrack = index; droppedScene = scene; };
+    int opens = 0;
+    ctx.openFile = [&](const std::string&) { ++opens; }; // a MIDI file never opens as a set
+    ui::MainLayout root(ctx);
+    root.setBounds({0, 0, 1200, 700});
+    root.layout();
+    std::function<ui::Widget*(ui::Widget&, const std::function<bool(ui::Widget&)>&)> find = [&](ui::Widget& w, const auto& match) -> ui::Widget* {
+        if (match(w)) return &w;
+        for (const auto& child : w.children()) if (auto* hit = find(*child, match)) return hit;
+        return nullptr;
+    };
+    auto* arrangement = dynamic_cast<ui::ArrangementView*>(find(root, [](ui::Widget& w) { return dynamic_cast<ui::ArrangementView*>(&w) != nullptr; }));
+    REQUIRE(arrangement != nullptr);
+    REQUIRE(! arrangement->lanes().empty());
+
+    const std::vector<std::string> files{"/tmp/Drop/Bass.mid", "/tmp/Drop/notes.txt", "/tmp/Drop/Chords.MIDI"};
+    CHECK(ui::RootWidget::acceptsFileDrag(files));
+    CHECK(ui::RootWidget::acceptsFileDrag({"/tmp/Drop/Groove.mid"}));
+    gfx::SkiaCanvasComponent canvas(root);
+    CHECK(canvas.isInterestedInFileDrag({"/tmp/Drop/Groove.MID"}));
+
+    const auto origin = arrangement->boundsInRoot();
+    const auto& lane = arrangement->lanes().front();
+    ui::MouseEvent onLane;
+    onLane.x = origin.x + 200; onLane.y = origin.y + lane.y + lane.h * 0.5f;
+    CHECK(root.dispatchFileDragMove(onLane.x, onLane.y, files));
+    REQUIRE(ctx.browserDrag.has_value());
+    CHECK(ctx.browserDrag->kind == ui::BrowserDrag::Kind::MidiFile);
+    CHECK(ctx.browserDrag->label == "2 files");
+    root.dispatchFileDragExit();
+
+    CHECK(root.dispatchFileDrop(onLane, files));
+    CHECK(drops == 1);
+    CHECK(droppedTrack == 0);
+    CHECK(droppedScene == -1);
+    CHECK(payload.kind == ui::BrowserDrag::Kind::MidiFile);
+    const std::vector<std::string> midiFiles{files[0], files[2]};
+    CHECK(payload.files == midiFiles);
+
+    float lanesEnd = 0;
+    for (const auto& l : arrangement->lanes()) lanesEnd = std::max(lanesEnd, l.y + l.h);
+    auto below = onLane; below.y = origin.y + lanesEnd + 40;
+    CHECK(root.dispatchFileDrop(below, {files[0]}));
+    CHECK(drops == 2);
+    CHECK(droppedTrack == -1);
+
+    // An audio file in the same drag wins (MIDI files are left out, as before).
+    CHECK(root.dispatchFileDrop(onLane, {"/tmp/Drop/Kick.wav", files[0]}));
+    CHECK(payload.kind == ui::BrowserDrag::Kind::Sample);
+
+    ctx.mainView = ui::MainView::Session;
+    root.layout();
+    ui::MouseEvent slot;
+    slot.x = 450; slot.y = 90;
+    CHECK(root.dispatchFileDrop(slot, files));
+    CHECK(payload.kind == ui::BrowserDrag::Kind::MidiFile);
+    CHECK(droppedTrack == 0);
+    CHECK(droppedScene == 1);
+    CHECK(opens == 0);
+}
+
 TEST_CASE("ui: macOS Command shortcuts work when JUCE provides no text character")
 {
     juce::ScopedJuceInitialiser_GUI gui;
