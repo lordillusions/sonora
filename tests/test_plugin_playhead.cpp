@@ -118,3 +118,63 @@ TEST_CASE("plugin play head: a plugin on the Main track hears the playing transp
     CHECK(probe->maxPlayingPpq < 10.0);
     CHECK_NEAR(*probe->last.getBpm(), 100, 1e-6);
 }
+
+namespace
+{
+// Behaves like JUCE's VST3 host (VST3PluginInstance::prepareToPlay): while active, a prepareToPlay whose rate and block
+// size equal getSampleRate()/getBlockSize() returns at once, so the plug-in keeps the rate of its last real setup.
+class RateProbe final : public juce::AudioPluginInstance
+{
+public:
+    RateProbe() : AudioPluginInstance(BusesProperties().withOutput("Out", juce::AudioChannelSet::stereo())) {}
+    bool active = false;
+    double setupRate = 0; // what the plug-in computes with
+    int setupBlock = 0, setups = 0, releases = 0;
+
+    void fillInPluginDescription(juce::PluginDescription& d) const override { d.name = "RateProbe"; d.isInstrument = true; }
+    const juce::String getName() const override { return "RateProbe"; }
+    void prepareToPlay(double rate, int block) override
+    {
+        if (active && juce::approximatelyEqual(getSampleRate(), rate) && getBlockSize() == block) return;
+        setupRate = rate; setupBlock = block; ++setups; active = true;
+        setRateAndBufferSizeDetails(rate, block);
+    }
+    void releaseResources() override { if (active) ++releases; active = false; }
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    double getTailLengthSeconds() const override { return 0; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return false; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+    void getStateInformation(juce::MemoryBlock&) override {}
+    void setStateInformation(const void*, int) override {}
+};
+} // namespace
+
+TEST_CASE("plugin device: a new device rate reaches a hosted plug-in that is already running (ENG-19)")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    auto owned = std::make_unique<RateProbe>();
+    auto* probe = owned.get();
+    plugins::PluginDevice device(std::move(owned));
+    device.prepare(44100, 512); // opened on a 44.1 kHz Bluetooth speaker
+    CHECK_NEAR(probe->setupRate, 44100, 1e-9);
+    CHECK(probe->releases == 0); // a first prepare deactivates nothing
+
+    device.prepare(48000, 512); // the speaker went off: built-in output at 48 kHz, the graph is prepared again
+    CHECK_NEAR(probe->setupRate, 48000, 1e-9); // was 44100: the plug-in played 48000/44100 fast (+1.5 semitones)
+    CHECK(probe->releases == 1);
+
+    device.prepare(48000, 1024); // a larger buffer is a new setup too
+    CHECK(probe->setupBlock == 1024);
+
+    const int setups = probe->setups, releases = probe->releases;
+    device.prepare(48000, 1024); // nothing changed: the instance stays active (no setActive, its tails keep sounding)
+    CHECK(probe->setups == setups);
+    CHECK(probe->releases == releases);
+}

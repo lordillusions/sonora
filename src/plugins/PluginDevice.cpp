@@ -191,6 +191,12 @@ void PluginDevice::prepare(double sampleRate, int maxBlockSize)
     mainInputs_ = instance_->getBusCount(true) > 0 ? instance_->getChannelCountOfBus(true, 0) : 0;
     sidechainChannels_ = instance_->getBusCount(true) >= 2 ? instance_->getChannelCountOfBus(true, 1) : 0;
 
+    // ENG-19: a new rate or block size deactivates the instance first. JUCE's VST3 host skips prepareToPlay while the
+    // instance is active and its getSampleRate() already equals the new one, which the call below makes true: after an
+    // output switch (a 44.1 kHz Bluetooth speaker off, 48 kHz built-in speakers on) Serum kept running at 44.1 kHz and
+    // played 1.5 semitones high. An unchanged rate and block keeps the instance active (no setActive, tails go on).
+    if (! juce::approximatelyEqual(instance_->getSampleRate(), sampleRate) || instance_->getBlockSize() != maxBlockSize)
+        instance_->releaseResources();
     instance_->setRateAndBufferSizeDetails(sampleRate, maxBlockSize);
     playHead_.info.sampleRate = sampleRate;
     instance_->setPlayHead(&playHead_); // before prepareToPlay: some plugins read the transport while preparing
