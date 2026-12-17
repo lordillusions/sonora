@@ -45,6 +45,8 @@ public:
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
     void mouseMagnify(const juce::MouseEvent& e, float scaleFactor) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    // UI-116: runs before the canvas's own widgets see a key (a floating editor window hands Tab to the main window).
+    std::function<bool(const juce::KeyPress&)> keyFirst;
     bool keyStateChanged(bool isKeyDown) override;
     void focusLost(FocusChangeType) override;
 

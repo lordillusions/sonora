@@ -131,6 +131,7 @@ private:
     void setTarget(int id);
     void addLane(bool allAutomated);
     void removeLane(bool andBelow);
+    void hideLane(bool andBelow);
 
     double lastCell_ = -1;
     bool drawing_ = false; // Draw Mode: dragging paints a stepped value per grid cell

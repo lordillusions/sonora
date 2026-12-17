@@ -18,7 +18,7 @@ namespace sonora::plugins
 {
 inline constexpr const char* prismPresetExtension = ".prism";
 // Open dialogs: the own format first; the other instrument presets loadPrismPreset() understands are accepted too.
-inline constexpr const char* prismPresetPatterns = "*.prism;*.SerumPreset;*.vstpreset";
+inline constexpr const char* prismPresetPatterns = "*.prism;*.SerumPreset;*.fxp;*.vstpreset";
 
 std::vector<uint8_t> encodePrismPreset(const model::Device&);
 // Restores onto a fresh SonoraWavetable model (controls the file lacks keep their defaults). `device.id` is kept.

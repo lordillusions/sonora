@@ -492,7 +492,7 @@ const char* WavetableSynth::destinationName(int destination)
     return names[std::clamp(destination, 0, NumDestinations - 1)];
 }
 
-WavetableSynth::WavetableSynth() : NativeDevice(infos()), mediaVoices_(std::make_unique<MediaVoices>())
+WavetableSynth::WavetableSynth() : NativeDevice(infos())
 {
     // This static initialization (allocation-free table storage, Fourier generation) occurs here, never in process().
     static const TableBank bank;
@@ -557,7 +557,8 @@ void WavetableSynth::reset()
 {
     clearVoices();
     monoVoice_.reset();
-    for (auto& row : *mediaVoices_) for (auto& media : row) media.reset();
+    parametersChanged.store(true, std::memory_order_release);
+    for (auto& pool : mediaVoices_) if (pool) for (auto& media : *pool) media.reset();
     bends_ = {}; pressures_ = {}; pedals_ = {};
     wheels_.fill(importedModWheel_);
     globalLfoPhase_ = {}; globalLfoValue_ = {}; processingEndLfoPhase_ = {};
@@ -732,9 +733,12 @@ bool WavetableSynth::setOscillatorMedia(int oscillator, std::shared_ptr<const Os
     if (oscillator < 0 || oscillator >= kOscillators) return false;
     // This setter runs before publication or with processing suspended. Clear raw references before
     // releasing an old owner, and reinitialize held notes at the first resumed output sample.
+    auto& pool = mediaVoices_[static_cast<size_t>(oscillator)];
+    if (media && ! pool) pool = std::make_unique<MediaVoices>();
+    if (! media) pool.reset();
     for (size_t voice = 0; voice < voices_.size(); ++voice)
     {
-        (*mediaVoices_)[voice][static_cast<size_t>(oscillator)].reset();
+        if (pool) (*pool)[voice].reset();
         voices_[voice].oscillator[static_cast<size_t>(oscillator)].mediaMode = -1;
         voices_[voice].controlCountdown = 0;
     }
@@ -903,7 +907,7 @@ void WavetableSynth::applyFxModulation(int frames)
         {
             auto& phase = fxVoice_.lfoPhase[static_cast<size_t>(l)];
             phase += lfoIncrement_[static_cast<size_t>(l)];
-            phase = choice(block_[static_cast<size_t>(lfoParam(l, Mode))], 3) == OneShot ? std::min(1.0, phase) : wrap(phase);
+            phase = oneShot_[static_cast<size_t>(l)] ? std::min(1.0, phase) : wrap(phase);
         }
         ++fxVoice_.noteSamples;
     }
@@ -1038,6 +1042,14 @@ bool WavetableSynth::auxiliaryInverted(int slot) const
 }
 void WavetableSynth::snapshot()
 {
+    // Consume the flag before reading, so a concurrent edit also reaches the following block.
+    const double tempo = std::isfinite(host_.tempo) ? std::clamp(host_.tempo, 1.0, 1000.0) : 120;
+    if (! parametersChanged.exchange(false, std::memory_order_acquire) && std::abs(snapshotTempo_ - tempo) <= 0)
+    {
+        block_[DirectGain] = getParameter(DirectGain);
+        return;
+    }
+    snapshotTempo_ = tempo;
     for (int i = 0; i < ParameterCount; ++i) block_[static_cast<size_t>(i)] = value(i);
     block_[DirectGain] = getParameter(DirectGain);
     for (int source = 0; source < kRoutingSources; ++source)
@@ -1053,7 +1065,7 @@ void WavetableSynth::snapshot()
     if (mono != monoActive_)
     {
         clearVoices(); monoVoice_.reset();
-        for (auto& row : *mediaVoices_) for (auto& media : row) media.reset();
+        for (auto& pool : mediaVoices_) if (pool) for (auto& media : *pool) media.reset();
         monoActive_ = mono;
     }
     WavetableVoiceMode::Settings voiceSettings;
@@ -1093,12 +1105,11 @@ void WavetableSynth::snapshot()
             ? customCurves_[static_cast<size_t>(l)]
             : dsp::CurveGraph::preset(choice(block_[static_cast<size_t>(lfoParam(l, Shape))], dsp::CurveGraph::kShapeCount));
         if (importedLfoProfile_) importedLfoCurves_[static_cast<size_t>(l)].prepare(curves_[static_cast<size_t>(l)]);
-        const double tempo = std::isfinite(host_.tempo) ? std::clamp(host_.tempo, 1.0, 1000.0) : 120;
+        oneShot_[static_cast<size_t>(l)] = choice(block_[static_cast<size_t>(lfoParam(l, Mode))], 3) == OneShot;
         lfoIncrement_[static_cast<size_t>(l)] = block_[static_cast<size_t>(lfoParam(l, SyncOn))] >= 0.5f
             ? tempo / (60 * sampleRate_ * divisionBeats(choice(block_[static_cast<size_t>(lfoParam(l, Division))], kLfoDivisions)))
             : block_[static_cast<size_t>(lfoParam(l, Rate))] * (block_[static_cast<size_t>(lfoRateScaleParam(l))] >= 0.5f ? 10 : 1) / sampleRate_;
     }
-    parametersChanged.store(false, std::memory_order_relaxed);
 }
 
 float WavetableSynth::randomSigned(uint32_t& seed)
@@ -1488,6 +1499,7 @@ float WavetableSynth::nextEnvelope(EnvelopeState& state, int envelope, bool rele
     };
     const float storedSustain = parameter(Sustain);
     const float sustain = importedEnvelopeProfile_ ? storedSustain * storedSustain : storedSustain;
+    if (state.stage == 5 && ! released) return state.level = sustain;
     const float startLevel = state.attackStart >= 0 ? state.attackStart
         : envelope > 0 ? block_[static_cast<size_t>(envLevelParam(envelope, false))] : 0;
     const float endLevel = envelope > 0 ? block_[static_cast<size_t>(envLevelParam(envelope, true))] : 0;
@@ -1514,7 +1526,7 @@ float WavetableSynth::nextEnvelope(EnvelopeState& state, int envelope, bool rele
             case 3: duration = parameter(Hold); state.level = 1; break;
             case 4:
                 duration = parameter(Decay);
-                state.level = 1 - (1 - sustain) * shaped(duration > 0 ? static_cast<float>(state.elapsed / duration) : 1.0f, DecayCurve);
+                state.level = sustain >= 1 ? 1 : 1 - (1 - sustain) * shaped(duration > 0 ? static_cast<float>(state.elapsed / duration) : 1.0f, DecayCurve);
                 break;
             case 5: state.level = sustain; return state.level;
             case 6:
@@ -1738,6 +1750,7 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
     for (int i = 0; i < routeCount_; ++i)
     {
         const auto& route = routes_[static_cast<size_t>(i)];
+        if (route.destination == FxParameter) continue; // applied separately on the focused FX voice
         if (route.destination >= Macro1Value && route.destination <= Macro8Value) continue;
         const float source = routeValue(voice, route);
         const auto at = static_cast<size_t>(route.destination);
@@ -1885,6 +1898,8 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
         control.distScale2 = distortionWarpScale(control.warp2, control.warpAmount2);
         for (int w = 0; w < 2; ++w)
         {
+            const int mode = w == 0 ? control.warp1 : control.warp2;
+            if (mode != FilterLpfWarp && mode != FilterHpfWarp) continue;
             const float amount = std::abs(w == 0 ? control.warpAmount1 : control.warpAmount2);
             const double hz = std::min(41.5 * std::exp2(10.0 * amount), sampleRate_ * 0.499);
             const double g = std::tan(std::numbers::pi * hz / sampleRate_);
@@ -1912,24 +1927,33 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
             : std::clamp(parameter(OscPan) + modulation[panAt], -1.0f, 1.0f);
         const auto mediaParameter = [this, o](MediaParam p) { return block_[static_cast<size_t>(mediaParam(o, p))]; };
         const int oscillatorMode = choice(mediaParameter(MediaMode), NumOscillatorModes);
-        auto& media = (*mediaVoices_)[voiceIndex][static_cast<size_t>(o)];
-        const float mediaPosition = unit(mediaParameter(MediaStartPosition) + modulation[static_cast<size_t>(Osc1MediaPosition + o)]);
-        if (control.mediaMode != oscillatorMode)
+        auto& pool = mediaVoices_[static_cast<size_t>(o)];
+        if (! pool)
         {
-            control.mediaMode = oscillatorMode; control.mediaReleased = false;
-            if (oscillatorMode == WavetableMode) media.reset();
-            else
-            {
-                media.start(oscillatorMedia_[static_cast<size_t>(o)].get(), static_cast<OscillatorMediaVoice::Mode>(oscillatorMode - 1),
-                            voice.note, voice.midiVelocity, sampleRate_, voice.noiseSeed ^ static_cast<uint32_t>(o * 0x1f123bb5));
-                control.mediaRootNote = voice.note;
-                if (mediaPosition > 0) media.seek(mediaPosition);
-            }
-            control.mediaSeekPosition = mediaPosition;
+            control.mediaMode = oscillatorMode;
+            if (oscillatorMode != WavetableMode) { control.on = false; continue; }
         }
-        else if (oscillatorMode != WavetableMode && std::abs(mediaPosition - control.mediaSeekPosition) > 1e-6f)
+        else
         {
-            media.seek(mediaPosition); control.mediaSeekPosition = mediaPosition;
+            auto& media = (*pool)[voiceIndex];
+            const float mediaPosition = unit(mediaParameter(MediaStartPosition) + modulation[static_cast<size_t>(Osc1MediaPosition + o)]);
+            if (control.mediaMode != oscillatorMode)
+            {
+                control.mediaMode = oscillatorMode; control.mediaReleased = false;
+                if (oscillatorMode == WavetableMode) media.reset();
+                else
+                {
+                    media.start(oscillatorMedia_[static_cast<size_t>(o)].get(), static_cast<OscillatorMediaVoice::Mode>(oscillatorMode - 1),
+                                voice.note, voice.midiVelocity, sampleRate_, voice.noiseSeed ^ static_cast<uint32_t>(o * 0x1f123bb5));
+                    control.mediaRootNote = voice.note;
+                    if (mediaPosition > 0) media.seek(mediaPosition);
+                }
+                control.mediaSeekPosition = mediaPosition;
+            }
+            else if (oscillatorMode != WavetableMode && std::abs(mediaPosition - control.mediaSeekPosition) > 1e-6f)
+            {
+                media.seek(mediaPosition); control.mediaSeekPosition = mediaPosition;
+            }
         }
         if (oscillatorMode != WavetableMode)
         {
@@ -1958,6 +1982,7 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
             control.mediaLeft = balanceLeft(oscPan); control.mediaRight = balanceRight(oscPan);
             continue; // One fixed media runtime per oscillator, independently of WT unison.
         }
+        if (! control.on) continue;
         double largestIncrement = 0;
         float totalWeight = 0;
         // Imported detune target (measured): Serum's 0..1 detune d (cents = 200 d^1.25) moves in the square-root domain,
@@ -2032,6 +2057,7 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
     for (int f = 0; f < kFilters; ++f)
     {
         const auto parameter = [this, f](FilterParam p) { return block_[static_cast<size_t>(filterParam(f, p))]; };
+        if (parameter(FilterOn) < .5f) { voice.filterMix[static_cast<size_t>(f)] = 0; continue; }
         const float envelope = voice.envelope[static_cast<size_t>(choice(parameter(EnvSource), kEnvelopes))].level;
         // Measured (DEV-18i): imported keytrack moves the cutoff 1 octave per octave around MIDI note 32 (native patches: 60).
         const float octaves = parameter(FilterKeytrack) * static_cast<float>(voice.note - (importedVoiceProfile_ ? kImportedKeytrackCenter : 60)) / 12
@@ -2089,6 +2115,22 @@ void WavetableSynth::updateControl(Voice& voice, int sample)
             voice.filter[static_cast<size_t>(f)][static_cast<size_t>(channel)].setup(sampleRate_, cutoff, 0.55f + res * res * 14);
             voice.filterSecond[static_cast<size_t>(f)][static_cast<size_t>(channel)].setup(sampleRate_, cutoff, 0.70710678f);
         }
+    }
+    // Oscillators reading another oscillator through a sourced warp run after their source, so they see its current sample (measured: the reference
+    // does not lag); cyclic sourcing falls back to the previous sample.
+    voice.needsSubModulator = false;
+    {
+        int count = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int o = 0; o < kOscillators; ++o)
+            {
+                const auto& control = voice.oscillator[static_cast<size_t>(o)];
+                const auto first = sourcedWarp(control.warp1), second = sourcedWarp(control.warp2);
+                if (control.on && ((first.source == 2 && first.kind > 0) || (second.source == 2 && second.kind > 0)))
+                    voice.needsSubModulator = true;
+                const bool dependent = (first.kind > 0 && first.source < 2) || (second.kind > 0 && second.source < 2);
+                if (dependent == (pass == 1)) voice.oscillatorOrder[static_cast<size_t>(count++)] = o;
+            }
     }
     voice.controlCountdown = controlPeriod;
     (void) sample;
@@ -2310,6 +2352,12 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
                                  float* directSubLeft, float* directSubRight,
                                  float* bus1Left, float* bus1Right, float* bus2Left, float* bus2Right)
 {
+    // MIDI and arpeggiator boundaries split render spans. Voices can finish here,
+    // but no new one starts until the next span. Preserve summation order.
+    std::array<Voice*, kVoices> active{};
+    int activeCount = 0;
+    for (auto& voice : voices_) if (voice.note >= 0) active[static_cast<size_t>(activeCount++)] = &voice;
+    const int noiseType = choice(block_[static_cast<size_t>(NoiseTypeParam)], NumNoiseTypes);
     const bool parallel = block_[FilterRouting] >= 0.5f;
     const bool sourceRouting = block_[SourceRoutingOn] >= .5f;
     for (int sample = from; sample < to; ++sample)
@@ -2338,15 +2386,18 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
         }
         float sumLeft = 0, sumRight = 0, subSumLeft = 0, subSumRight = 0;
         std::array<std::array<float, 2>, 2> busSum{};
-        for (auto& voice : voices_)
+        for (int index = 0; index < activeCount; ++index)
         {
+            auto& voice = *active[static_cast<size_t>(index)];
             if (voice.note < 0) continue;
+            bool gliding = false;
             if (monoActive_)
             {
                 const double previousPitch = voice.pitchNote;
                 voice.pitchNote = monoVoice_.nextPitch();
                 if (voice.controlCountdown > 0 && std::abs(voice.pitchNote - previousPitch) > 1e-12)
                 {
+                    gliding = true;
                     const double ratio = std::exp2((voice.pitchNote - previousPitch) / 12);
                     voice.subIncrement = std::min(0.45, voice.subIncrement * ratio);
                     for (auto& oscillator : voice.oscillator)
@@ -2366,7 +2417,7 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
                 if (sourceRouting && voice.released)
                     for (int o = 0; o < kOscillators && ! mediaTail; ++o)
                         mediaTail = voice.oscillator[static_cast<size_t>(o)].on && voice.oscillator[static_cast<size_t>(o)].mediaMode != WavetableMode
-                            && ! sourceRoutes_[static_cast<size_t>(o)].envelope && (*mediaVoices_)[static_cast<size_t>(&voice - voices_.data())][static_cast<size_t>(o)].active();
+                            && ! sourceRoutes_[static_cast<size_t>(o)].envelope && (*mediaVoices_[static_cast<size_t>(o)])[static_cast<size_t>(&voice - voices_.data())].active();
                 if (! mediaTail)
                 {
                     if (voice.cutHeld && voice.cutReleasedAt < 0) addSameNoteGhost(voice.note, voice.channel);
@@ -2403,37 +2454,14 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
             // FM (Sub): the oscillator's phase increment gains K |amount|^4 times the raw Sub waveform (unit level, before the amplitude envelope and
             // the Sub volume; the Sub must be on). Measured on the reference: a frequency deviation that is constant in Hz (88198 Hz per unit at amount 1; table read gain 1.00316 included in m).
             float fmSub = 0;
-            if (block_[SubOn] >= .5f)
+            if (voice.needsSubModulator && block_[SubOn] >= .5f)
             {
-                bool wanted = false;
-                for (const auto& oscillator : voice.oscillator)
-                {
-                    const auto first = sourcedWarp(oscillator.warp1), second = sourcedWarp(oscillator.warp2);
-                    wanted = wanted || (oscillator.on && ((first.source == 2 && first.kind > 0) || (second.source == 2 && second.kind > 0)));
-                }
-                if (wanted)
-                {
-                    const int wave = choice(block_[SubWave], 4);
-                    int mip = 0;
-                    while (mip < tableMips - 1 && voice.subIncrement * (tableHarmonics >> mip) > 0.45) ++mip;
-                    fmSub = tables_->sample(Basic, static_cast<float>(wave) / 3, mip, voice.subPhase) * (importedSubProfile_ && wave == 0 ? importedSubSineScale_ : 1);
-                }
+                const int wave = choice(block_[SubWave], 4);
+                int mip = 0;
+                while (mip < tableMips - 1 && voice.subIncrement * (tableHarmonics >> mip) > 0.45) ++mip;
+                fmSub = tables_->sample(Basic, static_cast<float>(wave) / 3, mip, voice.subPhase) * (importedSubProfile_ && wave == 0 ? importedSubSineScale_ : 1);
             }
-            // Oscillators reading another oscillator through a sourced warp run after their source, so they see its current sample (measured: the reference
-            // does not lag); cyclic sourcing falls back to the previous sample.
-            std::array<int, kOscillators> order{};
-            {
-                int count = 0;
-                for (int pass = 0; pass < 2; ++pass)
-                    for (int o = 0; o < kOscillators; ++o)
-                    {
-                        const auto& control = voice.oscillator[static_cast<size_t>(o)];
-                        const auto first = sourcedWarp(control.warp1), second = sourcedWarp(control.warp2);
-                        const bool dependent = (first.kind > 0 && first.source < 2) || (second.kind > 0 && second.source < 2);
-                        if (dependent == (pass == 1)) order[static_cast<size_t>(count++)] = o;
-                    }
-            }
-            for (const int o : order)
+            for (const int o : voice.oscillatorOrder)
             {
                 const auto at = static_cast<size_t>(o);
                 auto& control = voice.oscillator[at];
@@ -2469,9 +2497,12 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
                     else if (kind == 3) sourcedMultiplier *= 1 + 2 * amount * m;
                     else sourcedMultiplier *= (1 - std::abs(amount)) + 2 * amount * m;
                 }
+                const auto* custom = oscillatorTable(o, control.table);
+                const bool octaveProfile = custom != nullptr && custom->playbackProfile() != WavetableData::PlaybackProfile::Dense12;
+                const bool selectMip = gliding || voice.controlCountdown == controlPeriod - 1;
                 if (control.mediaMode != WavetableMode)
                 {
-                    auto& media = (*mediaVoices_)[voiceIndex][at];
+                    auto& media = (*mediaVoices_[at])[voiceIndex];
                     if (voice.released && ! control.mediaReleased) { media.release(); control.mediaReleased = true; }
                     auto sound = media.next(control.mediaControls);
                     for (int w = 0; w < 2; ++w)
@@ -2489,19 +2520,43 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
                     oscRight = sound.right * control.mediaRight * multiplier;
                     mono = (sound.left + sound.right) * multiplier * 0.5f;
                 }
+                else if (custom && custom->channels() == 1 && control.warp1 == WarpOff && control.warp2 == WarpOff)
+                {
+                    // A mono table can feed both pan gains directly. Keep the feedback history
+                    // even with warps off, so enabling Self PD mid-note is seamless.
+                    for (int u = 0; u < control.count; ++u)
+                    {
+                        const auto unison = static_cast<size_t>(u);
+                        auto& phase = voice.phase[at][unison];
+                        auto& transition = control.mipTransition[unison];
+                        if (octaveProfile && (selectMip || transition.current() < 0))
+                            transition.select(custom->mipForIncrement(control.increment[unison]));
+                        const float atPhase = static_cast<float>(phase);
+                        float sound = custom->sample(control.position, atPhase, octaveProfile ? transition.current() : control.mip);
+                        if (octaveProfile && transition.active())
+                        {
+                            sound = transition.blend(sound, custom->sample(control.position, atPhase, transition.previous()));
+                            transition.advance();
+                        }
+                        voice.selfFeedback[at][unison] = sound;
+                        mono += sound;
+                        oscLeft += sound * control.left[unison]; oscRight += sound * control.right[unison];
+                        phase = wrap(phase + control.increment[unison]);
+                    }
+                }
                 else for (int u = 0; u < control.count; ++u)
                 {
                     const auto unison = static_cast<size_t>(u);
                     auto& phase = voice.phase[at][unison];
-                    float warped = warpedPhase(static_cast<float>(phase), control.warp1, control.warpAmount1, modulator, importedVoiceProfile_);
-                    warped = warpedPhase(warped, control.warp2, control.warpAmount2, modulator, importedVoiceProfile_);
+                    float warped = static_cast<float>(phase);
+                    if (control.warp1 != WarpOff) warped = warpedPhase(warped, control.warp1, control.warpAmount1, modulator, importedVoiceProfile_);
+                    if (control.warp2 != WarpOff) warped = warpedPhase(warped, control.warp2, control.warpAmount2, modulator, importedVoiceProfile_);
                     if (pdCycles > 0 || pdCycles < 0) warped = static_cast<float>(wrap(static_cast<double>(warped) + pdCycles));
                     auto& feedback = voice.selfFeedback[at][unison];
                     if (selfCycles > 0 || selfCycles < 0) warped = static_cast<float>(wrap(static_cast<double>(warped) + selfCycles * feedback));
-                    const auto* custom = oscillatorTable(o, control.table);
-                    const bool octaveProfile = custom != nullptr && custom->playbackProfile() != WavetableData::PlaybackProfile::Dense12;
+
                     auto& transition = control.mipTransition[unison];
-                    if (octaveProfile) transition.select(custom->mipForIncrement(control.increment[unison] * control.bandwidthScale));
+                    if (octaveProfile && (selectMip || transition.current() < 0)) transition.select(custom->mipForIncrement(control.increment[unison] * control.bandwidthScale));
                     const int mip = octaveProfile ? transition.current() : control.mip;
                     float soundLeft = custom != nullptr ? custom->sample(control.position, warped, mip, 0)
                         : tables_->sample(control.table, control.position, control.mip, warped);
@@ -2593,7 +2648,6 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
                 retainedSubPhase_ = voice.subPhase;
                 carriedSubAge = voice.age;
             }
-            const int noiseType = choice(block_[static_cast<size_t>(NoiseTypeParam)], NumNoiseTypes);
             if (noiseType == NoiseSampleType && noiseSample_ != nullptr && block_[NoiseOn] >= .5f)
             {
                 const auto sound = voice.noiseSample.next(voice.noiseRatio);
@@ -2630,8 +2684,9 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
             if (sourceRouting)
             {
                 const auto filtered = [&](int filter, const std::array<float, 2>& input) {
-                    const float level = block_[static_cast<size_t>(filterParam(filter, FilterOn))] >= .5f
-                        ? voice.filterLevel[static_cast<size_t>(filter)] : 1;
+                    const bool on = block_[static_cast<size_t>(filterParam(filter, FilterOn))] >= .5f;
+                    if (! on && voice.filterMix[static_cast<size_t>(filter)] <= 0) return input;
+                    const float level = on ? voice.filterLevel[static_cast<size_t>(filter)] : 1;
                     return std::array<float, 2>{filterSample(voice, filter, 0, input[0]) * level,
                                               filterSample(voice, filter, 1, input[1]) * level};
                 };
@@ -2683,7 +2738,7 @@ void WavetableSynth::renderVoices(float* left, float* right, int from, int to, i
             {
                 auto& phase = voice.lfoPhase[static_cast<size_t>(l)];
                 phase += voice.lfoIncrement[static_cast<size_t>(l)];
-                if (choice(block_[static_cast<size_t>(lfoParam(l, Mode))], 3) == OneShot) phase = std::min(1.0, phase);
+                if (oneShot_[static_cast<size_t>(l)]) phase = std::min(1.0, phase);
                 else phase = wrap(phase);
             }
             ++voice.noteSamples;
@@ -2745,7 +2800,7 @@ void WavetableSynth::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& 
     {
         clearVoices();
         monoVoice_.reset();
-        for (auto& row : *mediaVoices_) for (auto& media : row) media.reset();
+        for (auto& pool : mediaVoices_) if (pool) for (auto& media : *pool) media.reset();
         resetEffects();
         activeVoiceCount_.store(0, std::memory_order_relaxed);
     }

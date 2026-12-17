@@ -62,6 +62,7 @@ public:
     uint32_t panelEdits() const { return panelEdits_.load(std::memory_order_acquire); }
     HandEdit handEdit(int index) const override;
     bool takeHandEdit(int index) override;
+    void noteHandEdit(int index, float value) override { audioProcessorParameterChanged(nullptr, index, value); }
 
     bool hasEditor() const override;
     juce::AudioPluginInstance& instance() { return *instance_; }

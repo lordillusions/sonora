@@ -1,5 +1,6 @@
 // PLG-11: Sonora Prism as a VST3 — the AudioProcessor and its editor, outside any host.
 #include "TestFramework.h"
+#include "Serum1Fixture.h"
 #include "devices/native/WavetableContent.h"
 #include "devices/native/WavetableData.h"
 #include "devices/native/WavetableSynth.h"
@@ -242,4 +243,34 @@ TEST_CASE("wavetable plugin: the editor shows the dashboard and follows instance
     CHECK(gfx::renderToPng(view, window->getWidth(), window->getHeight(), 1.0f, png.getFullPathName().toStdString()));
     p.editorBeingDeleted(editor.get()); // what a host's wrapper does
     editor.reset();
+}
+
+TEST_CASE("wavetable plugin: Serum 1 FXP opens in the editor and restores its embedded table through host state")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const auto file = juce::File::createTempFile(".fxp");
+    const auto bytes = test::serum1Fixture();
+    REQUIRE(file.replaceWithData(bytes.data(), bytes.size()));
+    plugin::WavetablePlugin original;
+    original.prepareToPlay(48000, 256);
+    std::unique_ptr<juce::AudioProcessorEditor> editor(original.createEditor());
+    auto* prism = dynamic_cast<plugin::WavetablePluginEditor*>(editor.get());
+    REQUIRE(prism);
+    prism->context().importWavetablePreset(0, 0, file.getFullPathName().toStdString(), -1, -1);
+    prism->rebuildNowIfPending();
+    CHECK(file.deleteFile());
+    REQUIRE(original.device().nativeContent);
+    CHECK(original.device().nativeContent->format == "serum1-fxp");
+    juce::MemoryBlock state;
+    original.getStateInformation(state);
+    plugin::WavetablePlugin restored;
+    restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    restored.prepareToPlay(48000, 256);
+    REQUIRE(restored.synth()->customTable(0));
+    CHECK(restored.synth()->customTable(0)->frames() == 1);
+    juce::AudioBuffer<float> audio(2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), 0);
+    restored.processBlock(audio, midi);
+    CHECK(peak(audio, 0, 256) > .001f);
 }

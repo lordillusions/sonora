@@ -427,6 +427,8 @@ private:
     static std::array<float, 2> chaosPoint(const Chaos&, int type);
     struct Voice
     {
+        std::array<int, kOscillators> oscillatorOrder{};
+        bool needsSubModulator = false;
         int note = -1, channel = 0, controlCountdown = 0, midiVelocity = 0;
         bool keyDown = false, released = false;
         uint64_t age = 0;
@@ -555,8 +557,9 @@ private:
     std::array<std::shared_ptr<const OscillatorMedia>, kOscillators> oscillatorMedia_{};
     std::shared_ptr<const OscillatorSample> noiseSample_;
     bool noiseSampleExpected_ = false;
-    using MediaVoices = std::array<std::array<OscillatorMediaVoice, kOscillators>, kVoices>;
-    std::unique_ptr<MediaVoices> mediaVoices_;
+    // Prepare a layer/grain/spectral pool only for oscillators that actually own media.
+    using MediaVoices = std::array<OscillatorMediaVoice, kVoices>;
+    std::array<std::unique_ptr<MediaVoices>, kOscillators> mediaVoices_;
     std::unique_ptr<WavetableEffects> effects_;
     std::vector<ParameterInfo> fxInfos_;
     std::vector<FxBinding> fxBindings_;
@@ -588,6 +591,8 @@ private:
     double retainedSubPhase_ = 0;
     float importedSubSineScale_ = 1;
     std::array<float, ParameterCount> block_{};
+    std::array<bool, kLfos> oneShot_{};
+    double snapshotTempo_ = 0;
     std::array<SourceRoute, kRoutingSources> sourceRoutes_{};
     std::array<dsp::CurveGraph, kLfos> curves_{};
     bool importedLfoProfile_ = false;

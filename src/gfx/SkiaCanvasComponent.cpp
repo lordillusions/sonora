@@ -293,6 +293,7 @@ void SkiaCanvasComponent::mouseMagnify(const juce::MouseEvent& e, float scaleFac
 
 bool SkiaCanvasComponent::keyPressed(const juce::KeyPress& key)
 {
+    if (keyFirst && keyFirst(key)) return true;
     ui::KeyEvent k;
     k.keyCode = key.getKeyCode();
     k.textChar = (uint32_t) key.getTextCharacter();

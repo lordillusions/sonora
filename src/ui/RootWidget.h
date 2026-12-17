@@ -50,6 +50,10 @@ public:
     Cursor cursor() const { return cursor_; }
     void refreshCursor(MouseEvent e); // re-reads cursorAt() under e (root coordinates) without a mouse move
     bool dispatchKey(const KeyEvent& k);
+    // UI-116: a key the window handles before the focused widget sees it (MainLayout: Tab switches the main view even while
+    // a text field such as the browser search has the focus). Not called while a value field, a rename or a modal panel
+    // takes every key.
+    virtual bool interceptKey(const KeyEvent&) { return false; }
     // REQ-3a: physical key presses from the window. User-rebound menu shortcuts run first (never while typing, in Settings,
     // export or a MIDI/key map mode, or for plain keys the Computer MIDI Keyboard plays); then dispatchKey. Synthetic keys
     // the menus send themselves go straight to dispatchKey, so a released default key still works from its menu item.

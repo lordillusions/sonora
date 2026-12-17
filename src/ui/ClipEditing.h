@@ -210,4 +210,51 @@ inline std::string rangeStatusText(double start, double end, int numerator, int 
          + "   Length " + formatBarBeat(end - start, numerator, denominator, true);
 }
 
+// UI-120 (owner: "select a clip and have its information in the information bar ... length, from which bar to which bar"):
+// the selected clip in the status bar, in Session View too. Arrangement clips: name, the bars they cover, start / end /
+// length (and seconds at the set's tempo), the loop inside the clip, then the notes or the sample. Session clips have no
+// place on the timeline: name, length, loop, contents. `brief` keeps only what fits a narrow window.
+inline std::string clipStatusText(const model::Clip& clip, bool arrangement, int numerator, int denominator, double tempo, bool brief = false)
+{
+    const double beatsPerBar = std::max(1, numerator) * 4.0 / std::max(1, denominator);
+    const double length = clip.currentEnd - clip.currentStart;
+    std::string text;
+    if (! brief) text = (clip.name.empty() ? std::string(clip.kind == model::Clip::Kind::Midi ? "MIDI clip" : "Audio clip") : clip.name)
+                        + (clip.disabled ? " (deactivated)" : "") + "   ";
+    if (arrangement)
+    {
+        const int first = (int) std::floor(clip.currentStart / beatsPerBar + 1e-6) + 1;
+        const int last = std::max(first, (int) std::floor((clip.currentEnd - 1e-6) / beatsPerBar) + 1);
+        if (! brief) text += first == last ? "Bar " + std::to_string(first) + "   " : "Bars " + std::to_string(first) + "-" + std::to_string(last) + "   ";
+        text += rangeStatusText(clip.currentStart, clip.currentEnd, numerator, denominator);
+    }
+    else text += "Length " + formatBarBeat(length, numerator, denominator, true);
+    if (brief) return text;
+    if (tempo > 0)
+    {
+        char seconds[32];
+        std::snprintf(seconds, sizeof(seconds), " (%.1f s)", length * 60.0 / tempo);
+        text += seconds;
+    }
+    if (clip.loop.enabled)
+        text += "   Loop " + formatBarBeat(clip.loop.loopStart, numerator, denominator, false) + "-"
+              + formatBarBeat(clip.loop.loopEnd, numerator, denominator, false);
+    if (clip.kind == model::Clip::Kind::Midi)
+        text += "   " + std::to_string(clip.notes.size()) + (clip.notes.size() == 1 ? " note" : " notes");
+    else
+    {
+        const auto& path = clip.sample.absolutePath.empty() ? clip.sample.relativePath : clip.sample.absolutePath;
+        const auto slash = path.find_last_of("/\\");
+        if (! path.empty()) text += "   " + (slash == std::string::npos ? path : path.substr(slash + 1));
+        if (clip.sampleRate > 0)
+        {
+            char rate[32];
+            std::snprintf(rate, sizeof(rate), "   %.1f kHz", clip.sampleRate / 1000.0);
+            text += rate;
+        }
+        text += clip.warped ? "   Warp on" : "   Warp off";
+    }
+    return text;
+}
+
 } // namespace sonora::ui

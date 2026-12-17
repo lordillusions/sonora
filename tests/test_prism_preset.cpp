@@ -1,5 +1,8 @@
 // UI-50: Sonora Prism's own .prism presets (plugins/PrismPreset).
 #include "TestFramework.h"
+#include "Serum1Fixture.h"
+#include "plugins/SerumPatch.h"
+#include "plugins/SerumLibrary.h"
 #include "devices/DeviceFactory.h"
 #include "devices/native/WavetableContent.h"
 #include "devices/native/WavetableData.h"
@@ -103,4 +106,61 @@ TEST_CASE("prism preset: files save and open under the file's name; damaged, for
     CHECK(! plugins::loadPrismPreset(text));
     CHECK(! plugins::loadPrismPreset(dir.getChildFile("missing.prism")));
     dir.deleteRecursively();
+}
+
+TEST_CASE("prism preset: Serum 1 FXP embeds its table and preserves controls and routing after an edit and reload")
+{
+    const auto bytes = test::serum1Fixture();
+    auto result = plugins::importSerumPatch(bytes);
+    REQUIRE(result);
+    auto& device = result.device;
+    REQUIRE(device.nativeContent);
+    CHECK(device.nativeContent->data == bytes);
+    CHECK(device.displayName == "Prism test");
+    CHECK_NEAR(parameter(device, "Osc.0/Octave"), 1, 1e-6);
+    CHECK_NEAR(parameter(device, "Osc.0/Level"), .5625, 1e-6);
+    CHECK_NEAR(parameter(device, "Mod.0/Source"), W::Env2, 1e-6);
+    CHECK_NEAR(parameter(device, "Mod.0/Destination"), W::Osc1Position, 1e-6);
+    std::string error;
+    REQUIRE(devices::storeWavetableVoiceRate(device, 1, error));
+    model::Device restored;
+    REQUIRE(plugins::decodePrismPreset(plugins::encodePrismPreset(device), restored, error));
+    auto processor = devices::createNative(restored);
+    auto* synth = dynamic_cast<W*>(processor.get());
+    REQUIRE(synth && synth->customTable(0));
+    CHECK(synth->customTable(0)->frames() == 1);
+    CHECK_NEAR(synth->customTable(0)->originalSamples()[512], plugins::serumTableGain, 1e-5);
+    CHECK(synth->requestedVoiceRateFactor() == 1);
+    synth->prepare(48000, 256);
+    juce::AudioBuffer<float> audio(2, 256);
+    audio.clear();
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), 0);
+    synth->process(audio, midi);
+    CHECK(audio.getMagnitude(0, 256) > .001f);
+}
+
+TEST_CASE("prism preset: reject unrelated FXPs, bad length, corrupt compressed state and truncation")
+{
+    const auto bytes = test::serum1Fixture();
+    for (const size_t offset : {8u, 16u, 56u, 60u})
+    {
+        auto bad = bytes;
+        bad[offset] ^= 1;
+        CHECK(! plugins::importSerumPatch(bad));
+    }
+    for (size_t length = 0; length < bytes.size(); length += 17)
+        CHECK(! plugins::importSerumPatch(std::span(bytes).first(length)));
+}
+
+TEST_CASE("prism preset: resolve a sibling library from a relocated bank and Windows-style references")
+{
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("PrismTest", "", false);
+    const auto folder = root.getChildFile("Presets/Bank/Bass");
+    const auto file = root.getChildFile("Noises/Custom/example.aif");
+    REQUIRE(folder.createDirectory().wasOk());
+    REQUIRE(file.getParentDirectory().createDirectory().wasOk());
+    REQUIRE(file.create().wasOk());
+    CHECK(plugins::serumAsset(folder.getFullPathName().toStdString(), "Noises\\Custom\\example.aif", "Noises") == file);
+    CHECK(root.deleteRecursively());
 }

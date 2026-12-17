@@ -105,6 +105,10 @@ bool automationOverridden(const EngineGraph& graph);
 void reEnableAutomation(EngineGraph& graph);
 // The same for one track, optionally one control key.
 void reEnableAutomation(EngineGraph& graph, int controlIndex, int key = -1);
+// UI-118: a device switched back on takes its parameter lanes back (owner: "when you enable again, the automation keeps
+// disabled"), so its automation plays again whatever made it let go while the device was off. Its own On lane stays
+// overridden when it was: the hand just chose the device's state. Message thread.
+void reEnableDeviceAutomation(EngineGraph& graph, int controlIndex, int deviceSlot);
 
 // A clip envelope (ALS-9): follows its lane (in clip beats) while the clip plays and puts the
 // parameter back to `baseValue` when the clip stops.

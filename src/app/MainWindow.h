@@ -24,6 +24,9 @@ public:
     ~MainWindow() override;
 
     void closeButtonPressed() override;
+    // UI-116: keys that reach the window itself (no component has the keyboard focus, or a dock's text field left the key
+    // unused) go to the canvas; JUCE would otherwise spend Tab on moving the focus.
+    bool keyPressed(const juce::KeyPress& key) override;
     void toggleAssistant();
     void showChat(bool visible); // COL-9: the Session Chat dock
 

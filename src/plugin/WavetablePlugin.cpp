@@ -41,7 +41,6 @@ WavetablePlugin::WavetablePlugin()
         reported_[(size_t) i].store(owned_->getParameter(i));
         addParameter(parameter.release());
     }
-    startTimerHz(20);
 }
 
 WavetablePlugin::~WavetablePlugin()
@@ -79,6 +78,7 @@ void WavetablePlugin::installSynth(std::unique_ptr<devices::WavetableSynth> next
     if (onSynthReplaced) onSynthReplaced();
     setLatencySamples(owned_->latencySamples());
     quietReport_ = true;
+    if (! isTimerRunning()) startTimerHz(20);
 }
 
 void WavetablePlugin::captureState()
@@ -116,7 +116,12 @@ void WavetablePlugin::setParameterValue(int index, float plainValue)
 
 void WavetablePlugin::timerCallback()
 {
-    if (getActiveEditor() == nullptr) releaseRetired();
+    // Flush the last gesture or preset restore, then stop polling every control on closed instances.
+    if (! onSynthReplaced)
+    {
+        stopTimer();
+        releaseRetired();
+    }
     reportEditorChanges();
 }
 
@@ -196,6 +201,7 @@ void WavetablePlugin::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBu
 
 juce::AudioProcessorEditor* WavetablePlugin::createEditor()
 {
+    startTimerHz(20);
     return new WavetablePluginEditor(*this);
 }
 

@@ -8,6 +8,7 @@
 #include "io/als/AlsTemplates.h"
 #include "io/als/AlsWriter.h"
 #include "plugins/SerumPatch.h"
+#include "plugins/PrismPreset.h"
 #include "plugins/Vst3PresetBuilder.h"
 
 #include <juce_events/juce_events.h>
@@ -36,7 +37,7 @@ bool read(const juce::File& file, std::vector<uint8_t>& data)
     const auto* begin = static_cast<const uint8_t*>(bytes.getData());
     data.assign(begin, begin + bytes.getSize()); return true;
 }
-juce::File path(const char* value) { return juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(value)); }
+juce::File path(const char* value) { return juce::File::getCurrentWorkingDirectory().getChildFile(juce::String::fromUTF8(value)); }
 bool wav(const juce::File& file, const juce::AudioBuffer<float>& audio)
 {
     if (! file.getParentDirectory().createDirectory()) return false;
@@ -56,11 +57,11 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::fprintf(stderr, "usage: native_wavetable_probe <SerumPreset|vstpreset|component.bin|-> [--controller f] [--set native-id=plain] [--note N] [--velocity N] [--voice-rate-factor 1|2] [--wavetable-profile dense12|octave16] [--render-samples 48000..480000] [--note-off sample] [--midi-event sample:hex ...] [--out f.wav] [--json report.json] [--save-set f.als]\n");
+        std::fprintf(stderr, "usage: native_wavetable_probe <fxp|SerumPreset|vstpreset|component.bin|-> [--controller f] [--set native-id=plain] [--note N] [--velocity N] [--voice-rate-factor 1|2] [--wavetable-profile dense12|octave16] [--render-samples 48000..480000] [--note-off sample] [--midi-event sample:hex ...] [--out f.wav] [--json report.json] [--save-set f.als] [--save-prism f.prism]\n");
         return 2;
     }
     juce::ScopedJuceInitialiser_GUI init;
-    juce::File out, report, controllerFile, setFile;
+    juce::File out, report, controllerFile, setFile, prismFile;
     std::vector<std::pair<std::string, float>> edits;
     int note = 60, velocity = 100;
     int voiceRateOverride = 0, tableProfileOverride = -1;
@@ -70,12 +71,13 @@ int main(int argc, char** argv)
     for (int i = 2; i < argc; ++i)
     {
         const std::string a = argv[i];
-        if ((a == "--out" || a == "--json" || a == "--controller" || a == "--save-set") && i + 1 < argc)
+        if ((a == "--out" || a == "--json" || a == "--controller" || a == "--save-set" || a == "--save-prism") && i + 1 < argc)
         {
             const auto file = path(argv[++i]);
             if (a == "--out") out = file;
             else if (a == "--json") report = file;
             else if (a == "--controller") controllerFile = file;
+            else if (a == "--save-prism") prismFile = file;
             else setFile = file;
         }
         else if ((a == "--note" || a == "--velocity") && i + 1 < argc)
@@ -216,6 +218,12 @@ int main(int argc, char** argv)
     }
     if (out != juce::File() && ! wav(out, output)) return 1;
     devices::captureDeviceState(device, synth.get());
+    if (prismFile != juce::File())
+    {
+        std::string error;
+        if (! plugins::savePrismPreset(device, prismFile, error))
+        { std::fprintf(stderr, "Cannot save Prism verification preset: %s\n", error.c_str()); return 1; }
+    }
     if (setFile != juce::File())
     {
         auto dom = io::createNewSetDom(); auto song = io::parseAls(*dom, {});

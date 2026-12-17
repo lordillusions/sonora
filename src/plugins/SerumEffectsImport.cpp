@@ -1,4 +1,5 @@
 #include "plugins/SerumEffectsImport.h"
+#include "plugins/SerumLibrary.h"
 
 #include "dsp/LadderFilter.h"
 #include "devices/native/SerumDistortion.h"
@@ -451,9 +452,7 @@ struct Parser
             const auto root = juce::File::isAbsolutePath(origin) ? juce::File(origin) : juce::File::getCurrentWorkingDirectory().getChildFile(origin);
             roots.add(root); roots.add(root.getChildFile("Impulses"));
         }
-        roots.add(juce::File("/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Impulses"));
-        roots.add(juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Library/Audio/Presets/Xfer Records/Serum 2 Presets/Impulses"));
-        roots.add(juce::File("/Library/Audio/Presets/Xfer Records/Serum Presets/Impulses"));
+        for (const auto& root : serumLibraryRoots()) roots.add(root.getChildFile("Impulses"));
         for (const auto& root : roots)
         {
             const auto candidate = root.getChildFile(path);

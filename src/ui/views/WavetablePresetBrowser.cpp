@@ -26,6 +26,15 @@ void WavetablePresetBrowser::setLibrary(std::shared_ptr<const Library> items, st
 {
     items_ = items ? std::move(items) : std::make_shared<Library>();
     banks_ = plugins::serumLibraryBanks(*items_);
+    bankCounts_.clear();
+    groupCounts_.clear();
+    for (const auto& item : *items_)
+    {
+        const auto bank = plugins::serumLibraryBank(item);
+        ++bankCounts_[bank];
+        ++groupCounts_[{bank, plugins::serumLibraryGroup(item)}];
+    }
+    refreshSelection();
     for (auto& bank : bankFolders)
         if (std::find(banks_.begin(), banks_.end(), bank) == banks_.end()) banks_.push_back(std::move(bank));
     // Named banks in natural order; the unnamed bank of loose files last.
@@ -57,6 +66,7 @@ WavetablePresetBrowser::State WavetablePresetBrowser::initialState() const
 void WavetablePresetBrowser::restore(State state)
 {
     state_ = std::move(state);
+    refreshSelection();
     revealPending_ = height() <= 0;
     if (! revealPending_) keepSelectionVisible(true);
     repaint();
@@ -66,28 +76,31 @@ void WavetablePresetBrowser::layout()
     if (revealPending_ && height() > 0) { revealPending_ = false; keepSelectionVisible(true); }
 }
 
-std::vector<std::string> WavetablePresetBrowser::groups() const { return plugins::serumLibraryGroups(*items_, state_.bank); }
-std::vector<int> WavetablePresetBrowser::visiblePresets() const
+void WavetablePresetBrowser::refreshSelection()
 {
-    return plugins::serumLibraryFilter(*items_, state_.bank, state_.group, state_.query);
+    groups_ = plugins::serumLibraryGroups(*items_, state_.bank);
+    matches_ = plugins::serumLibraryFilter(*items_, state_.bank, state_.group, state_.query);
 }
+std::vector<std::string> WavetablePresetBrowser::groups() const { return groups_; }
+std::vector<int> WavetablePresetBrowser::visiblePresets() const { return matches_; }
 
 void WavetablePresetBrowser::setQuery(std::string query)
 {
     if (query == state_.query) return;
     state_.query = std::move(query);
+    refreshSelection();
     state_.presetScroll = 0;
     keepSelectionVisible();
     repaint();
 }
 void WavetablePresetBrowser::selectBank(const std::string& bank)
 {
-    if (bank != state_.bank) { state_.bank = bank; state_.group.reset(); state_.groupScroll = state_.presetScroll = 0; }
+    if (bank != state_.bank) { state_.bank = bank; state_.group.reset(); state_.groupScroll = state_.presetScroll = 0; refreshSelection(); }
     repaint();
 }
 void WavetablePresetBrowser::selectGroup(std::optional<std::string> group)
 {
-    if (group != state_.group) { state_.group = std::move(group); state_.presetScroll = 0; }
+    if (group != state_.group) { state_.group = std::move(group); state_.presetScroll = 0; refreshSelection(); }
     repaint();
 }
 
@@ -169,7 +182,7 @@ void WavetablePresetBrowser::paint(SkCanvas& canvas, const Theme&)
         paint::line(canvas, c.x, c.y, c.right(), c.bottom(), kDim, 1.4f);
         paint::line(canvas, c.right(), c.y, c.x, c.bottom(), kDim, 1.4f);
     }
-    const auto presets = visiblePresets();
+    const auto& presets = matches_;
     paint::text(canvas, std::to_string(presets.size()) + (presets.size() == 1 ? " preset" : " presets"),
                 {field.right() + 10, 0, closeCell().x - field.right() - 16, kTop}, kDim, 10, Align::Right);
     {
@@ -200,7 +213,7 @@ void WavetablePresetBrowser::paint(SkCanvas& canvas, const Theme&)
     canvas.save(); canvas.clipRect(banks.sk());
     for (size_t i = 0; i < banks_.size(); ++i)
     {
-        const auto count = plugins::serumLibraryFilter(*items_, banks_[i], std::nullopt, "").size();
+        const auto count = bankCounts_[banks_[i]];
         row(canvas, bankCell((int) i), banks, bankLabel(banks_[i]), std::to_string(count), banks_[i] == state_.bank, false);
     }
     canvas.restore();
@@ -209,12 +222,12 @@ void WavetablePresetBrowser::paint(SkCanvas& canvas, const Theme&)
     const auto groupArea = groupList();
     column(groupArea, "GROUP", nullptr);
     canvas.save(); canvas.clipRect(groupArea.sk());
-    const auto groupNames = groups();
-    row(canvas, groupCell(0), groupArea, "All", std::to_string(plugins::serumLibraryFilter(*items_, state_.bank, std::nullopt, "").size()),
+    const auto& groupNames = groups_;
+    row(canvas, groupCell(0), groupArea, "All", std::to_string(bankCounts_[state_.bank]),
         ! state_.group.has_value(), false);
     for (size_t i = 0; i < groupNames.size(); ++i)
         row(canvas, groupCell((int) i + 1), groupArea, groupLabel(groupNames[i]),
-            std::to_string(plugins::serumLibraryFilter(*items_, state_.bank, groupNames[i], "").size()), state_.group == groupNames[i], false);
+            std::to_string(groupCounts_[{state_.bank, groupNames[i]}]), state_.group == groupNames[i], false);
     canvas.restore();
 
     // Presets: name, then the folder below the bank; the loaded one in cyan, the cursor raised.
@@ -222,10 +235,11 @@ void WavetablePresetBrowser::paint(SkCanvas& canvas, const Theme&)
     column(list, "NAME", "FOLDER");
     canvas.save(); canvas.clipRect(list.sk());
     const float nameWidth = std::max(80.0f, list.w * 0.58f);
-    for (size_t i = 0; i < presets.size(); ++i)
+    const auto first = static_cast<size_t>(std::max(0.0f, state_.presetScroll / kRow));
+    for (size_t i = first; i < presets.size(); ++i)
     {
         const auto cell = presetRowCell((int) i);
-        if (cell.bottom() <= list.y || cell.y >= list.bottom()) continue;
+        if (cell.y >= list.bottom()) break;
         const auto& item = items_->at((size_t) presets[i]);
         const bool loaded = item.path == current_, cursor = presets[i] == state_.selected;
         if (cursor) paint::fill(canvas, cell.reduced(1, 0.5f), state_.focused ? kSelection : kRaised);
@@ -269,7 +283,7 @@ void WavetablePresetBrowser::mouseDown(const MouseEvent& event)
     }
     if (presetList().contains(event.x, event.y))
     {
-        const auto presets = visiblePresets();
+        const auto& presets = matches_;
         for (size_t i = 0; i < presets.size(); ++i)
             if (presetRowCell((int) i).contains(event.x, event.y)) { load(presets[i]); return; } // `this` may be gone
     }
@@ -281,7 +295,7 @@ void WavetablePresetBrowser::mouseDoubleClick(const MouseEvent& event)
     // The first click already loaded the row, possibly in a previous instance of this widget; the second one closes.
     if (presetList().contains(event.x, event.y))
     {
-        const auto presets = visiblePresets();
+        const auto& presets = matches_;
         for (size_t i = 0; i < presets.size(); ++i)
             if (presetRowCell((int) i).contains(event.x, event.y))
             {
@@ -318,7 +332,7 @@ bool WavetablePresetBrowser::keyPressed(const KeyEvent& key)
     }
     if (key.keyCode == juce::KeyPress::returnKey)
     {
-        const auto presets = visiblePresets();
+        const auto& presets = matches_;
         if (state_.selected >= 0 && std::find(presets.begin(), presets.end(), state_.selected) != presets.end()
             && items_->at((size_t) state_.selected).path != current_)
         { load(state_.selected); return true; }
@@ -354,7 +368,7 @@ bool WavetablePresetBrowser::keyPressed(const KeyEvent& key)
 
 void WavetablePresetBrowser::moveSelection(int delta)
 {
-    const auto presets = visiblePresets();
+    const auto& presets = matches_;
     if (presets.empty()) return;
     const auto found = std::find(presets.begin(), presets.end(), state_.selected);
     int position = found == presets.end() ? (delta > 0 ? 0 : (int) presets.size() - 1) : (int) (found - presets.begin()) + delta;
@@ -364,7 +378,7 @@ void WavetablePresetBrowser::moveSelection(int delta)
 
 void WavetablePresetBrowser::keepSelectionVisible(bool centre)
 {
-    const auto presets = visiblePresets();
+    const auto& presets = matches_;
     const auto found = std::find(presets.begin(), presets.end(), state_.selected);
     const auto list = presetList();
     if (found != presets.end() && list.h > 0)

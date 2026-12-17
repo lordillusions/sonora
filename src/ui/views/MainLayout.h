@@ -43,6 +43,7 @@ public:
     void paint(SkCanvas& c, const Theme& t) override;
     void paintOverChildren(SkCanvas& c, const Theme& t) override;
     bool keyPressed(const KeyEvent& k) override;
+    bool interceptKey(const KeyEvent& k) override;
     void tick() override;
 
 private:

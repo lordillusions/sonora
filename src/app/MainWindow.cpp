@@ -403,6 +403,14 @@ void MainWindow::refreshChat()
                        + (people == 1 ? " person" : " people"));
 }
 
+bool MainWindow::keyPressed(const juce::KeyPress& key)
+{
+    if (canvas_ == nullptr || canvas_->hasKeyboardFocus(true)) return false; // the canvas already had it
+    const bool used = canvas_->keyPressed(key);
+    if (used && juce::Component::getCurrentlyFocusedComponent() == nullptr) canvas_->grabKeyboardFocus();
+    return used;
+}
+
 void MainWindow::closeButtonPressed()
 {
     juce::JUCEApplication::getInstance()->systemRequestedQuit();
@@ -498,7 +506,7 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
                       && ui.selectedTrack < ui.numTracks() + ui.numReturns()
                       && ! ui.recording && ! ui.recordingRequested));
         m.addItem(SplitClip, "Split Clip    (Cmd+E)", loaded && ui.mainView == ui::MainView::Arrangement && ! ui.clipEditorFocused && ! ui.recording && ! ui.recordingRequested);
-        m.addItem(ToggleClipActive, "Activate/Deactivate Clip(s)    (0)", hasClip);
+        m.addItem(ToggleClipActive, "Activate/Deactivate Clip(s)    (0)", hasClip || (loaded && ! ui::selectedClipLocations(ui).empty()));
         m.addItem(SelectAll, "Select All    (Cmd+A)", loaded);
         m.addItem(InvertNotes, "Invert Selection    (Shift+Cmd+A)", noteEditor);
         unavailable(m, {"Select Loop"});
@@ -1031,8 +1039,7 @@ void MainWindow::menuItemSelected(int itemId, int)
             break;
         case ToggleClipActive:
             if (dynamic_cast<ui::PianoRoll*>(layout_->keyboardFocus())) { key('0'); break; }
-            if (const auto* clip = ui.selectedClip(); clip && ui.applyEdit)
-            { auto changed = *clip; changed.disabled = ! changed.disabled; ui.applyEdit(model::modifyClip(*ui.song, ui.selectedClipLocation(), std::move(changed), "Activate/Deactivate Clip")); }
+            ui::toggleClipsActive(ui, ui::selectedClipLocations(ui)); // UI-117: every selected clip
             break;
         case SoloTrack:
             if (ui.controls && ui.selectedTrack >= 0 && (size_t) ui.selectedTrack < ui.controls->size())

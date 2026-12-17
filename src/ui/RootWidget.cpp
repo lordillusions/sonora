@@ -400,6 +400,7 @@ bool RootWidget::dispatchKey(const KeyEvent& k)
     }
     // Modal preferences and MIDI mapping own input before an editor beneath the overlay.
     if (ctx_.preferencesOpen || ctx_.exportOpen || ctx_.collabOpen || ctx_.midiMapMode || ctx_.keyMapMode) return keyPressed(k);
+    if (interceptKey(k)) { markDirty(); return true; }
     if (isAlive(keyboardFocus_))
     {
         bool shown = true;

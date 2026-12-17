@@ -21,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -120,6 +121,7 @@ private:
 
     mutable std::mutex mappingMutex_;
     std::vector<Mapping> mappings_;
+    std::map<int, EncoderDetector> encoders_; // MIDI-11: per (channel, CC) of a mapped knob, under mappingMutex_
     std::atomic<bool> learning_{false};
     ControlTarget learnTarget_;
     struct RemoteHold { Mapping mapping; uint32_t port = 0; bool released = false; };

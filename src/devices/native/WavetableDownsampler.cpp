@@ -57,6 +57,13 @@ void WavetableDownsampler::processFrame(const Frame& first, const Frame& second,
             output[lane] = 0;
             continue;
         }
+        // Untouched buses are identically zero. Once excited, keep processing the
+        // full IIR history, even during silence and routing changes.
+        if (! state.started)
+        {
+            if (std::abs(a) + std::abs(b) <= 0) { output[lane] = 0; continue; }
+            state.started = true;
+        }
         for (size_t stage = 0; stage < poleCount / 2; ++stage)
         {
             auto& left = state.first[stage];

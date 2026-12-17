@@ -362,6 +362,7 @@ private:
     void commitPendingWrite();
     void publishCapturePreview(const engine::EngineGraph&);
     engine::AutomationCapture automationCapture_;
+    std::optional<midi::ControlTarget> lastOverrideNotice_; // UI-118: the mapped control the status bar last warned about
     bool automationRecording_ = false, automationOnly_ = false; // automationOnly_: recording without any armed track
     double lastAutomationBeat_ = 0.0;
     struct AutomationPoller : juce::Timer

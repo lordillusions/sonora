@@ -371,9 +371,26 @@ void AutomationEditor::addLane(bool allAutomated)
     if (ctx().layoutChanged) ctx().layoutChanged();
 }
 
-// Live's lane hide button: hides this lane (its envelope keeps playing). Cmd: this lane and every lane below it. Hiding the
-// track's last lane hides its automation.
+// The lane's "-" button. UI-118 (owner: "click the - to fully delete an automation channel ... it comes back"): the reference
+// only hides the lane, so its envelope kept playing and Show Automation brought it back. A click deletes the lane's
+// automation (one undo step) and hides the lane; Cmd hides this lane and every lane below without deleting anything, the
+// reference's fold. Hiding the track's last lane hides its automation.
 void AutomationEditor::removeLane(bool andBelow)
+{
+    auto& c = ctx();
+    std::optional<model::EditCommand> remove;
+    if (! andBelow && c.song != nullptr && c.applyEdit && ! c.recording && ! c.recordingRequested && isAutomated(c, track_, targetId_))
+        if (auto edit = model::clearAutomation(*c.song, track_, targetId_); edit.apply) remove = std::move(edit);
+    if (remove && selectionHere()) clearSelection();
+    hideLane(andBelow);
+    if (remove)
+    {
+        c.applyEdit(std::move(*remove)); // last: the edit may rebuild the lanes and this editor
+        c.statusText = "Automation deleted (Cmd+Z brings it back; Cmd-click - only hides lanes)";
+    }
+}
+
+void AutomationEditor::hideLane(bool andBelow)
 {
     auto& lanes = ctx().automationLaneTargets[track_];
     if (lanes.empty()) lanes.push_back(targetId_);
@@ -493,6 +510,11 @@ void AutomationEditor::paint(SkCanvas& c, const Theme& t)
     const bool overridden = target.overrideKey >= 0 && ctx().controls && (size_t) track_ < ctx().controls->size()
                             && engine::isAutomationOverridden((*ctx().controls)[(size_t) track_], target.overrideKey);
     const auto ink = writing ? t.color("ChosenRecord") : overridden ? t.color("AutomationDisabled") : t.color("AutomationColor");
+    // UI-118 (owner: "why the autofilter automation became disabled? ... it isn't working"): say why it is grey and how to
+    // give it back. A mapped MIDI knob counts as a hand: any message from it takes the parameter, as in the reference.
+    if (overridden && ! writing && isAutomated(ctx(), track_, target.id) && r.w > 160)
+        paint::text(c, "Overridden by a mouse or MIDI move. Re-Enable Automation (the arrow in the top bar, or right-click) brings it back",
+                    {6, 4, r.w - 12, 14}, paint::withAlpha(SK_ColorWHITE, 200), t.metrics.smallFontSize);
     if (! writing && ! dragging_ && ! drawing_ && ! (moved_ && gesture_ != Gesture::None && gesture_ != Gesture::Range)
         && ! isAutomated(ctx(), track_, target.id))
     {
@@ -629,6 +651,8 @@ void AutomationEditor::paint(SkCanvas& c, const Theme& t)
     }
     char range[64];
     std::snprintf(range, sizeof(range), "%.3g .. %.3g", target.min, target.max);
+    if (target.law == model::AutomationLaw::Log) // UI-118: "20 Hz .. 20.0 kHz", not "20 .. 2e+04"
+        std::snprintf(range, sizeof(range), "%s .. %s", formatValue(target, target.min).c_str(), formatValue(target, target.max).c_str());
     if (target.name == "Track Volume" && target.group == "Mixer") std::snprintf(range, sizeof(range), "-\xE2\x88\x9E .. +6 dB");
     else if (target.name == "Track Panning" && target.group == "Mixer") std::snprintf(range, sizeof(range), "50L .. C .. 50R");
     else if (target.eventType == "BoolEvent") std::snprintf(range, sizeof(range), "Off / On");

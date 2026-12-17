@@ -894,6 +894,7 @@ struct UiContext
     model::EnvelopeClip automationClipboard;
     // Re-enables one overridden control (its lane takes it back), as the control's context menu does in the reference.
     std::function<void(int track, int overrideKey)> reEnableControl;
+    std::function<void(int track, int deviceSlot)> reEnableDevice; // UI-118: a device switched back on takes its lanes back
     bool computerKeyboard = false;   // the letter keys play the armed MIDI tracks (A W S E D F T G Y H U J K), Z/X octave, C/V velocity
     int computerKeyboardOctave = 3;  // octave of the key "A" (Live names MIDI note 60 "C3")
     int computerKeyboardVelocity = 100;

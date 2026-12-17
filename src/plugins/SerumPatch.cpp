@@ -1,4 +1,5 @@
 #include "plugins/SerumPatch.h"
+#include "plugins/Serum1.h"
 
 #include "dsp/LadderFilter.h"
 #include "plugins/SerumEffectsImport.h"
@@ -104,31 +105,7 @@ std::string warpLabel(const std::string& name)
 }
 juce::File resolveAsset(const model::NativeContent& content, const std::string& reference, const char* folder = "Tables")
 {
-    if (juce::File::isAbsolutePath(juce::String(reference)))
-    {
-        const juce::File file{juce::String(reference)};
-        if (file.existsAsFile()) return file;
-    }
-    auto relative = juce::String(reference).replaceCharacter('\\', '/');
-    while (relative.startsWithChar('/')) relative = relative.substring(1);
-    juce::Array<juce::File> roots;
-    if (! content.sourceDirectory.empty()) roots.add(juce::File(juce::String(content.sourceDirectory)));
-    roots.add(juce::File("/Library/Audio/Presets/Xfer Records/Serum 2 Presets").getChildFile(folder));
-    roots.add(juce::File::getSpecialLocation(juce::File::userHomeDirectory)
-              .getChildFile("Library/Audio/Presets/Xfer Records/Serum 2 Presets").getChildFile(folder));
-    roots.add(juce::File("/Library/Audio/Presets/Xfer Records/Serum Presets").getChildFile(folder));
-    if (std::string_view(folder) == "Noises")
-    {
-        roots.add(juce::File("/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Samples/Factory Non-Tonal/Noises"));
-        roots.add(juce::File::getSpecialLocation(juce::File::userHomeDirectory)
-            .getChildFile("Library/Audio/Presets/Xfer Records/Serum 2 Presets/Samples/Factory Non-Tonal/Noises"));
-    }
-    for (const auto& root : roots)
-    {
-        const auto candidate = root.getChildFile(relative);
-        if (candidate.existsAsFile()) return candidate;
-    }
-    return {};
+    return serumAsset(content.sourceDirectory, reference, folder);
 }
 bool lfoCurve(const SerumValue* value, dsp::CurveGraph& output)
 {
@@ -369,6 +346,7 @@ const SerumValue* oscillatorAsset(const SerumValue* group, int mode, int index)
 
 void prepareSerumAssets(W& synth, const model::NativeContent& content, std::vector<std::string>& warnings)
 {
+    if (content.format == "serum1-fxp") { prepareSerum1(synth, content, warnings); return; }
     const auto decoded = decode(content);
     if (! decoded) { warnings.push_back(decoded.error); return; }
     const auto& root = decoded.state->root();
@@ -387,7 +365,6 @@ void prepareSerumAssets(W& synth, const model::NativeContent& content, std::vect
     synth.setVoiceRateFactor(2);
     if (! synth.setImportedMasterLevel(plain(root.find("Global0"), "kParamMasterVolume", 0.25)))
         warnings.push_back("Invalid imported master level");
-    std::map<std::string, std::shared_ptr<const devices::WavetableData>> cache;
     for (int oscillator = 0; oscillator < W::kOscillators; ++oscillator)
     {
         const auto* group = root.find("Oscillator" + std::to_string(oscillator));
@@ -414,9 +391,10 @@ void prepareSerumAssets(W& synth, const model::NativeContent& content, std::vect
                 const auto embedded = text(child(asset, "embedded_sfz"));
                 if (! embedded.empty())
                 {
+                    const auto roots = serumLibraryRoots();
+                    const auto base = roots.empty() ? juce::File::getCurrentWorkingDirectory() : roots.front();
                     const auto directory = file.existsAsFile() ? file.getParentDirectory()
-                        : juce::File("/Library/Audio/Presets/Xfer Records/Serum 2 Presets/Multisamples")
-                              .getChildFile(juce::String(reference)).getParentDirectory();
+                        : base.getChildFile("Multisamples").getChildFile(juce::String(reference)).getParentDirectory();
                     media = devices::OscillatorMedia::fromSfzText(embedded, directory, "Imported Multisample", true);
                     if (! file.existsAsFile()) warnings.push_back("Embedded SFZ references require their external sample files");
                 }
@@ -485,17 +463,7 @@ void prepareSerumAssets(W& synth, const model::NativeContent& content, std::vect
             const auto reference = text(child(table, "pathToWT"), text(child(table, "relativePathToWT"), "S2 Tables/Default Shapes.wav"));
             const auto file = resolveAsset(content, reference);
             if (! file.existsAsFile()) { warnings.push_back("Wavetable not found: " + reference); continue; }
-            const auto path = file.getFullPathName().toStdString();
-            const auto found = cache.find(path);
-            if (found != cache.end()) loaded.data = found->second;
-            else
-            {
-                // A file without the Serum chunk keeps the crossfade (unmeasured).
-                const auto flag = serumTableFlag(file);
-                loaded = devices::WavetableData::fromFile(file, 2048, devices::WavetableData::PlaybackProfile::Octave16Approx,
-                    {flag == 0 ? devices::WavetableFrameLayout::Steps : devices::WavetableFrameLayout::Interpolated256, serumTableGain, true});
-                if (loaded) cache[path] = loaded.data;
-            }
+            loaded = serumOscillatorTable(file);
         }
         if (! loaded) { warnings.push_back(loaded.error); continue; }
         synth.setCustomTable(oscillator, loaded.data);
@@ -606,6 +574,8 @@ void prepareSerumAssets(W& synth, const model::NativeContent& content, std::vect
 SerumPatchResult importSerumPatch(std::span<const uint8_t> bytes, const std::string& sourceDirectory,
                                 std::span<const uint8_t> controller)
 {
+    if (bytes.size() >= 4 && std::memcmp(bytes.data(), "CcnK", 4) == 0 && controller.empty())
+        return importSerum1(bytes, sourceDirectory);
     SerumPatchResult result;
     auto decoded = decodeSerumState(bytes);
     std::string format = "serum2-xferjson";

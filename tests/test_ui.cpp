@@ -929,6 +929,7 @@ TEST_CASE("session piano roll: selection does not launch, edits save undo redo a
     juce::TemporaryFile image(".png");
     REQUIRE(gfx::renderToPng(root, 1200, 700, 1, image.getFile().getFullPathName().toStdString()));
     auto* piano = findRoll(root); REQUIRE(piano); piano->view.pixelsPerBeat = 40; // exercise gestures at a manually selected zoom
+    piano->view.topPitch = 64; // and scroll: the row of pitch 64 at the top
     const float notesTop = 700 - metrics.statusBarHeight - metrics.detailHeight + 22 + findRoll(root)->noteAreaBounds().y;
     const float notesLeft = [&] { auto* r = findRoll(root); return r ? r->boundsInRoot().x + r->noteAreaBounds().x : 0.0f; }();
     auto note = [&](double beat, int pitch, int clicks = 1) { return mouse(notesLeft + (float) beat * 40, notesTop + (float) (64 - pitch) * 11 + 5, clicks); };
@@ -1326,7 +1327,7 @@ TEST_CASE("take editors: MIDI and audio property gestures edit their selected la
     const float notesTop = 700 - metrics.statusBarHeight - metrics.detailHeight + 22 + findRoll(root)->noteAreaBounds().y;
     const float notesLeft = [&] { auto* r = findRoll(root); return r ? r->boundsInRoot().x + r->noteAreaBounds().x : 0.0f; }();
     const float noteY = notesTop + 4 * 11 + 5;
-    auto* piano = findRoll(root); REQUIRE(piano); piano->view.pixelsPerBeat = 40;
+    auto* piano = findRoll(root); REQUIRE(piano); piano->view.pixelsPerBeat = 40; piano->view.topPitch = 69; // pitch 69 at the top (the note, 65, four rows down)
     root.dispatchMouseDown(mouse(notesLeft + 0.9f * 40, noteY));
     root.dispatchMouseDrag(mouse(notesLeft + 1.9f * 40, noteY - 11));
     root.dispatchMouseUp(mouse(notesLeft + 1.9f * 40, noteY - 11));

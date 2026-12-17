@@ -102,6 +102,9 @@ public:
         view_.onTitleChanged = [this](const std::string& title) { setName(juce::String::fromUTF8(title.c_str())); };
         view_.sync();
         canvas_ = new gfx::SkiaCanvasComponent(view_);
+        canvas_->keyFirst = [this](const juce::KeyPress& k) { // UI-116: Tab switches the main window's view from here too
+            return k.isKeyCode(juce::KeyPress::tabKey) && ! k.getModifiers().isAnyModifierKeyDown() && forwardKey_ && forwardKey_(k);
+        };
         const float zoom = std::clamp(ui.uiZoom, 0.5f, 3.0f);
         canvas_->setSize(juce::roundToInt(ui::WavetableWindowView::kPreferredWidth * zoom),
                          juce::roundToInt(ui::WavetableWindowView::kPreferredHeight * zoom));
@@ -382,6 +385,7 @@ AppController::AppController() : engine_(host_, midi_)
     ui_.automationOverridden = [this] { auto* g = engine_.latestGraph(); return g != nullptr && engine::automationOverridden(*g); };
     ui_.reEnableAutomation = [this] { if (auto* g = engine_.latestGraph()) engine::reEnableAutomation(*g); };
     ui_.reEnableControl = [this](int track, int key) { if (auto* g = engine_.latestGraph()) engine::reEnableAutomation(*g, track, key); };
+    ui_.reEnableDevice = [this](int track, int slot) { if (auto* g = engine_.latestGraph()) engine::reEnableDeviceAutomation(*g, track, slot); };
     ui_.askChoice = [](const std::string& title, const std::string& message, std::vector<std::string> buttons, int defaultButton,
                        int cancelButton, std::function<void(int)> done) {
         // UI-76: the app's prompt; the default button is the primary one, Cancel sits on the left.
@@ -470,6 +474,12 @@ AppController::AppController() : engine_(host_, midi_)
             && (! engine_.recorder().sessionRecording() || engine_.recorder().capturesTrack(t.track))) return;
         if (engine::applyControl(t, change, engine_.latestGraph(), engine_.transport()) && ui_.requestRepaint)
             ui_.requestRepaint();
+        // UI-118: a mapped knob takes an automated parameter from its lane (as in the reference); say so once per control.
+        if (song_ && engine_.transport().isPlaying() && ui::isControlAutomated(ui_, t) && ! (lastOverrideNotice_ && *lastOverrideNotice_ == t))
+        {
+            lastOverrideNotice_ = t;
+            ui_.statusText = "A MIDI control moved an automated parameter: its lane lets go until Re-Enable Automation (the arrow in the top bar)";
+        }
         if (t.kind == midi::ControlTarget::Kind::TrackArm) { inputPermissionDenied_ = false; ensureAudioInputs(false, core::AccessRequest::UserAction); }
     };
     midi_.onControl = ui_.mappedControl;
@@ -1492,18 +1502,18 @@ void AppController::remapTrackUi(const std::vector<model::TrackId>& before)
 void AppController::rebuildEngine(const engine::AudioEngine::KeepRunning& keep)
 {
     closePluginWindows();
-    const double position = engine_.transport().positionBeats();
     ui_.graph = nullptr;
     ui_.controls.reset();
     if (ui_.modelChanged)
         ui_.modelChanged();
     const auto started = juce::Time::getMillisecondCounterHiRes();
     ui_.buildLog = engine_.reloadSongKeepingPlugins(*song_, keep);
-    logf("structure edit: engine rebuilt in %.0f ms (%d devices and %d plug-in instances kept)",
-         juce::Time::getMillisecondCounterHiRes() - started, engine_.lastReusedDevices(), engine_.lastReusedPlugins());
+    logf("structure edit: engine rebuilt in %.0f ms, audio held %.1f ms (%d devices and %d plug-in instances kept)",
+         juce::Time::getMillisecondCounterHiRes() - started, engine_.lastAudioHoldMs(), engine_.lastReusedDevices(), engine_.lastReusedPlugins());
     for (const auto& w : song_->warnings)
         ui_.buildLog.push_back(w);
-    engine_.transport().setPosition(position);
+    // ENG-18: the rebuild keeps the play position itself; setting it again here was a jump back (voices cut) after a block
+    // or two that had played from the start of the song.
     ui_.song = song_.get();
     ui_.graph = engine_.latestGraph();
     ui_.controls = engine_.controls();
@@ -1939,11 +1949,10 @@ void AppController::queueDeferredSong()
 // so that saving writes what the user hears.
 void AppController::syncModelFromEngine(bool autosave)
 {
-    // JUCE serialises its device callbacks with this lock. Plugin getState may access processor
-    // internals; keep it on the message thread while the callback is excluded. The autosave (PRJ-4) leaves the audio
-    // running: mixer and native values are atomics, and the plug-in formats allow reading state while processing.
-    std::optional<juce::ScopedLock> callbackLock;
-    if (! autosave) callbackLock.emplace(engine_.deviceManager().getAudioCallbackLock());
+    // ENG-18: the audio keeps running while states are read, as the autosave (PRJ-4) always did: mixer and native values are
+    // atomics, and the plug-in formats allow reading state on the message thread while processing (every host saves that
+    // way). Holding the audio callback lock here made Save, inserting a device and duplicating a track stop the sound for as
+    // long as every plug-in of the set took to write its state.
     auto* graph = engine_.latestGraph();
     if (! song_ || graph == nullptr)
         return;

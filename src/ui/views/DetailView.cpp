@@ -243,7 +243,11 @@ public:
         onButton_->roundStyle = true;
         onButton_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::DeviceOn, trackIndex_, deviceIndex_, 0, {}};
         onButton_->isOn = [this] { return ! proc_->isBypassed(); };
-        onButton_->onClick = [this] { proc_->setBypassed(! proc_->isBypassed()); };
+        onButton_->onClick = [this] {
+            const bool on = proc_->isBypassed();
+            proc_->setBypassed(! on);
+            if (on && chain_ < 0 && ctx().reEnableDevice) ctx().reEnableDevice(trackIndex_, deviceIndex_); // UI-118
+        };
         if (chain_ >= 0) onButton_->midiTarget.reset();
         // COL-4c: a built-in stand-in for a missing Sonora VST3 keeps the plug-in's knob panel (same parameter order as
         // the VST3); the native editors would edit the plug-in's model as if it were the built-in device.

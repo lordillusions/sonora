@@ -373,6 +373,30 @@ int WavetableData::mipForIncrement(double increment) const
     }
     return first;
 }
+namespace
+{
+// Four independent tap accumulators preserve the reduction order and vectorize together.
+// Exact frame hits (including stepped and single-frame tables) only touch one bank.
+template<size_t taps, bool crossfade>
+float interpolate(const float* a, const float* b, const float* lower, const float* upper,
+                  float fraction, float frameMix) noexcept
+{
+    std::array<float, 4> left{}, right{};
+    for (size_t group = 0; group < taps; group += 4)
+        for (size_t lane = 0; lane < 4; ++lane)
+        {
+            const size_t tap = group + lane;
+            const float weight = lower[tap] + (upper[tap] - lower[tap]) * fraction;
+            left[lane] += a[tap] * weight;
+            if constexpr (crossfade) right[lane] += b[tap] * weight;
+        }
+    const float first = (left[0] + left[1]) + (left[2] + left[3]);
+    if constexpr (! crossfade) return first;
+    const float second = (right[0] + right[1]) + (right[2] + right[3]);
+    return first + (second - first) * frameMix;
+}
+} // namespace
+
 float WavetableData::sample(float position, double phase, int mip, int channel) const
 {
     if (! std::isfinite(position) || ! std::isfinite(phase)) return 0;
@@ -400,38 +424,16 @@ float WavetableData::sample(float position, double phase, int mip, int channel) 
             : octaveInterpolationKernel[coefficientIndex].data();
         const float* upper = minimaxKernel_ != nullptr ? lower + octaveKernelTaps
             : octaveInterpolationKernel[coefficientIndex + 1].data();
-        std::array<float, 4> left{}, right{};
-        for (size_t group = 0; group < 4; ++group)
-            for (size_t lane = 0; lane < 4; ++lane)
-            {
-                const size_t tap = group * 4 + lane;
-                const float weight = lower[tap] + (upper[tap] - lower[tap]) * coefficientMix;
-                left[lane] += bank_[a + tap] * weight;
-                right[lane] += bank_[b + tap] * weight;
-            }
-        const float firstValue = (left[0] + left[1]) + (left[2] + left[3]);
-        const float secondValue = (right[0] + right[1]) + (right[2] + right[3]);
-        return firstValue + (secondValue - firstValue) * frameMix;
+        if (frameMix <= 0) return interpolate<16, false>(&bank_[a], nullptr, lower, upper, coefficientMix, 0);
+        return interpolate<16, true>(&bank_[a], &bank_[b], lower, upper, coefficientMix, frameMix);
     }
     const size_t a = offset(channel, first, mip) + index, b = offset(channel, second, mip) + index;
     const float coefficientPosition = mix * kernelPhases;
     const auto coefficientIndex = static_cast<size_t>(std::min(kernelPhases - 1, static_cast<int>(coefficientPosition)));
     const float coefficientMix = coefficientPosition - static_cast<float>(coefficientIndex);
     const auto& lower = interpolationKernel[coefficientIndex]; const auto& upper = interpolationKernel[coefficientIndex + 1];
-    std::array<float, 4> left{}, right{};
-    for (size_t group = 0; group < 3; ++group)
-    {
-        for (size_t lane = 0; lane < 4; ++lane)
-        {
-            const size_t i = group * 4 + lane;
-            const float weight = lower[i] + (upper[i] - lower[i]) * coefficientMix;
-            left[lane] += bank_[a + i] * weight;
-            right[lane] += bank_[b + i] * weight;
-        }
-    }
-    const float firstValue = (left[0] + left[1]) + (left[2] + left[3]);
-    const float secondValue = (right[0] + right[1]) + (right[2] + right[3]);
-    return firstValue + (secondValue - firstValue) * frameMix;
+    if (frameMix <= 0) return interpolate<12, false>(&bank_[a], nullptr, lower.data(), upper.data(), coefficientMix, 0);
+    return interpolate<12, true>(&bank_[a], &bank_[b], lower.data(), upper.data(), coefficientMix, frameMix);
 }
 
 } // namespace sonora::devices

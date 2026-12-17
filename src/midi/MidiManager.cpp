@@ -298,7 +298,7 @@ void MidiManager::handleMessage(const juce::MidiMessage& msg, bool trackRole, bo
         const int raw = isCC ? msg.getControllerValue() : msg.getVelocity();
 
         std::optional<Mapping> hit;
-        bool learned = false, notify = true;
+        bool learned = false, notify = true, modeLearned = false;
         {
             std::lock_guard lock(mappingMutex_);
             if (! isNoteOff && learning_.exchange(false))
@@ -319,6 +319,20 @@ void MidiManager::handleMessage(const juce::MidiMessage& msg, bool trackRole, bo
             for (const auto& m : mappings_)
                 if (m.keyCode == 0 && m.channel == ch && m.isNote == (isNoteOn || isNoteOff) && m.number == number)
                     hit = m;
+            // MIDI-11: a mapped knob that turns out to be an endless encoder switches to the relative mode it sends
+            // (stored with the mapping, so it is learned once).
+            if (hit && isCC && ! hit->target.isButton())
+            {
+                auto& detector = encoders_[(ch << 7) | number];
+                const auto mode = detector.observe(raw);
+                if (detector.relative() && mode != hit->mode)
+                {
+                    for (auto& m : mappings_)
+                        if (m.keyCode == 0 && m.channel == ch && ! m.isNote && m.number == number) m.mode = mode;
+                    hit->mode = mode;
+                    modeLearned = true;
+                }
+            }
             const auto held = std::find_if(remoteHolds_.begin(), remoteHolds_.end(), [&](const RemoteHold& h) {
                 return h.port == port && h.mapping.channel == ch && h.mapping.isNote == (isNoteOn || isNoteOff)
                        && h.mapping.number == number;
@@ -349,6 +363,7 @@ void MidiManager::handleMessage(const juce::MidiMessage& msg, bool trackRole, bo
             return;
         }
 
+        if (modeLearned) postToMessageThread([this] { if (onMappingsChanged) onMappingsChanged(); });
         if (hit)
         {
             if (! notify || (isNoteOff && hit->target.kind != ControlTarget::Kind::SessionClip)) return;

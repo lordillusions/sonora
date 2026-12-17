@@ -297,10 +297,11 @@ void PianoRoll::fitClip()
         view.pixelsPerBeat = std::clamp((double) std::max(1.0f, notesArea().w - 1) / std::max(0.0625, last - first), 2.0, 2400.0);
         return;
     }
-    // Live: opening a clip shows the view saved with it (ScrollerTimePreserver), else its whole region: from the start
-    // marker (or the loop start, when that is earlier) to the loop end, or to the end marker when the loop is off. A looped
+    // UI-115: a selected clip always opens showing its whole region (owner's request), not the zoom the reference saved
+    // with it (ScrollerTimePreserver, a partial view in about a third of the real sets' clips): from the start marker (or
+    // the loop start, when that is earlier) to the loop end, or to the end marker when the loop is off. A looped
     // Arrangement clip is NOT shown at its Arrangement length.
-    const auto range = model::openingEditorRange(*cl, arrangementClip(), ctx().song ? ctx().song->tempo : 120.0);
+    const auto range = model::clipEditorRange(*cl, arrangementClip(), ctx().song ? ctx().song->tempo : 120.0);
     view.scrollBeats = range.first;
     view.pixelsPerBeat = std::clamp((double) std::max(1.0f, notesArea().w - 1) / std::max(0.0625, range.second - range.first), 2.0, 2400.0);
 }
@@ -554,11 +555,25 @@ void PianoRoll::paint(SkCanvas& c, const Theme& t)
         timeRange_ = selectingRuler_ = false;
         markerDrag_ = MarkerDrag::None; markerPreview_.reset();
         fitClip();
-        int hi = 0;
+        int lo = 127, hi = 0;
         const auto& shown = sourceNotes();
+        // The notes inside the fitted region (a clip may hold more after its loop end); all of them when none is inside.
+        const double from = view.scrollBeats, to = from + (double) notesArea().w / std::max(1e-9, view.pixelsPerBeat);
+        const bool anyInside = std::any_of(shown.begin(), shown.end(), [&](const auto& n) { return n.start < to && n.start + n.duration > from; });
         for (const auto& n : shown)
-            hi = std::max(hi, n.pitch);
-        view.topPitch = pitchRow(shown.empty() ? 84 : std::clamp(hi + 4, 24, 127));
+            if (! anyInside || (n.start < to && n.start + n.duration > from))
+            {
+                lo = std::min(lo, n.pitch);
+                hi = std::max(hi, n.pitch);
+            }
+        if (shown.empty()) view.topPitch = pitchRow(84);
+        else
+        {
+            // UI-115: the notes' pitch range in the middle of the rows when it fits, else from its highest note down.
+            const double rows = std::floor((double) notesArea().h / std::max(1.0f, view.rowHeight));
+            const double span = (double) (pitchRow(hi) - pitchRow(lo) + 1);
+            view.topPitch = span + 2 <= rows ? pitchRow(hi) + std::floor((rows - span) / 2) : (double) pitchRow(hi) + 1;
+        }
     }
     clampVertical();
 

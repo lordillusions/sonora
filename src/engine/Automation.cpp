@@ -185,6 +185,16 @@ void reEnableAutomation(EngineGraph& graph, int controlIndex, int key)
     c.automationReEnable.store(true, std::memory_order_release);
 }
 
+void reEnableDeviceAutomation(EngineGraph& graph, int controlIndex, int deviceSlot)
+{
+    if (! graph.controls || controlIndex < 0 || (size_t) controlIndex >= graph.controls->size() || deviceSlot < 0 || deviceSlot > 15)
+        return;
+    auto& c = (*graph.controls)[(size_t) controlIndex];
+    const int first = automationOverrideKey(AutomationBinding::Kind::DeviceParam, 0, deviceSlot);
+    for (int key = first; key < first + 64; ++key) setAutomationOverridden(c, key, false);
+    c.automationReEnable.store(true, std::memory_order_release);
+}
+
 void reEnableAutomation(EngineGraph& graph)
 {
     if (! graph.controls)

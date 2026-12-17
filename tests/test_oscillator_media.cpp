@@ -361,6 +361,8 @@ TEST_CASE("oscillator media: SFZ scopes note aliases velocity layers and relativ
     CHECK(z[3].lowKey == 64); CHECK_NEAR(z[3].gainDb, 0, 0); CHECK_NEAR(z[3].tuneCents, -100, 0);
     CHECK_NEAR(z[3].keyTracking, 0, 0); CHECK(z[3].offset == 2);
     CHECK(z[0].sample.get() == z[3].sample.get());
+    const auto kit = Media::fromSfzText("<group> ampeg_release=60 <region> key=60 sample=Own Samples/Own Tone.wav", directory);
+    REQUIRE(kit); CHECK_NEAR(kit.data->zones()[0].releaseSeconds, 60, 0);
     const auto alternate = Media::fromSfzText("<region> sample=Own Samples/Own Tone.wav loop_mode=loop_sustain loop_type=alternate", directory);
     REQUIRE(alternate); CHECK(alternate.data->zones()[0].loop == Loop::PingPong); CHECK(alternate.data->zones()[0].loopWhileHeld);
     const auto sfz = directory.getChildFile("Own map.sfz");

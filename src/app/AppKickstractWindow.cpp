@@ -26,6 +26,9 @@ public:
         };
         view_.sync();
         canvas_ = new gfx::SkiaCanvasComponent(view_);
+        canvas_->keyFirst = [this](const juce::KeyPress& k) { // UI-116: Tab switches the main window's view from here too
+            return k.isKeyCode(juce::KeyPress::tabKey) && ! k.getModifiers().isAnyModifierKeyDown() && forwardKey_ && forwardKey_(k);
+        };
         canvas_->setSize(juce::roundToInt(ui::KickstractTimeline::kPreferredWidth), juce::roundToInt(ui::KickstractTimeline::kPreferredHeight));
         setContentOwned(canvas_, true);
         setResizable(true, false);

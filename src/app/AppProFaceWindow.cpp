@@ -26,6 +26,9 @@ public:
         view_.sync();
         const auto size = view_.designSize();
         canvas_ = new gfx::SkiaCanvasComponent(view_);
+        canvas_->keyFirst = [this](const juce::KeyPress& k) { // UI-116: Tab switches the main window's view from here too
+            return k.isKeyCode(juce::KeyPress::tabKey) && ! k.getModifiers().isAnyModifierKeyDown() && forwardKey_ && forwardKey_(k);
+        };
         const float scale = fitScreen(size, 0.9f);
         canvas_->setSize(juce::roundToInt(size.w * scale), juce::roundToInt(size.h * scale));
         setContentOwned(canvas_, true);

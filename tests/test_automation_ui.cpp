@@ -292,7 +292,8 @@ TEST_CASE("automation (UI-65): several lanes per track, + and - buttons, Show Al
     ui::AutomationEditor::toggleAllAutomation(rig.ctx);
     CHECK(! rig.ctx.automationVisible);
 
-    // The lane's + button adds a lane below (next unshown target), - hides it again.
+    // The lane's + button adds a lane below (next unshown target); - deletes that lane's automation and hides the lane
+    // (UI-118), Cmd-click - only hides.
     rig.ctx.automationLaneTargets.clear();
     rig.ctx.toggleAutomationLane(0);
     rig.root->layout(); rig.editor->setBounds(rig.root->localBounds());
@@ -305,9 +306,25 @@ TEST_CASE("automation (UI-65): several lanes per track, + and - buttons, Show Al
     ui::MouseEvent minus; minus.x = plusX + 18; minus.y = 12;
     second->mouseDown(minus);
     CHECK(rig.ctx.automationLaneCount(0) == 1);
+    CHECK(track.automation.size() == 1); // parameter 200's envelope is gone
+    CHECK(track.automation[0].targetId == 100);
+    CHECK(rig.history.undoLabel().find("Automation") != std::string::npos);
+    rig.history.undo(rig.song);
+    CHECK(track.automation.size() == 2);
     second->visible = false; // the view hides editors past the lane count
-    rig.click(plusX + 18, 12); // the last lane: hides the track's automation
+    rig.click(plusX + 18, 12, true); // Cmd: the last lane only hides the track's automation, nothing is deleted
     CHECK(! rig.ctx.showsAutomation(0));
+    CHECK(track.automation.size() == 2);
+    rig.ctx.toggleAutomationLane(0);
+    rig.click(plusX + 18, 12); // a plain click on the last lane deletes the volume automation and hides the lane
+    CHECK(! rig.ctx.showsAutomation(0));
+    REQUIRE(track.automation.size() == 1);
+    CHECK(track.automation[0].targetId == 200);
+    ui::AutomationEditor::toggleAllAutomation(rig.ctx); // Show All brings back only what is still automated
+    CHECK((rig.ctx.automationLaneTargets[0] == std::vector<int>{200}));
+    ui::AutomationEditor::toggleAllAutomation(rig.ctx);
+    rig.history.undo(rig.song);
+    CHECK(track.automation.size() == 2);
 
     // A control's context menu target: plugin parameter 7 by its index, the mixer by kind.
     midi::ControlTarget knob; knob.kind = midi::ControlTarget::Kind::DeviceParameter; knob.track = 0; knob.device = 0; knob.param = "7";
@@ -426,4 +443,31 @@ TEST_CASE("automation override (UI-65): a hand edit in a plugin's window takes t
     controls.automationOverrides[(size_t) key / 64].store(0); controls.automationReEnable.store(true);
     engine::applyAutomation(bindings, controls, 6.0);
     CHECK_NEAR(plugin.getParameter(2), 0.75, 1e-6);
+}
+
+#include "gfx/SkiaCanvasComponent.h"
+
+TEST_CASE("automation override (UI-118): a grey lane says why and how to give it back")
+{
+    Rig rig;
+    auto& track = rig.song.tracks[0];
+    model::AutomationEnvelope volume; volume.targetId = 100; volume.points = {{-63072000.0, 1.0}, {0, 0.5}, {4, 1.0}};
+    track.automation = {volume};
+    rig.ctx.controls = rig.graph.controls;
+    rig.ctx.automationLaneTargets[0] = {100};
+    rig.root->setBounds({0, 0, 900, 70}); rig.editor->setBounds(rig.root->localBounds());
+    const auto path = std::getenv("UI118_PNG") ? std::string(std::getenv("UI118_PNG")) : std::string();
+    juce::TemporaryFile plainPng(".png"), greyPng(".png");
+    REQUIRE(gfx::renderToPng(*rig.root, 900, 70, 1, plainPng.getFile().getFullPathName().toStdString()));
+    engine::setAutomationOverridden((*rig.graph.controls)[0], engine::automationOverrideKey(engine::AutomationBinding::Kind::Volume, 0, 0), true);
+    REQUIRE(gfx::renderToPng(*rig.root, 900, 70, 1, path.empty() ? greyPng.getFile().getFullPathName().toStdString() : path));
+    if (! path.empty()) return;
+    // The hint is drawn in the lane's top-left corner, where the plain lane has only grid and envelope.
+    const auto plain = juce::ImageFileFormat::loadFrom(plainPng.getFile()), grey = juce::ImageFileFormat::loadFrom(greyPng.getFile());
+    REQUIRE(plain.isValid()); REQUIRE(grey.isValid());
+    int differing = 0;
+    for (int y = 4; y < 18; ++y)
+        for (int x = 6; x < 300; ++x)
+            differing += plain.getPixelAt(x, y) != grey.getPixelAt(x, y);
+    CHECK(differing > 200);
 }

@@ -426,14 +426,14 @@ public:
             {
                 field_ = Field::Volume;
                 startValue_ = Fader::gainToPosition(ctrl->volume.load());
-                startX_ = e.x;
+                startX_ = e.x; startY_ = e.y;
                 if (e.clicks >= 2) { ctrl->volume.store(1.0f); field_ = Field::None; }
             }
             else if (panRect_.contains(e.x, e.y))
             {
                 field_ = Field::Pan;
                 startValue_ = ctrl->pan.load();
-                startX_ = e.x;
+                startX_ = e.x; startY_ = e.y;
                 if (e.clicks >= 2) { ctrl->pan.store(0.0f); field_ = Field::None; }
             }
             else
@@ -443,7 +443,7 @@ public:
                         field_ = Field::Send;
                         send_ = (int) s;
                         startValue_ = Fader::gainToPosition(ctrl->sends[s].load());
-                        startX_ = e.x;
+                        startX_ = e.x; startY_ = e.y;
                         if (e.clicks >= 2) { ctrl->sends[s].store(0.0f); field_ = Field::None; }
                     }
         }
@@ -464,11 +464,15 @@ public:
         auto* ctrl = controls();
         if (ctrl == nullptr || field_ == Field::None)
             return;
-        const float dx = (e.x - startX_) / (e.shift ? 500.0f : 100.0f);
+        // UI-119 (owner: the track volume "doesn't work the same as ... the Utility's knob"): the fields follow a vertical
+        // drag like every knob and the mixer fader (up = more), a sideways one still works; volume and sends take 200 px
+        // for their whole travel (about 0.3 dB a pixel around 0 dB, Shift five times finer) instead of jumping in 100.
+        const float moved = (e.x - startX_) + (startY_ - e.y);
+        const float dx = moved / (e.shift ? 500.0f : 100.0f), level = moved / (e.shift ? 1000.0f : 200.0f);
         if (field_ == Field::Volume)
-            ctrl->volume.store(Fader::positionToGain(startValue_ + dx));
+            ctrl->volume.store(Fader::positionToGain(startValue_ + level));
         else if (field_ == Field::Send && (size_t) send_ < ctrl->sends.size())
-            ctrl->sends[(size_t) send_].store(std::min(1.0f, Fader::positionToGain(std::max(0.0f, startValue_ + dx)))); // sends top out at 0 dB
+            ctrl->sends[(size_t) send_].store(std::min(1.0f, Fader::positionToGain(std::max(0.0f, startValue_ + level)))); // sends top out at 0 dB
         else
             ctrl->pan.store(std::clamp(startValue_ + dx * 2.0f, -1.0f, 1.0f));
         repaint();
@@ -525,7 +529,7 @@ private:
     int rows_ = 1, send_ = -1;
     float shownL_ = 0, shownR_ = 0;
     Field field_ = Field::None;
-    float startValue_ = 0, startX_ = 0;
+    float startValue_ = 0, startX_ = 0, startY_ = 0;
     bool resizingLane_ = false;
     float grabLaneY_ = 0, startLane_ = 0;
     InputControls* input_ = nullptr;
@@ -1238,9 +1242,15 @@ void ArrangementView::paint(SkCanvas& c, const Theme& t)
                 const float x0 = beatToX(clip.currentStart);
                 const float x1 = beatToX(clip.currentEnd);
                 const bool selectedClip = x.selectedClipScene < 0 && lane.takeLaneId == x.selectedTakeLane && lane.controlIndex == x.selectedClipTrack && clip.uid == x.selectedClipUid;
+                // UI-117: every clip of a multi-clip selection (Shift-click or a dragged range, the clips "0" acts on;
+                // ui::selectedClipLocations) gets the white frame, not only the last one clicked.
+                const auto& range = x.arrangementSelection;
+                const bool inSelection = range.active && range.end - range.start > 1e-9 && x.selectedTakeLane < 0 && lane.takeLaneId < 0
+                                         && lane.controlIndex >= range.firstTrack && lane.controlIndex <= range.lastTrack
+                                         && clip.currentStart < range.end - 1e-9 && clip.currentEnd > range.start + 1e-9;
                 const bool hovered = lane.takeLaneId < 0 && lane.controlIndex == hoverTrack_ && clip.uid == hoverUid_;
                 drawClip(c, t, clip, {x0, lane.y + 1, std::max(2.0f, x1 - x0), clipHeight - 2}, (float) x.pixelsPerBeat,
-                         waveFor(clip), selectedClip, false, lane.takeLaneId < 0 && (selectedClip || hovered));
+                         waveFor(clip), selectedClip || inSelection, false, lane.takeLaneId < 0 && (selectedClip || hovered));
                 if (track->frozen && lane.takeLaneId < 0)
                     paint::frozenOverlay(c, {x0, lane.y + 1, std::max(2.0f, x1 - x0), clipHeight - 2}, t.color("FreezeColor"));
                 if (lane.takeLaneId >= 0)

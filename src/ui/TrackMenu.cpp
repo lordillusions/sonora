@@ -389,12 +389,65 @@ void insertEmptyTakeLane(UiContext& ctx)
     if (ctx.requestRepaint) ctx.requestRepaint();
 }
 
+std::vector<model::ClipLocation> selectedClipLocations(const UiContext& ctx)
+{
+    std::vector<model::ClipLocation> result;
+    if (ctx.song == nullptr) return result;
+    const auto& range = ctx.arrangementSelection;
+    if (ctx.mainView == MainView::Arrangement && range.active && range.end - range.start > 1e-9 && ctx.selectedTakeLane < 0)
+    {
+        const int last = std::min(range.lastTrack, (int) ctx.song->tracks.size() - 1);
+        for (int t = std::max(0, range.firstTrack); t <= last; ++t)
+            for (const auto& clip : ctx.song->tracks[(size_t) t].arrangementClips)
+                if (clip.currentStart < range.end - 1e-9 && clip.currentEnd > range.start + 1e-9)
+                    result.push_back(model::ClipLocation::arrangement(t, clip.uid));
+        if (! result.empty()) return result;
+    }
+    if (ctx.selectedClip() != nullptr) result.push_back(ctx.selectedClipLocation());
+    return result;
+}
+
+bool toggleClipsActive(UiContext& ctx, const std::vector<model::ClipLocation>& clips)
+{
+    if (ctx.song == nullptr || ! ctx.applyEdit || ctx.recording || ctx.recordingRequested) return false;
+    std::vector<const model::Clip*> found;
+    for (const auto& location : clips)
+        if (const auto* clip = model::findClip(*ctx.song, location)) found.push_back(clip);
+    if (found.empty()) return false;
+    const bool deactivate = std::any_of(found.begin(), found.end(), [](const auto* clip) { return ! clip->disabled; });
+    const char* label = found.size() > 1 ? "Activate/Deactivate Clips" : "Activate/Deactivate Clip";
+    std::vector<model::EditCommand> parts;
+    for (size_t i = 0; i < clips.size(); ++i)
+        if (const auto* clip = model::findClip(*ctx.song, clips[i]); clip && clip->disabled != deactivate)
+        {
+            auto changed = *clip;
+            changed.disabled = deactivate;
+            parts.push_back(model::modifyClip(*ctx.song, clips[i], std::move(changed), label));
+        }
+    if (parts.empty()) return true;
+    ctx.applyEdit(parts.size() == 1 ? std::move(parts.front()) : model::compose(label, std::move(parts)));
+    if (found.size() > 1)
+        ctx.statusText = std::string(deactivate ? "Deactivated " : "Activated ") + std::to_string(found.size()) + " clips";
+    return true;
+}
+
 std::vector<MenuAction> clipContextActions(UiContext& ctx, model::ClipLocation location)
 {
     const auto* song = ctx.song;
     const auto* clip = song ? model::findClip(*song, location) : nullptr;
     const bool editable = clip && ctx.applyEdit && ! ctx.recording && ! ctx.recordingRequested;
     auto valid = [&ctx, song, location] { return ctx.song == song && song && model::findClip(*song, location); };
+    // UI-117: a right-click on one of several selected clips acts on all of them (Activate/Deactivate).
+    auto group = selectedClipLocations(ctx);
+    const auto same = [&location](const model::ClipLocation& other) {
+        return other.kind == location.kind && other.track == location.track && other.uid == location.uid && other.scene == location.scene
+               && other.laneId == location.laneId;
+    };
+    if (std::none_of(group.begin(), group.end(), same)) group = {location};
+    const bool groupDeactivates = song && std::any_of(group.begin(), group.end(), [song](const auto& at) {
+        const auto* member = model::findClip(*song, at);
+        return member && ! member->disabled;
+    });
     std::vector<MenuAction> result{
         {"Cut", {}, false, "⌘X"}, {"Copy", {}, false, "⌘C"}, {"Paste", {}, false, "⌘V"},
         {"Duplicate", [&ctx, valid, location] { if (valid() && ctx.applyEdit) duplicateClipWithAutomation(ctx, location); }, editable, "⌘D"},
@@ -410,11 +463,8 @@ std::vector<MenuAction> clipContextActions(UiContext& ctx, model::ClipLocation l
             ctx.selectedClipScene = location.scene; ctx.selectedTakeLane = location.laneId; ctx.renameSelection();
         }, editable && static_cast<bool>(ctx.renameSelection), "⌘R"},
         {"Edit Info Text", {}, false}, {"", {}, false},
-        {clip && clip->disabled ? "Activate Clip" : "Deactivate Clip", [&ctx, valid, location] {
-            if (! valid() || ! ctx.applyEdit) return;
-            auto changed = *model::findClip(*ctx.song, location); changed.disabled = ! changed.disabled;
-            ctx.applyEdit(model::modifyClip(*ctx.song, location, std::move(changed), "Activate/Deactivate Clip"));
-        }, editable, "0"},
+        {group.size() > 1 ? (groupDeactivates ? "Deactivate Clips" : "Activate Clips") : clip && clip->disabled ? "Activate Clip" : "Deactivate Clip",
+         [&ctx, valid, group] { if (valid()) toggleClipsActive(ctx, group); }, editable, "0"},
         {"Extract Groove(s)", {}, false},
     };
     if (location.kind == model::ClipLocation::Kind::Arrangement)

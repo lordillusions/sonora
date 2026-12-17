@@ -101,6 +101,8 @@ public:
     int lastReusedPlugins() const { return lastReused_; }
     int lastReusedDevices() const { return lastReusedDevices_; } // whole device processors (native ones too) carried over
     bool changingDevices() const { return changingDevices_; } // message thread: a device update or reprepare is running
+    // ENG-18: how long the last device update / structure rebuild held the audio callback off (ms, 0 when audio was off).
+    double lastAudioHoldMs() const { return lastHoldMs_; }
     void reprepareGraph(); // message thread; retains instances, controls and transport on device changes
     bool graphPreparedForDevice() const
     { return latest_ && juce::approximatelyEqual(latest_->preparedSampleRate, sampleRate_) && latest_->preparedBlockSize >= blockSize_; }
@@ -196,6 +198,7 @@ public:
 private:
     // loadSong with what reloadSongKeepingPlugins hands over: `reuse` carries the take callbacks; `prepared` are carried-over
     // devices already prepared at the current rate and block size. Same set: queued sample loads stay wanted.
+    void preloadNewPlugins(const model::Song& song, const KeepRunning& keep); // ENG-18
     std::vector<std::string> buildAndInstall(const model::Song& song, devices::BuildContext reuse,
                                              const std::shared_ptr<std::vector<const devices::DeviceProcessor*>>& prepared, bool sameSet);
     std::shared_ptr<std::atomic<bool>> lifetime_ = std::make_shared<std::atomic<bool>>(true);
@@ -203,6 +206,9 @@ private:
     bool changingDevices_ = false, reprepareQueued_ = false; // message thread only
     int lastReused_ = 0;
     int lastReusedDevices_ = 0;
+    double lastHoldMs_ = 0.0;
+    double preparedCaptureRate_ = 0.0; // ENG-18: AudioCapture / monitor prepared for this rate and these inputs
+    std::vector<bool> preparedCaptureInputs_;
     // juce::AudioIODeviceCallback
     void audioDeviceIOCallbackWithContext(const float* const* inputs, int numInputs, float* const* outputs,
                                           int numOutputs, int numSamples,

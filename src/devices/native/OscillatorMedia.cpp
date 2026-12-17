@@ -147,6 +147,12 @@ void OscillatorSample::analyzeSpectral(int frameLimit)
     std::array<float, spectralSize / 2 + 1> magnitude{};
     struct Peak { int bin = 0; float strength = 0; };
     std::array<Peak, spectralPartials> peaks{};
+    static const auto window = [] {
+        std::array<float, spectralSize> weights{};
+        for (int i = 0; i < spectralSize; ++i)
+            weights[static_cast<size_t>(i)] = static_cast<float>(0.5 - 0.5 * std::cos(tau * i / spectralSize));
+        return weights;
+    }();
     for (int frame = 0; frame < frames; ++frame)
     {
         for (int channel = 0; channel < channels_; ++channel)
@@ -154,8 +160,9 @@ void OscillatorSample::analyzeSpectral(int frameLimit)
             for (int sample = 0; sample < spectralSize; ++sample)
             {
                 const int source = frame * spectralHop_ + sample - spectralSize / 2;
-                const float window = static_cast<float>(0.5 - 0.5 * std::cos(tau * sample / spectralSize));
-                input[static_cast<size_t>(sample)] = {sampleLinear(source, channel) * window, 0};
+                const float pcm = source >= 0 && source < sampleFrames()
+                    ? (*samples_)[static_cast<size_t>(source * channels_ + channel)] : 0;
+                input[static_cast<size_t>(sample)] = {pcm * window[static_cast<size_t>(sample)], 0};
             }
             fft.perform(input.data(), channel == 0 ? left.data() : right.data(), false);
         }
@@ -249,7 +256,7 @@ OscillatorMediaResult OscillatorMedia::fromZones(std::vector<OscillatorZone> zon
                 || ! std::isfinite(zone.pan) || std::abs(zone.pan) > 1 || ! std::isfinite(zone.velocityTracking) || zone.velocityTracking < 0 || zone.velocityTracking > 1
                 || ! std::isfinite(zone.keyTracking) || zone.keyTracking < 0 || zone.keyTracking > 1
                 || ! std::isfinite(zone.attackSeconds) || zone.attackSeconds < 0 || zone.attackSeconds > 32
-                || ! std::isfinite(zone.releaseSeconds) || zone.releaseSeconds < 0 || zone.releaseSeconds > 32)
+                || ! std::isfinite(zone.releaseSeconds) || zone.releaseSeconds < 0 || zone.releaseSeconds > 60)
                 return mediaFailure("Invalid oscillator zone tuning/gain/envelope values");
             const int64_t length = zone.sample->sampleFrames();
             if (zone.end < 0) zone.end = length;

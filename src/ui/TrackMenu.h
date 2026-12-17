@@ -29,6 +29,12 @@ bool trackHiddenInViews(const UiContext&, int index);
 // track left out by a solo draws unlit (white), as in the reference.
 bool trackSilencedInMix(const UiContext&, int index);
 std::vector<MenuAction> clipContextActions(UiContext&, model::ClipLocation);
+// UI-117: the clips a clip command acts on: every Arrangement clip the time selection covers on its tracks (a dragged range or
+// Shift-clicked clips), else the selected clip. Empty when nothing is selected.
+std::vector<model::ClipLocation> selectedClipLocations(const UiContext&);
+// Activate/Deactivate Clip(s) (0) as one undo step: all clips deactivate when any of them plays, else they all activate.
+// Returns false when `clips` names no clip or edits are not possible.
+bool toggleClipsActive(UiContext&, const std::vector<model::ClipLocation>& clips);
 void showControlContextMenu(Widget&, UiContext&, std::function<void()> reset = {});
 void showTrackContextMenu(UiContext& ctx);
 void showSessionSlotContextMenu(UiContext&, int track, int scene);

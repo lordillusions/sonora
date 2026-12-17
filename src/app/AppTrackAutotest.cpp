@@ -1,6 +1,8 @@
 // SONORA_TRACK_SWAP_AUTOTEST=<track name> (UI-111): the owner's steps that froze 0.1.48. 4 s after the set loads, selects
 // the named track, duplicates it without automation, then deletes the original, logging how long each step took and the
 // tracks left. Quits without saving.
+// ENG-18: `,fx` then inserts an EQ Eight on the remaining track and `,save` reads every device's state as Save does; each step
+// logs how long the audio callback was held (0 = the audio kept running).
 #include "app/AppController.h"
 
 #include "util/Log.h"
@@ -15,8 +17,9 @@ void AppController::runTrackSwapAutotest()
     if (spec.isEmpty() || spec[0].isEmpty() || ! song_) return;
     const auto name = spec[0].toStdString();
     const bool play = spec.contains("play"), windows = spec.contains("windows");
+    const bool fx = spec.contains("fx"), save = spec.contains("save");
     const std::weak_ptr<bool> alive = alive_;
-    juce::Timer::callAfterDelay(4000, [this, alive, name, play, windows] {
+    juce::Timer::callAfterDelay(4000, [this, alive, name, play, windows, fx, save] {
         if (alive.expired() || ! song_) return;
         int index = -1;
         for (size_t i = 0; i < song_->tracks.size(); ++i)
@@ -40,8 +43,9 @@ void AppController::runTrackSwapAutotest()
         logf("track swap autotest: duplicating \"%s\" (%zu tracks)", name.c_str(), song_->tracks.size());
         const auto start = juce::Time::getMillisecondCounterHiRes();
         duplicateSelectedTracks(false);
-        logf("track swap autotest: duplicated in %.0f ms (%zu tracks)", juce::Time::getMillisecondCounterHiRes() - start, song_->tracks.size());
-        juce::Timer::callAfterDelay(3000, [this, alive, original, select, windows] {
+        logf("track swap autotest: duplicated in %.0f ms, audio held %.1f ms (%zu tracks)", juce::Time::getMillisecondCounterHiRes() - start,
+             engine_.lastAudioHoldMs(), song_->tracks.size());
+        juce::Timer::callAfterDelay(3000, [this, alive, original, select, windows, fx, save] {
             if (alive.expired() || ! song_) return;
             int at = -1;
             for (size_t i = 0; i < song_->tracks.size(); ++i)
@@ -62,7 +66,26 @@ void AppController::runTrackSwapAutotest()
             logf("track swap autotest: deleting the original (index %d)", at);
             const auto began = juce::Time::getMillisecondCounterHiRes();
             if (ui_.deleteSelectedTracks) ui_.deleteSelectedTracks();
-            logf("track swap autotest: deleted in %.0f ms (%zu tracks)", juce::Time::getMillisecondCounterHiRes() - began, song_->tracks.size());
+            logf("track swap autotest: deleted in %.0f ms, audio held %.1f ms (%zu tracks)", juce::Time::getMillisecondCounterHiRes() - began,
+                 engine_.lastAudioHoldMs(), song_->tracks.size());
+            if (fx && at < (int) song_->tracks.size())
+            {
+                ui::BrowserDrag eq;
+                eq.kind = ui::BrowserDrag::Kind::NativeDevice;
+                eq.value = "Eq8";
+                eq.label = "EQ Eight";
+                const auto inserting = juce::Time::getMillisecondCounterHiRes();
+                dropBrowserItem(eq, at, -1, -1);
+                logf("track swap autotest: inserted EQ Eight in %.0f ms, audio held %.1f ms", juce::Time::getMillisecondCounterHiRes() - inserting,
+                     engine_.lastAudioHoldMs());
+            }
+            if (save)
+            {
+                const auto reading = juce::Time::getMillisecondCounterHiRes();
+                syncModelFromEngine();
+                logf("track swap autotest: read every device's state for Save in %.0f ms (audio keeps running)",
+                     juce::Time::getMillisecondCounterHiRes() - reading);
+            }
             juce::Timer::callAfterDelay(3000, [this, alive] {
                 if (alive.expired()) return;
                 logf("track swap autotest: still responsive 3 s later, edited %s", ui_.documentDirty ? "yes" : "no");

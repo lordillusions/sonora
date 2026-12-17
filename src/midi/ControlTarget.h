@@ -86,6 +86,41 @@ inline int decodeRelative(MapMode mode, int cc)
     return 0;
 }
 
+// MIDI-11: endless encoders (Arturia MiniLab 3 and most current controllers) send relative steps, not positions. Read as
+// absolute, a two's-complement knob jumps between the ends (1 = +1 click, 127 = -1 click). The reference asks the user to
+// pick the mode in its mapping browser; Sonora learns it from the stream, as the knob turns: an absolute control only sends
+// when its value changes, so three identical values in a row (other than a knob resting at its end) are relative clicks.
+// The direction values then tell the encoding: 1..15 with 113..127 is two's complement, 1..15 with 65..79 signed bit,
+// 49..63 with 65..79 binary offset. Until both directions were seen the guess is the encoding that reads the values seen
+// as small steps (65..79 alone: binary offset, the common default).
+class EncoderDetector
+{
+public:
+    // Feeds one CC value; returns the mode the mapping should use now (Absolute until the stream looks relative).
+    MapMode observe(int raw)
+    {
+        if (raw == last_) ++run_;
+        else { before_ = last_; last_ = raw; run_ = 1; }
+        const bool atEnd = raw == 0 || (raw == 127 && (before_ == 126 || before_ == 125)) || raw == 64;
+        if (! relative_ && run_ >= 3 && ! atEnd) relative_ = true;
+        if (! relative_) return MapMode::Absolute;
+        const auto in = [raw](int lo, int hi) { return raw >= lo && raw <= hi; };
+        if (in(1, 15)) small_ = true;
+        if (in(113, 127)) high_ = true;
+        if (in(65, 79)) aboveMid_ = true;
+        if (in(49, 63)) belowMid_ = true;
+        if (small_ && high_) return MapMode::Relative2sComplement;
+        if (small_ && aboveMid_) return MapMode::RelativeSignedBit;
+        if (aboveMid_ || belowMid_) return MapMode::RelativeBinaryOffset;
+        return MapMode::Relative2sComplement;
+    }
+    bool relative() const { return relative_; }
+
+private:
+    int last_ = -1, before_ = -1, run_ = 0;
+    bool relative_ = false, small_ = false, high_ = false, aboveMid_ = false, belowMid_ = false;
+};
+
 struct Mapping
 {
     int channel = 1; // 1..16

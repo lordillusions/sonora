@@ -125,8 +125,8 @@ TEST_CASE("router: volume uses the fader curve, pan/send/buttons/transport work"
     // Absolute volume: position 0.75 -> fader law gain.
     CHECK(engine::applyControl({Kind::TrackVolume, 0, 0, 0, {}}, {0.75f, false, 0, false}, g, rig.engine.transport()));
     CHECK_NEAR(ctl.volume.load(), model::faderPositionToGain(0.75f), 1e-5);
-    // Relative: +16 ticks == +0.25 of the travel.
-    engine::applyControl({Kind::TrackVolume, 0, 0, 0, {}}, {0.0f, true, 16, false}, g, rig.engine.transport());
+    // Relative: +32 ticks == +0.25 of the travel (128 clicks sweep it, MIDI-11).
+    engine::applyControl({Kind::TrackVolume, 0, 0, 0, {}}, {0.0f, true, 32, false}, g, rig.engine.transport());
     CHECK_NEAR(model::faderGainToPosition(ctl.volume.load()), 1.0, 1e-3);
 
     engine::applyControl({Kind::TrackPan, 0, 0, 0, {}}, {0.0f, false, 0, false}, g, rig.engine.transport());
@@ -504,4 +504,179 @@ TEST_CASE("midi manager: learning from a port without Remote turns Remote on for
     CHECK(mm.mappings()[0].number == 21);
     CHECK(turnedOn == juce::StringArray{"Keys"});
     CHECK(remoteOf("ui97-keys")); CHECK(! remoteOf("ui97-hui"));
+}
+
+TEST_CASE("MIDI-11: endless encoders are recognised from their stream, absolute knobs are left alone")
+{
+    const auto feed = [](std::vector<int> values) {
+        midi::EncoderDetector d;
+        auto mode = midi::MapMode::Absolute;
+        for (int v : values) mode = d.observe(v);
+        return mode;
+    };
+    // Absolute knobs: every value differs from the one before, also when resting at an end.
+    CHECK(feed({10, 11, 12, 13, 14, 13, 12}) == midi::MapMode::Absolute);
+    CHECK(feed({120, 124, 125, 126, 127, 127, 127, 127}) == midi::MapMode::Absolute);
+    CHECK(feed({3, 1, 0, 0, 0, 0}) == midi::MapMode::Absolute);
+    // Two's complement (the MiniLab 3 jumping between the ends when read as absolute): 1 up, 127 down.
+    CHECK(feed({1, 1, 1}) == midi::MapMode::Relative2sComplement);
+    CHECK(feed({1, 1, 1, 2, 127, 127}) == midi::MapMode::Relative2sComplement);
+    CHECK(feed({127, 127, 127, 126}) == midi::MapMode::Relative2sComplement);
+    // Signed bit: 1 up, 65 down. Binary offset: 65 up, 63 down.
+    CHECK(feed({1, 1, 1, 65, 65}) == midi::MapMode::RelativeSignedBit);
+    CHECK(feed({65, 65, 65, 66}) == midi::MapMode::RelativeBinaryOffset);
+    CHECK(feed({63, 63, 63, 65}) == midi::MapMode::RelativeBinaryOffset);
+}
+
+TEST_CASE("MIDI-11: a learned knob that sends relative steps switches its mapping and moves smoothly")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    midi::MidiManager mm;
+    mm.postToMessageThread = [](std::function<void()> f) { f(); };
+    std::vector<ControlChange> got;
+    mm.onControl = [&](const ControlTarget&, const ControlChange& c) { got.push_back(c); };
+    int saved = 0;
+    mm.onMappingsChanged = [&] { ++saved; };
+    mm.beginLearn({Kind::TrackPan, 0, 0, 0, {}});
+    mm.handleMessage(juce::MidiMessage::controllerEvent(1, 74, 1), false, true);
+    REQUIRE(mm.mappings().size() == 1);
+    CHECK(mm.mappings()[0].mode == midi::MapMode::Absolute);
+    const int learnedSaves = saved;
+    for (int i = 0; i < 6; ++i) mm.handleMessage(juce::MidiMessage::controllerEvent(1, 74, 1), false, true);
+    CHECK(mm.mappings()[0].mode == midi::MapMode::Relative2sComplement);
+    CHECK(saved == learnedSaves + 1); // stored once, with the set's mappings
+    REQUIRE(got.size() == 6);
+    CHECK(got.back().relative);
+    CHECK(got.back().ticks == 1);
+    mm.handleMessage(juce::MidiMessage::controllerEvent(1, 74, 127), false, true);
+    CHECK(got.back().relative);
+    CHECK(got.back().ticks == -1); // turning back is one click down, not a jump to the top
+}
+
+TEST_CASE("MIDI-11: frequency knobs travel logarithmically from MIDI, like on the device face")
+{
+    const auto freq = devices::makeParam("Filter_Frequency", "Frequency", 20.0f, 20000.0f, 10000.0f, "Hz");
+    CHECK_NEAR(engine::parameterFromPosition(freq, 0.0f), 20.0, 1e-3);
+    CHECK_NEAR(engine::parameterFromPosition(freq, 0.5f), std::sqrt(20.0 * 20000.0), 0.5); // ~632 Hz at the middle
+    CHECK_NEAR(engine::parameterFromPosition(freq, 1.0f), 20000.0, 0.5);
+    CHECK_NEAR(engine::parameterPosition(freq, 632.456f), 0.5, 1e-4);
+    // Ten clicks up from the bottom stay in the bass instead of jumping to ~1.6 kHz.
+    CHECK(engine::parameterFromPosition(freq, 10.0f / 128.0f) < 40.0f);
+    const auto gain = devices::makeParam("Gain", "Gain", -35.0f, 35.0f, 0.0f, "dB");
+    CHECK_NEAR(engine::parameterFromPosition(gain, 0.5f), 0.0, 1e-5);
+    const auto narrow = devices::makeParam("VibratoRate", "Vibrato Rate", 4.0f, 7.5f, 5.5f, "Hz");
+    CHECK_NEAR(engine::parameterFromPosition(narrow, 0.5f), 5.75, 1e-5);
+}
+
+#include "core/Edit.h"
+#include "engine/AutomationCapture.h"
+
+TEST_CASE("MIDI-11: a MIDI knob on an Auto Filter's Freq is recorded by Automation Arm")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    plugins::PluginHost host;
+    midi::MidiManager mm;
+    engine::AudioEngine engine{host, mm};
+    auto r = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("minimal_set.xml"));
+    REQUIRE(r);
+    auto& song = *r.song;
+    model::Device filter;
+    filter.kind = model::DeviceKind::Native;
+    filter.type = "AutoFilter2";
+    filter.parameters.push_back({"Filter_Frequency", 10000.0, -1, {}});
+    model::allocateDeviceIds(song, filter);
+    song.tracks[0].devices.push_back(filter);
+    const int slot = (int) song.tracks[0].devices.size() - 1;
+    const int targetId = song.tracks[0].devices.back().parameters[0].automationTargetId;
+    engine.loadSong(song);
+    auto* graph = engine.latestGraph();
+    REQUIRE(graph != nullptr);
+    const ControlTarget knob{Kind::DeviceParameter, 0, slot, 0, "Filter_Frequency"};
+
+    engine::AutomationCapture capture;
+    capture.begin();
+    engine.transport().setPosition(4.0);
+    engine.transport().play();
+    capture.poll(song, *graph, 4.0);
+    REQUIRE(engine::applyControl(knob, {0.0f, false, 0, false}, graph, engine.transport()));
+    capture.poll(song, *graph, 4.1);
+    for (int i = 0; i < 20; ++i) engine::applyControl(knob, {0.0f, true, 2, false}, graph, engine.transport());
+    capture.poll(song, *graph, 4.2);
+    REQUIRE(capture.touched());
+    const auto touched = capture.finish(song, *graph, 5.0);
+    const model::AutomationEnvelope* lane = nullptr;
+    for (const auto& t : touched) if (t.envelope.targetId == targetId) lane = &t.envelope;
+    REQUIRE(lane != nullptr);
+    CHECK_NEAR(lane->points.back().value, 20.0 * std::pow(1000.0, 40.0 / 128.0), 0.5); // 40 clicks up from 20 Hz: ~173 Hz
+}
+
+TEST_CASE("UI-118: switching a device back on gives its parameter lanes back to their automation")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    plugins::PluginHost host;
+    midi::MidiManager mm;
+    engine::AudioEngine engine{host, mm};
+    auto r = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("minimal_set.xml"));
+    REQUIRE(r);
+    auto& song = *r.song;
+    model::Device filter;
+    filter.kind = model::DeviceKind::Native;
+    filter.type = "AutoFilter2";
+    model::allocateDeviceIds(song, filter);
+    song.tracks[0].devices.push_back(filter);
+    const int slot = (int) song.tracks[0].devices.size() - 1;
+    engine.loadSong(song);
+    auto* graph = engine.latestGraph();
+    REQUIRE(graph != nullptr);
+    auto& controls = (*graph->controls)[0];
+    using K = engine::AutomationBinding::Kind;
+    const int param = engine::automationOverrideKey(K::DeviceParam, 3, slot), on = engine::automationOverrideKey(K::DeviceOn, 0, slot);
+    const ControlTarget power{Kind::DeviceOn, 0, slot, 0, {}};
+    CHECK(engine::applyControl(power, {0.0f, false, 0, false}, graph, engine.transport())); // off
+    engine::setAutomationOverridden(controls, param, true);
+    engine::setAutomationOverridden(controls, on, true);
+    CHECK(engine::applyControl(power, {0.0f, false, 0, false}, graph, engine.transport())); // still off: nothing given back
+    CHECK(engine::isAutomationOverridden(controls, param));
+    CHECK(engine::applyControl(power, {1.0f, false, 0, false}, graph, engine.transport())); // on again
+    CHECK(! engine::isAutomationOverridden(controls, param));
+    CHECK(engine::isAutomationOverridden(controls, on)); // the hand chose the device's state: its On lane stays let go
+}
+
+TEST_CASE("UI-118: an Auto Filter Freq lane plays without letting go of its knob")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    plugins::PluginHost host;
+    midi::MidiManager mm;
+    engine::AudioEngine engine{host, mm};
+    auto r = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("minimal_set.xml"));
+    REQUIRE(r);
+    auto& song = *r.song;
+    for (int i = 0; i < 3; ++i)
+    {
+        model::Device filter;
+        filter.kind = model::DeviceKind::Native;
+        filter.type = "AutoFilter2";
+        filter.enabled = i == 1;
+        filter.parameters.push_back({"Filter_Frequency", 1000.0, -1, {}});
+        model::allocateDeviceIds(song, filter);
+        song.tracks[0].devices.push_back(filter);
+    }
+    const int slot = (int) song.tracks[0].devices.size() - 2;
+    model::AutomationEnvelope lane;
+    lane.targetId = song.tracks[0].devices[(size_t) slot].parameters[0].automationTargetId;
+    lane.points = {{-63072000.0, 200.0}, {0.0, 200.0}, {16.0, 12000.0}, {32.0, 60.0}};
+    song.tracks[0].automation.push_back(lane);
+    engine.loadSong(song);
+    auto* graph = engine.latestGraph();
+    REQUIRE(graph != nullptr);
+    std::vector<float> l(512), rr(512);
+    float* out[2] = {l.data(), rr.data()};
+    engine.transport().setPosition(0.0);
+    engine.transport().play();
+    for (int b = 0; b < 2000; ++b) engine.renderBlock(out, 2, 512);
+    const int key = engine::automationOverrideKey(engine::AutomationBinding::Kind::DeviceParam, 0, slot);
+    for (int index = 0; index < 64; ++index)
+        CHECK(! engine::isAutomationOverridden((*graph->controls)[0], engine::automationOverrideKey(engine::AutomationBinding::Kind::DeviceParam, index, slot)));
+    (void) key;
+    CHECK(! engine::automationOverridden(*graph));
 }

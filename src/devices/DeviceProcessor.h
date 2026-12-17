@@ -187,6 +187,9 @@ public:
     };
     virtual uint32_t handEditTotal() const { return 0; } // changes with every reported edit of any parameter
     virtual HandEdit handEdit(int /*index*/) const { return {}; }
+    // MIDI-11: a MIDI-mapped control set `index` (message thread). Hosted plugins report it like an edit in their own
+    // window, so Automation Arm records it and it overrides the lane; native devices are read back and need nothing.
+    virtual void noteHandEdit(int /*index*/, float /*value*/) {}
     // Audio thread (automation): true when `index` was edited by hand since the previous call for it.
     virtual bool takeHandEdit(int /*index*/) { return false; }
     virtual float getParameter(int /*index*/) const { return 0.0f; }

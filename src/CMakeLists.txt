@@ -191,6 +191,7 @@ add_library(sonora_engine STATIC
     plugins/Vst3PresetBuilder.cpp
     plugins/SerumState.cpp
     plugins/SerumPatch.cpp
+    plugins/Serum1.cpp
     plugins/SerumLibrary.cpp
     plugins/PrismPreset.cpp
     plugins/NativeReplacement.cpp

@@ -72,7 +72,7 @@ bool root(const model::Device& device, juce::var& value, std::string& error)
         { error = "Invalid native wavetable content"; return false; }
         return true;
     }
-    if (content.format != "serum2-xferjson" && content.format != "serum2-preset")
+    if (content.format != "serum1-fxp" && content.format != "serum2-xferjson" && content.format != "serum2-preset")
     { error = "Unsupported native content format: " + content.format; return false; }
     value = object(); set(value, "version", 1);
     auto origin = object();
@@ -615,9 +615,9 @@ bool storeWavetableModulationCurve(model::Device& device, int slot, bool auxilia
     juce::var value;
     if (! root(device, value, error)) return false;
     // Read the curve profile without rebuilding potentially large oscillator banks.
-    bool exponential = device.nativeContent && (device.nativeContent->format == "serum2-xferjson" || device.nativeContent->format == "serum2-preset");
+    bool exponential = device.nativeContent && (device.nativeContent->format == "serum1-fxp" || device.nativeContent->format == "serum2-xferjson" || device.nativeContent->format == "serum2-preset");
     const auto origin = property(value, "origin");
-    if (origin.isObject()) exponential = property(origin, "format").toString().startsWith("serum2-");
+    if (origin.isObject()) exponential = property(origin, "format").toString().startsWith("serum2-") || property(origin, "format").toString() == "serum1-fxp";
     const auto existing = property(value, "modulationCurves");
     if (const auto* entries = existing.getArray())
         for (const auto& item : *entries)

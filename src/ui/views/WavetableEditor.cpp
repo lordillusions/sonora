@@ -963,6 +963,13 @@ void WavetableEditor::buildControls()
             && ((int) p - W::MediaStart) % W::MediaParams == W::MediaMode)
         {
             choice->onChange = [this] { layout(); repaint(); };
+            choice->extendMenu = [this, instance](juce::PopupMenu& menu) {
+                for (const auto* kind : {"Samples", "Multisamples"})
+                    addLibraryMenu(menu, kind, plugins::serumLibrary(kind), [this, instance](const std::string& path) {
+                        if (! Widget::isAlive(this)) return;
+                        if (const auto action = ctx().importOscillatorMedia) action(track_, device_, instance, path, chain_, child_);
+                    });
+            };
             choice->choiceLabel = [choices = info.choices](int mode) { return upper(choices[(size_t) mode]); };
         }
         if (auto* choice = dynamic_cast<ParameterChoice*>(control); choice && section == Section::Oscillators
@@ -1529,6 +1536,11 @@ void WavetableEditor::noiseAssetMenu()
     if (ctx().showChoices) { const auto show = ctx().showChoices; show(labels, ticked, choose); return; }
     juce::PopupMenu menu;
     for (size_t i = 0; i < labels.size(); ++i) { if (i == 2) menu.addSeparator(); menu.addItem((int) i + 1, juce::String(labels[i]), true, ticked[i]); }
+    menu.addSeparator();
+    for (const auto* kind : {"Noises", "Samples"})
+        addLibraryMenu(menu, kind, plugins::serumLibrary(kind), [this](const std::string& path) {
+            if (Widget::isAlive(this)) importNoiseFile(path);
+        });
     menu.showMenuAsync(juce::PopupMenu::Options(), [choose](int result) { if (result > 0) choose(result - 1); });
 }
 void WavetableEditor::chooseNoiseFile()
@@ -1541,6 +1553,7 @@ bool WavetableEditor::importNoiseFile(const std::string& path)
 {
     const auto loaded = devices::OscillatorSample::fromFile(juce::File(juce::String(path)), false);
     if (! loaded) { ctx().statusText = loaded.error; repaint(); return false; }
+    processor_->setParameter(W::NoiseTypeParam, W::NoiseSampleType);
     commitNoiseSample(loaded.data); return true;
 }
 void WavetableEditor::commitNoiseSample(std::shared_ptr<const devices::OscillatorSample> sample)

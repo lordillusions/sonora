@@ -385,6 +385,21 @@ void MainLayout::tick()
     }
 }
 
+bool MainLayout::interceptKey(const KeyEvent& k)
+{
+    // UI-116: plain Tab toggles Session / Arrangement from anywhere, like the reference. A text field being typed in (browser
+    // search, tempo, a lane value) loses the focus first, which ends its edit.
+    if (k.keyCode != juce::KeyPress::tabKey || k.cmd || k.alt || k.ctrl || k.shift) return false;
+    auto& x = context();
+    bool typing = false;
+    for (auto* w = keyboardFocus(); w != nullptr; w = w->parent()) typing |= w->wantsTextInput();
+    if (typing) setKeyboardFocus(nullptr);
+    x.mainView = x.mainView == MainView::Session ? MainView::Arrangement : MainView::Session;
+    layout();
+    markDirty();
+    return true;
+}
+
 bool MainLayout::keyPressed(const KeyEvent& k)
 {
     auto& x = context();
@@ -491,8 +506,8 @@ bool MainLayout::keyPressed(const KeyEvent& k)
     }
     if (! k.cmd && ! k.alt && ! k.ctrl && k.textChar == '0' && x.song)
     {
-        if (const auto* clip = x.selectedClip(); clip && x.applyEdit)
-        { auto changed = *clip; changed.disabled = ! changed.disabled; x.applyEdit(model::modifyClip(*x.song, x.selectedClipLocation(), std::move(changed), "Activate/Deactivate Clip")); }
+        if (const auto clips = selectedClipLocations(x); ! clips.empty())
+            toggleClipsActive(x, clips); // UI-117: every selected clip, one undo step
         else if (x.controls && x.selectedTrack >= 0 && (size_t) x.selectedTrack < x.controls->size())
         { auto& active = (*x.controls)[(size_t) x.selectedTrack].active; active.store(! active.load()); }
         markDirty(); return true;

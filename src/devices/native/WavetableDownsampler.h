@@ -36,6 +36,7 @@ private:
         std::array<AllpassState, poleCount / 2> first{}, second{};
         std::array<float, 2> pipeline{};
         size_t cursor = 0;
+        bool started = false;
     };
     std::array<float, poleCount> alpha_{};
     std::array<LaneState, laneCount> lanes_{};

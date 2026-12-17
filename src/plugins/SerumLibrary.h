@@ -1,5 +1,5 @@
 #pragma once
-// Serum 2 library compatibility (UI-28d): finds the user's installed Serum 2 presets and wavetables at runtime and reads
+// Serum 1 and 2 library compatibility (UI-28d): finds the user's installed Serum presets and wavetables at runtime and reads
 // tables with the measured reference frame law. Nothing from these folders is copied into the repository or the app;
 // a loaded table is stored in the set like any other imported table.
 #include "devices/native/WavetableData.h"
@@ -27,12 +27,15 @@ struct SerumLibraryItem
     std::string path, name; // absolute file, display name (file name without extension)
     std::string folder;     // "/"-separated folder below the library kind ("Factory/Bass"); empty at the top
 };
-// Installed "Serum 2 Presets" roots: the system library first, then the user's.
+// Configured and conventional Serum 2 and Serum 1 roots.
 std::vector<juce::File> serumLibraryRoots();
+juce::File serumAsset(const std::string& sourceDirectory, const std::string& reference, const juce::String& kind);
+// Shared immutable bank while a project uses the same file in multiple instances.
+devices::WavetableLoadResult serumOscillatorTable(const juce::File& file);
 // What the Prism browser and menus list (UI-50): Sonora Prism's own library (prismLibraryRoot(), when it exists) first,
 // then serumLibraryRoots(). Banks with the same folder name merge.
 std::vector<juce::File> presetLibraryRoots();
-// Every file of a library kind ("Presets" -> .prism and .SerumPreset, "Tables" -> .wav) across presetLibraryRoots(),
+// Every file of a library kind ("Presets" -> .prism, .fxp and .SerumPreset, "Tables" -> .wav) across presetLibraryRoots(),
 // sorted by folder then name.
 std::vector<SerumLibraryItem> serumLibrary(const std::string& kind);
 // The item after/before the one whose path or name matches, wrapping; -1 when nothing matches.

@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 // Sonora Prism preset browser (UI-28i): a bank list, the selected bank's groups and its presets with a search field,
 // shown over the dashboard (the keyboard footer stays playable). Picking a preset loads it through the editor's library
 // preset path; loading may rebuild the editor, so the editor stores state() before every load and reopens from it.
@@ -79,6 +80,11 @@ private:
 
     std::shared_ptr<const Library> items_;
     std::vector<std::string> banks_;
+    std::map<std::string, size_t> bankCounts_;
+    std::map<std::pair<std::string, std::string>, size_t> groupCounts_;
+    std::vector<int> matches_;
+    std::vector<std::string> groups_;
+    void refreshSelection();
     std::string current_;
     State state_;
     bool revealPending_ = false; // restored before the first layout: scroll to the cursor once sized

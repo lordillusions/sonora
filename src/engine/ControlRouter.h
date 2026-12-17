@@ -19,6 +19,12 @@ class RecordingManager;
 // when the target does not exist in this graph (track out of range, unknown parameter...).
 std::optional<float> readControl(const midi::ControlTarget& target, const EngineGraph* graph, const Transport& transport);
 
+// MIDI-11: where a parameter value sits on its knob's travel (0..1) and back. Frequencies and times with a positive range
+// of at least a decade travel logarithmically, as their knobs on the device faces do (Auto Filter's Freq: 20 Hz..20 kHz), so a
+// MIDI knob sweeps them like the mouse does instead of spending almost all of its 128 steps above 2 kHz.
+float parameterPosition(const devices::ParameterInfo& info, float value);
+float parameterFromPosition(const devices::ParameterInfo& info, float position);
+
 // Returns true when something was changed.
 bool applyControl(const midi::ControlTarget& target, const midi::ControlChange& change, EngineGraph* graph,
                   Transport& transport);

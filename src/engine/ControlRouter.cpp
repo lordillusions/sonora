@@ -14,7 +14,7 @@ namespace sonora::engine
 namespace
 {
 using Kind = midi::ControlTarget::Kind;
-constexpr float kTicksPerFullRange = 64.0f; // 64 encoder clicks sweep a whole control
+constexpr float kTicksPerFullRange = 128.0f; // 128 encoder clicks sweep a whole control, the resolution of an absolute CC (MIDI-11)
 constexpr double kTempoMin = 60.0, kTempoRange = 140.0;
 
 bool validSend(const EngineGraph* g, int index)
@@ -54,7 +54,28 @@ float resolve(const midi::ControlChange& c, float current)
 {
     return c.relative ? std::clamp(current + (float) c.ticks / kTicksPerFullRange, 0.0f, 1.0f) : c.value;
 }
+bool logarithmic(const devices::ParameterInfo& info)
+{
+    return (info.unit == "Hz" || info.unit == "ms") && info.minValue > 0.0f && info.maxValue >= info.minValue * 10.0f
+           && ! info.isToggle && info.choices.empty();
+}
 } // namespace
+
+float parameterPosition(const devices::ParameterInfo& info, float value)
+{
+    const float span = info.maxValue - info.minValue;
+    if (span <= 0.0f) return 0.0f;
+    if (logarithmic(info))
+        return std::clamp(std::log(std::max(value, info.minValue) / info.minValue) / std::log(info.maxValue / info.minValue), 0.0f, 1.0f);
+    return std::clamp((value - info.minValue) / span, 0.0f, 1.0f);
+}
+
+float parameterFromPosition(const devices::ParameterInfo& info, float position)
+{
+    position = std::clamp(position, 0.0f, 1.0f);
+    if (logarithmic(info)) return info.minValue * std::pow(info.maxValue / info.minValue, position);
+    return info.minValue + position * (info.maxValue - info.minValue);
+}
 
 std::optional<float> readControl(const midi::ControlTarget& t, const EngineGraph* graph, const Transport& transport)
 {
@@ -81,8 +102,7 @@ std::optional<float> readControl(const midi::ControlTarget& t, const EngineGraph
                 if (i < 0)
                     return std::nullopt;
                 const auto& info = d->parameters()[(size_t) i];
-                const float span = info.maxValue - info.minValue;
-                return span > 0.0f ? std::optional((d->getParameter(i) - info.minValue) / span) : std::nullopt;
+                return info.maxValue > info.minValue ? std::optional(parameterPosition(info, d->getParameter(i))) : std::nullopt;
             }
             return std::nullopt;
         case Kind::TransportPlay:
@@ -137,7 +157,9 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
         case Kind::DeviceOn:
             if (auto* d = deviceFor(graph, t))
             {
+                const bool wasOff = d->isBypassed();
                 d->setBypassed(! buttonState(! d->isBypassed()));
+                if (wasOff && ! d->isBypassed()) reEnableDeviceAutomation(*graph, t.track, t.device); // UI-118
                 return true;
             }
             return false;
@@ -155,13 +177,11 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
                 if (change.relative && (info.isToggle || ! info.choices.empty()))
                     v = d->getParameter(i) + (float) change.ticks; // step through discrete values
                 else
-                {
-                    const float norm = resolve(change, (d->getParameter(i) - info.minValue) / span);
-                    v = info.minValue + norm * span;
-                }
+                    v = parameterFromPosition(info, resolve(change, parameterPosition(info, d->getParameter(i))));
                 if (info.isToggle || ! info.choices.empty())
                     v = std::round(v);
                 d->setParameter(i, v);
+                d->noteHandEdit(i, d->getParameter(i));
                 return true;
             }
             return false;

@@ -32,6 +32,9 @@ public:
         };
         view_.sync();
         canvas_ = new gfx::SkiaCanvasComponent(view_);
+        canvas_->keyFirst = [this](const juce::KeyPress& k) { // UI-116: Tab switches the main window's view from here too
+            return k.isKeyCode(juce::KeyPress::tabKey) && ! k.getModifiers().isAnyModifierKeyDown() && forwardKey_ && forwardKey_(k);
+        };
         float scale = 1050.0f / ui::HushFace::kWidth; // the VST3's default size
         if (const auto site = ui::HushWindowView::find(ui, key); site && site->processor != nullptr)
             scale = std::clamp(site->processor->session().editorScale, 0.5f, 3.0f);

@@ -1,7 +1,9 @@
 #include "engine/Quantisation.h"
 #include "engine/AudioEngine.h"
 
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include "devices/RackProcessor.h"
 #include "plugins/PluginDevice.h"
@@ -209,7 +211,7 @@ std::vector<std::string> AudioEngine::buildAndInstall(const model::Song& song, d
     transport_.setTempo(song.tempo);
     transport_.setTimeSignature(song.timeSigNumerator, song.timeSigDenominator);
     transport_.setLoop(song.loopOn, song.loopStart, song.loopLength);
-    transport_.setPosition(0.0);
+    if (! sameSet) transport_.setPosition(0.0); // ENG-18: an edit of the same set keeps playing where it is
 
     installGraph(std::move(result.graph));
     host_.clearPreloaded(); // instances the build did not claim
@@ -220,9 +222,20 @@ std::vector<std::string> AudioEngine::reloadSongKeepingPlugins(const model::Song
 {
     lastReused_ = 0;
     lastReusedDevices_ = 0;
+    lastHoldMs_ = 0.0;
     if (latest_ == nullptr || lastSong_ == nullptr) return loadSong(song);
     const bool running = deviceManager_.getCurrentAudioDevice() != nullptr;
-    if (running) deviceManager_.removeAudioCallback(this); // waits for a running callback; nothing processes below
+    // ENG-18: an edit of the same set (duplicate, insert, delete, group tracks) starts the plug-ins its new or rebuilt tracks
+    // need while the audio still plays: creating an instance and loading its state is the slow part of the build. The build
+    // then claims them (PluginHost::instantiate) instead of creating them with the audio held.
+    if (! keep.restoreSavedState) preloadNewPlugins(song, keep);
+    // Another set: the audio callback is removed for the whole build (it may take seconds; the position starts over). The
+    // same set: the callback is only held off (JUCE's callback lock), so the device keeps running and a short build just
+    // makes the next callback start late, where removing it played silence and stopped the transport for every edit.
+    std::optional<juce::ScopedLock> hold;
+    const double holdStart = juce::Time::getMillisecondCounterHiRes();
+    if (running && keep.restoreSavedState) deviceManager_.removeAudioCallback(this); // waits for a running callback
+    else if (running) hold.emplace(deviceManager_.getAudioCallbackLock()); // waits for a running callback
     if (auto* p = pending_.exchange(nullptr))
     {
         delete current_;
@@ -324,8 +337,39 @@ std::vector<std::string> AudioEngine::reloadSongKeepingPlugins(const model::Song
         delete current_;
         current_ = p;
     }
-    if (running) deviceManager_.addAudioCallback(this);
+    if (running) lastHoldMs_ = juce::Time::getMillisecondCounterHiRes() - holdStart;
+    if (running && keep.restoreSavedState) deviceManager_.addAudioCallback(this);
+    hold.reset();
     return log; // instances no device claimed are destroyed with `kept`
+}
+
+void AudioEngine::preloadNewPlugins(const model::Song& song, const KeepRunning& keep)
+{
+    if (lastSong_ == nullptr) return;
+    std::map<model::TrackId, const model::Track*> before;
+    const auto index = [&](const model::Track& t) { before[t.id] = &t; };
+    for (const auto& t : lastSong_->tracks) index(t);
+    for (const auto& t : lastSong_->returns) index(t);
+    index(lastSong_->main);
+    std::function<void(const model::Device&)> preload = [&](const model::Device& device) {
+        (void) preloadPlugin(device);
+        for (const auto& chain : device.chains)
+            for (const auto& child : chain.devices) preload(child);
+    };
+    const auto visit = [&](const model::Track& t) {
+        if (t.frozen || t.deactivated) return; // they play something else than their devices
+        const auto old = before.find(t.id);
+        const bool fresh = old == before.end() || keep.rebuild.count(t.id) > 0 || old->second->frozen || old->second->deactivated;
+        for (const auto& device : t.devices)
+        {
+            const bool known = ! fresh && std::any_of(old->second->devices.begin(), old->second->devices.end(),
+                                                      [&](const model::Device& d) { return d.id == device.id; });
+            if (! known) preload(device);
+        }
+    };
+    for (const auto& t : song.tracks) visit(t);
+    for (const auto& t : song.returns) visit(t);
+    visit(song.main);
 }
 
 bool AudioEngine::preloadPlugin(const model::Device& device)
@@ -426,10 +470,16 @@ std::vector<std::string> AudioEngine::updateTrackDevices(int trackIndex, const m
     }
     const bool running = deviceManager_.getCurrentAudioDevice() != nullptr;
     bool stopped = false;
+    // ENG-18: the new devices are created and prepared while the audio plays; only the swap below holds the callback off
+    // (JUCE's callback lock: the device keeps running and the next callback starts a little late). Removing the callback
+    // played silence, stopped the transport and re-prepared the inputs for every inserted effect.
+    std::optional<juce::ScopedLock> hold;
+    double holdStart = 0.0;
+    lastHoldMs_ = 0.0;
     const auto stopAudio = [&] {
         if (stopped) return;
         stopped = true;
-        if (running) deviceManager_.removeAudioCallback(this); // waits for any running callback
+        if (running) { holdStart = juce::Time::getMillisecondCounterHiRes(); hold.emplace(deviceManager_.getAudioCallbackLock()); }
         if (auto* pending = pending_.exchange(nullptr))
         {
             delete current_;
@@ -525,7 +575,8 @@ std::vector<std::string> AudioEngine::updateTrackDevices(int trackIndex, const m
     latest_->computeDelayCompensation();
     latest_->schedule = buildRenderSchedule(*latest_); // sidechain links of removed devices are gone
     *model::trackAt(*lastSong_, trackIndex) = *track;
-    if (running) deviceManager_.addAudioCallback(this);
+    if (hold) lastHoldMs_ = juce::Time::getMillisecondCounterHiRes() - holdStart;
+    hold.reset();
     if (reprepareQueued_)
     {
         reprepareQueued_ = false;
@@ -667,7 +718,6 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     const bool changed = ! juce::approximatelyEqual(sr, sampleRate_) || bs > blockSize_;
     sampleRate_ = sr;
     metronome_.prepare(sr);
-    monitor_.prepare(sr);
     blockSize_ = juce::jmax(bs, blockSize_);
 
     const auto activeInputs = device->getActiveInputChannels();
@@ -678,7 +728,15 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
         if (activeInputs[channel]) inputPhysicalChannels_[(size_t) callbackIndex++] = channel;
     std::vector<bool> active((size_t) numPhysicalInputs_);
     for (int channel = 0; channel < numPhysicalInputs_; ++channel) active[(size_t) channel] = activeInputs[channel];
-    audioCapture_.prepare(active, sr);
+    // ENG-18: the same device restarting (offline render, reprepare) keeps the last minute of input (TRK-4, up to 8 x 60 s of
+    // floats: reallocating it took tens of ms each time) and the Main monitor's loudness integration.
+    if (! juce::approximatelyEqual(sr, preparedCaptureRate_) || active != preparedCaptureInputs_)
+    {
+        monitor_.prepare(sr);
+        audioCapture_.prepare(active, sr);
+        preparedCaptureRate_ = sr;
+        preparedCaptureInputs_ = std::move(active);
+    }
     startWorkers(device->getWorkgroup()); // ENG-14e: helpers join the device's realtime workgroup (no-op when unchanged)
     if (changed) queueReprepare();
 }

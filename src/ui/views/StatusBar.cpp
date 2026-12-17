@@ -88,16 +88,31 @@ void StatusBar::paint(SkCanvas& c, const Theme& t)
     }
     else if (logIndex_ >= 0 && (size_t) logIndex_ < x.buildLog.size()) text = "[" + std::to_string(logIndex_ + 1) + "/" + std::to_string(x.buildLog.size()) + "] " + x.buildLog[(size_t) logIndex_];
     auto field = r.reduced(8, 0);
-    // Live: the selected clip's (or time selection's) start, end and length sit at the right of the message field.
-    if (const auto range = x.statusRange(); range && ! busy && x.song != nullptr)
+    // Live: the selected clip's (or time selection's) start, end and length sit at the right of the message field. UI-120:
+    // a selected clip also shows its name, bars, seconds, loop and contents, in Session View too; the widest that fits.
+    std::vector<std::string> readouts;
+    if (! busy && x.song != nullptr)
     {
-        const auto readout = rangeStatusText(range->first, range->second, x.song->timeSigNumerator, x.song->timeSigDenominator);
-        const float w = gfx::measureText(readout, m.fontSize) + 2;
-        if (w < field.w * 0.7f)
+        const int num = x.song->timeSigNumerator, den = x.song->timeSigDenominator;
+        const bool timeSelection = x.dragRange
+                                   || (x.mainView == MainView::Arrangement && x.arrangementSelection.active
+                                       && x.arrangementSelection.end - x.arrangementSelection.start > 1e-9);
+        const auto* clip = timeSelection ? nullptr : x.selectedClip();
+        const bool arrangementClip = clip != nullptr && x.selectedClipScene < 0;
+        if (clip != nullptr && (arrangementClip || x.mainView == MainView::Session))
         {
-            paint::text(c, readout, {field.right() - w, field.y, w, field.h}, t.color("ControlForeground"), m.fontSize, Align::Right);
-            field.w -= w + 16;
+            readouts.push_back(clipStatusText(*clip, arrangementClip, num, den, x.song->tempo));
+            readouts.push_back(clipStatusText(*clip, arrangementClip, num, den, x.song->tempo, true));
         }
+        else if (const auto range = x.statusRange()) readouts.push_back(rangeStatusText(range->first, range->second, num, den));
+    }
+    for (const auto& readout : readouts)
+    {
+        const float w = gfx::measureText(readout, m.fontSize) + 2;
+        if (w >= field.w * 0.75f) continue;
+        paint::text(c, readout, {field.right() - w, field.y, w, field.h}, t.color("ControlForeground"), m.fontSize, Align::Right);
+        field.w -= w + 16;
+        break;
     }
     paint::text(c, text, field, t.color("ControlForeground"), m.fontSize);
 }
