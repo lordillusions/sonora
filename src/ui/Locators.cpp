@@ -121,7 +121,9 @@ void jumpToAdjacentLocator(UiContext& ctx, int direction)
 void startPlayback(UiContext& ctx)
 {
     if (! ctx.transport) return;
-    if (ctx.song && ! ctx.transport->isPlaying() && ! ctx.transport->isCountingIn())
+    if (ctx.mastering && ctx.masterCue >= 0 && ! ctx.transport->isPlaying())
+        ctx.transport->setPosition(ctx.masterCue);
+    else if (ctx.song && ! ctx.transport->isPlaying() && ! ctx.transport->isCountingIn())
         for (const auto& locator : ctx.song->locators)
             if (locator.isSongStart) { ctx.transport->setPosition(locator.time); break; }
     ctx.transport->play();

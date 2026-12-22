@@ -68,7 +68,13 @@ void duplicateClipWithAutomation(UiContext& ctx, model::ClipLocation location)
         if (! arrangement) return;
         // Select the copy (the clip that now starts where the original ended and is not the original).
         for (const auto& c : ctx.song->tracks[(size_t) track].arrangementClips)
-            if (c.uid != uid && std::abs(c.currentStart - end) < 1e-9) { ctx.selectedClipUid = c.uid; break; }
+            if (c.uid != uid && std::abs(c.currentStart - end) < 1e-9)
+            {
+                ctx.selectedClipUid = c.uid;
+                if (ctx.arrangementSelection.wholeClip)
+                    ctx.arrangementSelection = {true, c.currentStart, c.currentEnd, track, track, true};
+                break;
+            }
     };
     if (! arrangement) { run(false); return; }
     withClipAutomation(ctx, track, start, end, true, run);

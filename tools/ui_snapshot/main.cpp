@@ -26,6 +26,7 @@
 // chain) and --wavetable-window renders the floating editor window of the selected track's first Wavetable (UI-27).
 // --device-mini (UI-83) folds every Sonora Curve LFO to its mini graph and shows every Prism's mini view (floating);
 // --add-devices TYPE[,TYPE...] appends native devices (e.g. SonoraWavetable,SonoraCurveLfo) to the --track's chain.
+// --mastering opens Mastering View. Add --monitor curve for demo audio or --master-reference PATH to compare a file.
 // --wavetable-browser opens the first Wavetable editor's preset browser (UI-28i); --wavetable-preset marks an installed
 // Serum 2 preset as the loaded one (navigation state only: no importer runs here) and --wavetable-search types TEXT into
 // the search field through RootWidget::dispatchKey.
@@ -54,11 +55,15 @@
 
 #include "core/AppDataFolder.h"
 #include "engine/SoundSimilarity.h"
+#include "ui/views/ProFaceWindow.h"
 #include "ui/views/PianoRoll.h"
 #include "ui/views/DjView.h"
 #include "ui/DeviceMenu.h"
 #include "devices/DeviceFactory.h"
 #include "engine/EngineGraph.h"
+#include "engine/AudioEngine.h"
+#include "ui/views/MasteringView.h"
+#include "ui/views/SonoraMasterFace.h"
 #include "engine/MasterMonitor.h"
 #include "engine/AudioFileFormats.h"
 #include "engine/SampleCache.h"
@@ -150,6 +155,11 @@ int main(int argc, char** argv)
     bool benchGpu = false, benchSweep = true, benchDevices = false;
     int benchWarmup = 20;
     bool wavetableWindow = false, wavetableBrowser = false;
+    bool mixCheck = false, masterTools = false, mixReady = false;
+    std::string mixChannels;
+    int heavyPassage = -1, mixPassages = 0;
+    int masterModule = -1;
+    std::string proWindow; // --pro-window TYPE: that ProFace device of the selected track in its own window
     std::string wavetablePreset, wavetableSearch;
     bool trackMenu = false, arrangementMenu = false, nativeSwapPrompt = false, nativeSwap = false;
     std::string deviceMenu; // --device-menu TRACK:PATH
@@ -196,6 +206,8 @@ int main(int argc, char** argv)
     engine::DjMixer dj(djLock);
     ctx.dj = &dj;
     std::vector<std::string> djFiles;
+    std::string masterReference;
+    bool toolbarTip = false;
     bool djMix = false;
     midi::MidiManager mappingInput; // no hardware ports opened by the snapshot tool
     ctx.midi = &mappingInput;
@@ -235,6 +247,15 @@ int main(int argc, char** argv)
         else if (a == "--fold-scale") { ctx.scaleFold = ctx.scaleHighlight = true; }
         else if (a == "--dj-mix") { djMix = true; ctx.djVisible = true; }
         else if (a == "--dj") ctx.djVisible = true;
+        else if (a == "--dark") ctx.theme.useBuiltin(true);
+        else if (a == "--toolbar-tip") toolbarTip = true;
+        else if (a == "--master-tools") ctx.mastering = masterTools = true;
+        else if (a == "--mix-ready") ctx.mastering = mixReady = true;
+        else if (a == "--mix-channels") { ctx.mastering = mixCheck = true; mixChannels = next(); }
+        else if (a == "--mix-check") ctx.mastering = mixCheck = true;
+        else if (a == "--master-module") masterModule = std::stoi(next());
+        else if (a == "--mastering") ctx.mastering = true;
+        else if (a == "--master-reference") { ctx.mastering = masterTools = true; masterReference = next(); }
         else if (a == "--dj-file") { ctx.djVisible = true; djFiles.push_back(next()); }
         else if (a == "--session")
             ctx.mainView = ui::MainView::Session;
@@ -398,6 +419,8 @@ int main(int argc, char** argv)
             ctx.midiMapMode = true;
         else if (a == "--floating-wavetables")
             ctx.wavetableFloatingDefault = true;
+        else if (a == "--pro-window")
+            proWindow = next();
         else if (a == "--wavetable-window")
             wavetableWindow = ctx.wavetableFloatingDefault = true;
         else if (a == "--device-mini") // UI-83: Curve LFO folded to its graph, Prism floating with its mini view in the chain
@@ -438,14 +461,23 @@ int main(int argc, char** argv)
             missingMode = next();
         else if (a == "--missing-search") // with --missing: search this folder first and show the results as found
             missingRoots.push_back(next());
-        else if (a == "--export") // Export dialog: idle | running | done | failed
+        else if (a == "--export") // Export dialog: idle | mp3 | ogg | running | tail | cancelling | done | failed
         {
             const auto phase = next();
             ctx.exportOpen = true;
-            ctx.exportState.phase = phase == "running" ? ui::ExportState::Phase::Running : phase == "done" ? ui::ExportState::Phase::Done
+            if (const auto format = engine::exportFormatFor(phase))
+                ctx.exportSettings.format = *format;
+            const bool bounce = phase == "tail" || phase == "cancelling";
+            ctx.exportState.phase = (phase == "running" || bounce) ? ui::ExportState::Phase::Running : phase == "done" ? ui::ExportState::Phase::Done
                                     : phase == "failed" ? ui::ExportState::Phase::Failed : ui::ExportState::Phase::Idle;
-            ctx.exportState.progress = 0.42f;
-            ctx.exportState.message = "Cannot write /Volumes/Backup/mix.wav (disk full?)";
+            ctx.exportState.progress = bounce ? .735f : .42f;
+            if (phase == "failed") ctx.exportState.message = "Cannot write /Volumes/Backup/mix.wav (disk full?)";
+            if (bounce)
+            {
+                ctx.exportState.message = "Bounce to New Track";
+                ctx.exportState.detail = "Rendering effect tail   5.6 s";
+                ctx.exportState.cancelling = phase == "cancelling";
+            }
             ctx.exportState.files = {"/Users/me/Music/Song.wav"};
             ctx.exportState.integratedLufs = -9.8f; ctx.exportState.loudnessRange = 6.4f;
             ctx.exportState.truePeakDb = -0.4f; ctx.exportState.samplePeakDb = -0.9f; ctx.exportState.seconds = 186.5;
@@ -928,6 +960,11 @@ int main(int argc, char** argv)
         transport.setPosition(clipScene >= 0 ? 0.0 : playAt);
         transport.playNow();
         transport.beginBlock();
+        // Show the same Arrangement values as a playback block at the requested beat.
+        if (clipScene < 0 && ctx.graph && ctx.controls)
+            for (const auto& node : ctx.graph->nodes)
+                if (! node.automation.empty() && (size_t) node.controlIndex < ctx.controls->size())
+                    engine::applyAutomation(node.automation, (*ctx.controls)[(size_t) node.controlIndex], playAt);
         if (clipScene >= 0 && ctx.controls && clipTrack >= 0 && (size_t) clipTrack < ctx.controls->size())
         {
             (*ctx.controls)[(size_t) clipTrack].playingSlot.store(clipScene);
@@ -965,6 +1002,15 @@ int main(int argc, char** argv)
         };
     }
     engine::MasterMonitor monitor;
+    engine::ReferencePlayer snapshotPlayer(djLock);
+    std::vector<float> demoLeft, demoRight;
+    if (! masterReference.empty())
+    {
+        std::atomic<bool> cancel{false};
+        snapshotPlayer.install(engine::MasterReference::read(juce::File::getCurrentWorkingDirectory().getChildFile(masterReference), cancel));
+        if (! snapshotPlayer.file()) return 1;
+        ctx.referencePlayer = &snapshotPlayer;
+    }
     if (monitorView >= 0)
     {
         // Demo programme: a bass line, a detuned chord and some noise, slightly different left and right.
@@ -986,6 +1032,11 @@ int main(int argc, char** argv)
             l[i] = (float) (bass + chord + lead + noise);
             r[i] = (float) (bass + 0.8 * chord + 1.2 * lead - noise);
         }
+        if (ctx.mastering)
+        {
+            demoLeft.swap(l);
+            demoRight.swap(r);
+        }
         for (size_t i = 0; i < l.size(); i += 512)
         {
             monitor.push(l.data() + i, r.data() + i, (int) std::min<size_t>(512, l.size() - i));
@@ -994,6 +1045,56 @@ int main(int argc, char** argv)
         }
         monitor.drainNow();
         monitor.setScope(ui::MonitorPanel::scopeWindowMs(ctx.monitorScopeWindow), ctx.monitorScopeTrigger);
+    }
+    if (! proWindow.empty())
+    {
+        std::optional<ui::UiContext::WavetableKey> key;
+        if (const auto* track = ctx.trackAt(ctx.selectedTrack))
+            for (size_t d = 0; ! key && d < track->devices.size(); ++d)
+                if (track->devices[d].type == proWindow) key = ctx.wavetableKey(ctx.selectedTrack, (int) d);
+        if (! key)
+        {
+            std::fprintf(stderr, "error: --pro-window found no %s on the selected track\n", proWindow.c_str());
+            return 1;
+        }
+        ui::ProFaceWindowView window(ctx, *key);
+        window.setBounds({0, 0, (float) width / ctx.uiZoom, (float) height / ctx.uiZoom});
+        window.sync();
+        if (auto* face = dynamic_cast<ui::SonoraMasterFace*>(window.face()))
+        {
+            window.layout();
+            if (masterModule >= 0) face->choose(masterModule);
+            if (deviceDemoBeats > 0)
+            {
+                auto& device = face->device();
+                juce::AudioBuffer<float> audio(2, 1600);
+                juce::MidiBuffer midi;
+                for (int i = 0; i < 120; ++i)
+                {
+                    window.tickTree();
+                    for (int j = 0; j < 1600; ++j)
+                    {
+                        const double t = (1600 * i + j) / 48000.;
+                        const float v = (float) (1.3 * std::exp(-std::fmod(t, .43) * 13) * std::sin(345 * t) +
+                            .24 * std::sin(1350 * t) + .12 * std::sin(4700 * t) + .04 * std::sin(17400 * t));
+                        audio.setSample(0, j, v);
+                        audio.setSample(1, j, .8f * v);
+                    }
+                    for (int j = 0; j < 1600; j += 400)
+                    {
+                        juce::AudioBuffer<float> part(audio.getArrayOfWritePointers(), 2, j, 400);
+                        device.process(part, midi);
+                    }
+                }
+            }
+        }
+        if (! gfx::renderToPng(window, width, height, scale, out))
+        {
+            std::fprintf(stderr, "error: could not render the window\n");
+            return 1;
+        }
+        std::printf("wrote %s (%dx%d @%.1fx)\n", out.c_str(), width, height, (double) scale);
+        return 0;
     }
     if (wavetableWindow)
     {
@@ -1028,6 +1129,57 @@ int main(int argc, char** argv)
     ui::MainLayout root(ctx);
     root.setBounds({0, 0, (float) width / ctx.uiZoom, (float) height / ctx.uiZoom});
     root.layout();
+    if (toolbarTip)
+        for (const auto& child : root.children())
+            for (const auto& control : child->children())
+                if (control->tooltip == "Arm automation for recording")
+                {
+                    const auto box = control->boundsInRoot();
+                    ui::MouseEvent event;
+                    event.x = box.centreX(); event.y = box.centreY();
+                    root.dispatchMouseMove(event);
+                    for (int n = 0; n < 17; ++n) root.tickTree();
+                }
+    if (ctx.mastering)
+    {
+        for (const auto& child : root.children())
+            if (auto* view = dynamic_cast<ui::MasteringView*>(child.get())) view->start();
+        for (size_t i = 0; i < demoLeft.size(); i += 2048)
+        {
+            monitor.push(demoLeft.data() + i, demoRight.data() + i, (int) std::min<size_t>(2048, demoLeft.size() - i));
+            monitor.drainNow();
+            root.tickTree();
+        }
+        root.tickTree();
+    }
+    if (masterTools || mixReady)
+        for (const auto& child : root.children())
+            if (auto* view = dynamic_cast<ui::MasteringView*>(child.get()))
+                view->showPage(mixReady ? ui::MasteringView::Page::Mix : ui::MasteringView::Page::Tools);
+    if (mixCheck)
+    {
+        plugins::PluginHost host;
+        host.loadCache();
+        midi::MidiManager manager;
+        engine::AudioEngine audio(host, manager);
+        for (const auto& message : audio.loadSong(*loaded.song)) std::printf("%s\n", message.c_str());
+        if (! audio.beginOffline()) return 1;
+        std::atomic<float> progress{0};
+        std::atomic<bool> cancel{false};
+        engine::MasterScanRequest request;
+        request.mixCheck = true;
+        auto report = engine::scanArrangement(audio, *loaded.song, request, progress, cancel);
+        audio.endOffline();
+        if (! report.error.empty()) { std::fprintf(stderr, "%s\n", report.error.c_str()); return 1; }
+        for (const auto& child : root.children())
+            if (auto* view = dynamic_cast<ui::MasteringView*>(child.get())) view->showMixCheck(report);
+        heavyPassage = report.mix.heavy;
+        mixPassages = (int) report.mix.sections.size();
+        for (auto& w : report.mix.sections)
+            std::printf("Beat %.0f  %.1f LUFS  %.1f dB sub/mid\n", w.beat, w.lufs, w.subVsMid);
+        for (auto& pair : report.mix.pairs)
+            std::printf("Kick %d  bass %d  %d hits  %.1f dB gap\n", pair.kick, pair.bass, pair.hits, pair.gap);
+    }
     if (! djFiles.empty())
         for (const auto& child : root.children())
             if (auto* view = dynamic_cast<ui::DjView*>(child.get()))
@@ -1381,5 +1533,32 @@ int main(int argc, char** argv)
         return 1;
     }
     std::printf("wrote %s (%dx%d @%.1fx)\n", out.c_str(), width, height, scale);
+    if (! mixChannels.empty())
+    {
+        // Exercise the same channel-table button after the report has been drawn.
+        ui::MouseEvent click;
+        click.x = 225;
+        click.y = 151;
+        root.dispatchMouseDown(click);
+        root.dispatchMouseUp(click);
+        if (! gfx::renderToPng(root, width, height, scale, mixChannels)) return 1;
+        for (int i = 0; i < 3; ++i)
+        {
+            click.x = i == 1 ? 180.f : 365.f;
+            click.y = i == 0 ? 151.f : i == 1 ? (height > 700 ? 332.f : 245.f) : 59.f;
+            root.dispatchMouseDown(click);
+            root.dispatchMouseUp(click);
+            if (i == 1 && heavyPassage >= 0 && mixPassages > 0 && height > 700)
+            {
+                if (! gfx::renderToPng(root, width, height, scale, mixChannels + ".sub.png")) return 1;
+                click.x = 34 + ((float) heavyPassage + .5f) * (float) (width - 68) / (float) mixPassages;
+                click.y = 252;
+                root.dispatchMouseDown(click);
+                root.dispatchMouseUp(click);
+            }
+            const auto name = mixChannels + (i == 0 ? ".passage.png" : i == 1 ? ".sub.png" : ".links.png");
+            if (! gfx::renderToPng(root, width, height, scale, name)) return 1;
+        }
+    }
     return 0;
 }

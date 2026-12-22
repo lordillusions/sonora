@@ -214,13 +214,18 @@ private:
     int64_t anchor_ = 0, windowStart_ = 0;
     double head_ = 0;
     double untilGrain_ = 0;
-    double lastGridIndex_ = -1;
+    bool firstGrain_ = true;
+    bool transportPlaying_ = false;
+    double expectedBeat_ = 0;
+    Settings rampSettings_;
+    int64_t rampStart_ = 0;
     float engage_ = 0;
     float toneState_[2][2]{};
     float inPeak_ = 0, peakDecay_ = 0.9999f, wetGain_ = 1, guardRelease_ = 0.0003f; // the peak guard
     Room room_;
     Tube tube_;
-    uint32_t noise_ = 0x9e3779b9u;
+    static constexpr uint32_t kSeed = 0x9e3779b9u;
+    uint32_t noise_ = kSeed;
     int midiNote_ = -1, midiMode_ = -1;
     bool midiFresh_ = false;
     int lastPressed_ = -1;

@@ -328,9 +328,21 @@ struct Parser
                 assign(module, "Resonance", std::clamp(resonance.value_or(0.0), 0.0, 100.0) / 100, where);
                 assign(module, "Drive", 20 * std::log10(dsp::ladderDriveGain(static_cast<float>(std::clamp(drive.value_or(0.0), 0.0, 100.0) / 100))), where);
             }
+            else if (type == "H6" || type == "H12" || type == "H18" || type == "H24"
+                     || type == "L6" || type == "L12" || type == "L18" || type == "L24"
+                     || type == "B12" || type == "B24" || type == "N12" || type == "N24")
+            {
+                assign(module, "Mode", type.front() == 'L' ? 0 : type.front() == 'H' ? 1 : type.front() == 'B' ? 2 : 3, where);
+                assign(module, "Slope", type.ends_with("24") ? 1 : 0, where);
+                assign(module, "Resonance", std::clamp(get("kParamReso").value_or(0.0), 0.0, 100.0) / 100, where);
+                assign(module, "Drive", 20 * std::log10(dsp::ladderDriveGain(static_cast<float>(
+                    std::clamp(get("kParamDrive").value_or(0.0), 0.0, 100.0) / 100))), where);
+                if (type.ends_with("6") || type.ends_with("18")) warn(where, "FX filter slope approximated at 12 dB/oct");
+            }
             else if (wellFormed)
             {
-                warn(where, "filter type " + type + " is not implemented yet; own low-pass design retained");
+                warn(where, "unsupported FX filter type " + type + " bypassed");
+                module.enabled = false;
                 for (const auto field : {"kParamReso", "kParamDrive"})
                     if (const auto value = get(field))
                     {

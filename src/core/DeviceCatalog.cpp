@@ -46,11 +46,19 @@ constexpr std::array kCatalog{
     CatalogEntry{"SonoraVector", "Sonora Vector", R::Instrument, true},
     CatalogEntry{"SonoraResynth", "Sonora Resynth", R::Instrument, true},
     CatalogEntry{"SonoraImpulse", "Sonora Impulse", R::Instrument, true},
+    CatalogEntry{"SonoraTapeBus", "Sonora Tape Bus", R::AudioEffect, true},
+    CatalogEntry{"SonoraAnalogChorus", "Sonora Analog Chorus", R::AudioEffect, true},
     CatalogEntry{"SonoraEcho", "Sonora Echo", R::AudioEffect, true},
     CatalogEntry{"SonoraWavetable", "Sonora Prism", R::Instrument, true}, // tag kept: sets saved before the rename
     CatalogEntry{"SonoraLfo", "Sonora LFO", R::AudioEffect, true},
     CatalogEntry{"SonoraCurveLfo", "Sonora Curve LFO", R::AudioEffect, true},
     CatalogEntry{"SonoraHush", "Sonora Hush", R::AudioEffect, true},
+    CatalogEntry{"SonoraMaster", "Sonora Master", R::AudioEffect, true},
+    CatalogEntry{"SonoraMasterEq", "Sonora Master EQ", R::AudioEffect, true},
+    CatalogEntry{"SonoraMasterBus", "Sonora Master Bus", R::AudioEffect, true},
+    CatalogEntry{"SonoraClipper", "Sonora Clipper", R::AudioEffect, true},
+    CatalogEntry{"SonoraMasterLimiter", "Sonora Master Limiter", R::AudioEffect, true},
+    CatalogEntry{"SonoraToneGroup", "Sonora Tone Group", R::AudioEffect, true},
     CatalogEntry{"SonoraKickstract", "Sonora Kickstract", R::AudioEffect, true},
     CatalogEntry{"SonoraStutter", "Sonora Stutter", R::AudioEffect, true},
     CatalogEntry{"SonoraPhaseAlign", "Sonora Phase Align", R::AudioEffect, true},
@@ -170,11 +178,13 @@ std::string_view deviceCategory(const CatalogEntry& entry)
         return tag == "OriginalSimpler" || tag == "MultiSampler" || tag == "SonoraImpulse" ? "Sampling" : "Synthesis";
     if (tag == "SonoraPhrase") return "Generators"; // PLG-25
     if (entry.role == DeviceRole::MidiEffect) return "Note & Velocity";
-    if (tag == "Eq8" || tag == "FilterEQ3" || tag == "ChannelEq" || tag == "AutoFilter" || tag == "AutoFilter2"
+    if (tag == "SonoraTapeBus") return "Drive & Color";
+    if (tag == "SonoraAnalogChorus") return "Modulation";
+    if (tag == "SonoraMasterEq" || tag == "SonoraToneGroup" || tag == "Eq8" || tag == "FilterEQ3" || tag == "ChannelEq" || tag == "AutoFilter" || tag == "AutoFilter2"
         || tag == "SonoraKickstract")
         return "EQ & Filters";
     if (tag == "Reverb" || tag == "Delay" || tag == "SonoraEcho" || tag == "SonoraStutter" || tag == "BeatRepeat") return "Delay & Reverb";
-    if (tag == "Compressor2" || tag == "GlueCompressor" || tag == "Limiter" || tag == "MultibandDynamics" || tag == "Gate"
+    if (tag == "SonoraMaster" || tag == "SonoraMasterBus" || tag == "SonoraClipper" || tag == "SonoraMasterLimiter" || tag == "Compressor2" || tag == "GlueCompressor" || tag == "Limiter" || tag == "MultibandDynamics" || tag == "Gate"
         || tag == "SonoraHush")
         return "Dynamics";
     if (tag == "SonoraLfo" || tag == "SonoraCurveLfo" || tag == "AutoPan" || tag == "AutoPan2") return "Modulation";

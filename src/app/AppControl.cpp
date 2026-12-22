@@ -380,8 +380,11 @@ void AppController::installControlActions(control::Backend& backend)
         o.target = target == "main" ? engine::ExportTarget::Main : target == "stems" ? engine::ExportTarget::AllTracks : engine::ExportTarget::SingleTrack;
         o.trackIndex = target == "track" ? static_cast<int>(args["trackIndex"]) : -1;
         o.startBeat = static_cast<double>(args["startBeat"]); o.endBeat = static_cast<double>(args["endBeat"]);
-        o.format = format == "aiff" ? engine::ExportFormat::Aiff : format == "flac" ? engine::ExportFormat::Flac : engine::ExportFormat::Wav;
-        o.bitDepth = static_cast<int>(args["bitDepth"]);
+        o.format = engine::exportFormatFor(format.toStdString()).value(); // validated by LiveActions
+        if (engine::usesBitrate(o.format))
+            o.bitrateKbps = static_cast<int>(args["bitrateKbps"]);
+        else
+            o.bitDepth = static_cast<int>(args["bitDepth"]);
         o.normalize = args.hasProperty("normalize") && static_cast<bool>(args["normalize"]);
         o.mono = args.hasProperty("mono") && static_cast<bool>(args["mono"]);
         o.dither = ! args.hasProperty("dither") || static_cast<bool>(args["dither"]);

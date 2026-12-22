@@ -20,6 +20,7 @@
 #include "ui/views/ExportPanel.h"
 #include "ui/views/SessionView.h"
 #include "ui/views/DjView.h"
+#include "ui/views/MasteringView.h"
 #include "ui/views/StatusBar.h"
 #include "ui/views/TopBar.h"
 #include "ui/views/PianoRoll.h"
@@ -47,12 +48,12 @@ MainLayout::MainLayout(UiContext& ctx) : RootWidget(ctx)
     status_->detailView = detail_;
     sessionButton_ = add<IconButton>(IconButton::Icon::SessionView);
     sessionButton_->tooltip = "Session View";
-    sessionButton_->isOn = [this] { return context().mainView == MainView::Session; };
-    sessionButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); context().mainView = MainView::Session; layout(); setKeyboardFocus(session_); markDirty(); };
+    sessionButton_->isOn = [this] { return ! context().mastering && context().mainView == MainView::Session; };
+    sessionButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); if (context().mastering) context().toggleMastering(); context().mainView = MainView::Session; layout(); setKeyboardFocus(session_); markDirty(); };
     arrangementButton_ = add<IconButton>(IconButton::Icon::ArrangementView);
     arrangementButton_->tooltip = "Arrangement View";
-    arrangementButton_->isOn = [this] { return context().mainView == MainView::Arrangement; };
-    arrangementButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); context().mainView = MainView::Arrangement; layout(); setKeyboardFocus(arrangement_); markDirty(); };
+    arrangementButton_->isOn = [this] { return ! context().mastering && context().mainView == MainView::Arrangement; };
+    arrangementButton_->onClick = [this] { if (context().djVisible) context().toggleDj(); if (context().mastering) context().toggleMastering(); context().mainView = MainView::Arrangement; layout(); setKeyboardFocus(arrangement_); markDirty(); };
     // Dividers between the panels (Live lets every boundary be dragged). Added after the panels so they win hit tests.
     browserSplit_ = add<Splitter>(Splitter::Orientation::Vertical);
     browserSplit_->getSize = [this] { return context().theme.metrics.browserWidth; };
@@ -76,11 +77,31 @@ MainLayout::MainLayout(UiContext& ctx) : RootWidget(ctx)
     missing_ = add<MissingMediaPanel>(); // LIB-6: docked at the right of the main view
     video_ = add<CollabVideoTiles>(); // over the views, under the modal panels
     dj_ = add<DjView>();
+    mastering_ = add<MasteringView>();
+    ctx.toggleMastering = [this] {
+        auto& x = context();
+        if (! x.mastering && (x.recording || x.recordingRequested || x.exportOpen)) return;
+        if (x.djVisible) x.toggleDj();
+        releaseMappedKeys();
+        x.keyMapMode = x.midiMapMode = false;
+        x.mapSelection.reset();
+        x.mastering = ! x.mastering;
+        if (x.mastering)
+        {
+            if (x.previewSample) x.previewSample("");
+            mastering_->start();
+        }
+        else mastering_->leave();
+        setKeyboardFocus(x.mastering ? mastering_ : nullptr);
+        layout();
+        markDirty();
+    };
     ctx.djEnqueue = [this](const std::vector<std::string>& paths, int deck) {
         if (context().djVisible) dj_->enqueue(paths, deck);
     };
     ctx.toggleDj = [this] {
         auto& x = context();
+        if (x.mastering) x.toggleMastering();
         if (! x.dj) return;
         if (! x.djVisible && (x.recording || x.recordingRequested || x.exportOpen))
         {
@@ -151,6 +172,7 @@ MainLayout::~MainLayout()
 {
     context().djEnqueue = nullptr;
     context().toggleDj = nullptr;
+    context().toggleMastering = nullptr;
     context().deviceChainFocused = nullptr;
 }
 
@@ -193,7 +215,7 @@ void MainLayout::layout()
     r.removeFromLeft(m.outerMargin);
     r.removeFromRight(m.outerMargin);
 
-    detail_->visible = context().detailVisible && ! context().djVisible;
+    detail_->visible = ! context().mastering && context().detailVisible && ! context().djVisible;
     if (detail_->visible)
     {
         const bool resynth = hasResynthEditor();
@@ -202,11 +224,12 @@ void MainLayout::layout()
         detailSplit_->setBounds({detail_->bounds().x, detail_->bounds().y - m.panelGap - 1, detail_->bounds().w, m.panelGap + 2});
         r.removeFromBottom(m.panelGap);
     }
+    else detail_->syncHiddenOverview(r.w);
     detailSplit_->visible = detail_->visible && ! compactDevices() && ! hasResynthEditor();
     {
         // DEV-14b: the reference opens a Sampler's zone editor between the main view and the device view.
         const auto target = sampler::zoneEditorTarget(context());
-        zones_->visible = ! context().djVisible && target.device != nullptr && r.h > SamplerZoneEditor::kHeight + 80;
+        zones_->visible = ! context().mastering && ! context().djVisible && target.device != nullptr && r.h > SamplerZoneEditor::kHeight + 80;
         if (zones_->visible)
         {
             zones_->setBounds(r.removeFromBottom(SamplerZoneEditor::kHeight));
@@ -216,7 +239,7 @@ void MainLayout::layout()
         lastZoneDevice_ = target.device != nullptr ? target.device->id : -1;
     }
 
-    browser_->visible = context().browserVisible && (! context().djVisible || r.w >= 850);
+    browser_->visible = ! context().mastering && context().browserVisible && (! context().djVisible || r.w >= 850);
     if (browser_->visible)
     {
         const float maxWidth = context().djVisible ? std::min(r.w - 640, r0.w * .32f) : r0.w * .6f;
@@ -227,7 +250,7 @@ void MainLayout::layout()
     browserSplit_->visible = browser_->visible;
 
     // LIB-6: the File Manager's Missing Media Files view docks at the right, like the reference's.
-    missing_->visible = ! context().djVisible && context().missingMediaOpen && r.w > MissingMediaPanel::kWidth + 200;
+    missing_->visible = ! context().mastering && ! context().djVisible && context().missingMediaOpen && r.w > MissingMediaPanel::kWidth + 200;
     if (missing_->visible)
     {
         missing_->setBounds(r.removeFromRight(MissingMediaPanel::kWidth));
@@ -239,8 +262,8 @@ void MainLayout::layout()
     arrangementButton_->setBounds({width() - m.outerMargin - 24, 6, 22, 18});
 
     const bool sessionMode = context().mainView == MainView::Session;
-    session_->visible = sessionMode && ! context().djVisible;
-    arrangement_->visible = ! sessionMode && ! context().djVisible;
+    session_->visible = ! context().mastering && sessionMode && ! context().djVisible;
+    arrangement_->visible = ! context().mastering && ! sessionMode && ! context().djVisible;
     (sessionMode ? static_cast<Widget*>(session_) : arrangement_)->setBounds(r);
     mainBounds_ = r;
     for (Widget* panel : {static_cast<Widget*>(browser_), static_cast<Widget*>(session_), static_cast<Widget*>(arrangement_),
@@ -259,6 +282,12 @@ void MainLayout::layout()
     }
     prefs_->visible = context().preferencesOpen;
     prefs_->setBounds(r0);
+    mastering_->visible = context().mastering;
+    if (mastering_->visible)
+    {
+        mastering_->cornerRadius = m.panelRadius;
+        mastering_->setBounds(r);
+    }
     dj_->visible = context().djVisible;
     if (dj_->visible)
     {
@@ -320,6 +349,13 @@ Rect shownBounds(const Widget* w)
 
 void MainLayout::paintOverChildren(SkCanvas& c, const Theme& t)
 {
+    if (context().preferencesOpen || context().exportOpen || context().collabOpen) return;
+    paintControlOverlays(c, t);
+    RootWidget::paintOverChildren(c, t); // Tooltips belong above the focus frame and mapping tints.
+}
+
+void MainLayout::paintControlOverlays(SkCanvas& c, const Theme& t)
+{
     // A control counts as shown when it is what a click at its centre would reach (strips scrolled under the fixed
     // return / Main columns are not).
     auto onTop = [this](Widget* w, const Rect& r) {
@@ -329,10 +365,8 @@ void MainLayout::paintOverChildren(SkCanvas& c, const Theme& t)
             if (hit == w) return true;
         return false;
     };
-    if (context().preferencesOpen || context().exportOpen || context().collabOpen) return;
-    RootWidget::paintOverChildren(c, t);
     auto& x = context();
-    if (! x.djVisible)
+    if (! x.djVisible && ! x.mastering)
     {
         // Live marks the focused main view with a dark 2 px rounded frame.
         SkPaint frame;
@@ -410,6 +444,7 @@ void MainLayout::tick()
 {
     RootWidget::tick();
     auto& x = context();
+    if (x.monitor) x.monitor->setEnabled(x.mastering || (detail_->visible && x.detailTab == DetailTab::Monitor));
     const auto zoneTarget = sampler::zoneEditorTarget(x);
     if ((zoneTarget.device != nullptr ? zoneTarget.device->id : -1) != lastZoneDevice_ || compactDevices() != lastCompact_ || hasResynthEditor() != lastResynth_ || x.detailTab != lastTab_ || x.mainView != lastView_ || x.browserVisible != lastBrowser_ || x.detailVisible != lastDetail_
         || x.preferencesOpen != lastPrefs_ || x.exportOpen != lastExport_ || x.collabOpen != lastCollab_ || x.cpuPanelOpen != lastCpu_ || x.missingMediaOpen != lastMissing_
@@ -423,6 +458,13 @@ void MainLayout::tick()
 bool MainLayout::interceptKey(const KeyEvent& k)
 {
     auto& ui = context();
+    if (ui.mastering && ! ui.preferencesOpen && ! ui.exportOpen && ! ui.collabOpen && ! ui.cpuPanelOpen
+        && ! (keyboardFocus() && keyboardFocus()->wantsTextInput()) && ! k.cmd && ! k.ctrl && ! k.alt)
+    {
+        if (k.keyCode == juce::KeyPress::escapeKey || k.keyCode == juce::KeyPress::tabKey)
+        { ui.toggleMastering(); return true; }
+        if (k.keyCode == juce::KeyPress::deleteKey || k.keyCode == juce::KeyPress::backspaceKey) return true;
+    }
     if (ui.djVisible && (ui.valueEntry.active() || (keyboardFocus() && keyboardFocus()->wantsTextInput()))) return false;
     if (ui.djVisible && ! ui.preferencesOpen && ! ui.exportOpen && ! ui.collabOpen && ! k.cmd && ! k.ctrl && ! k.alt)
     {
@@ -564,7 +606,7 @@ bool MainLayout::keyPressed(const KeyEvent& k)
     }
     if (k.cmd && k.shift && ! k.alt && ! k.ctrl && (k.textChar == 'r' || k.textChar == 'R') && x.song != nullptr && x.startExport)
     {
-        x.exportOpen = true; // Export Audio, like Live's Shift+Cmd+R
+        x.openExportPanel(); // Export Audio, like Live's Shift+Cmd+R
         return true;
     }
     if (! k.cmd && ! k.alt && ! k.ctrl && ! k.shift && x.sessionTrackSelection

@@ -35,7 +35,7 @@ model::Clip renderedClip(const model::Song& song, const juce::File& file, double
 }
 }
 
-void AppController::runMediaEdit(std::string label, bool offline, std::function<MediaEditResult(const model::Song&)> worker)
+void AppController::runMediaEdit(std::string label, bool offline, std::function<MediaEditResult(const model::Song&)> worker, bool masterScan)
 {
     if (! song_ || exporting_ || stemsRunning_ || editingDevices_ || syncingModel_ || ui_.recording || ui_.recordingRequested) return;
     syncModelFromEngine();
@@ -46,7 +46,9 @@ void AppController::runMediaEdit(std::string label, bool offline, std::function<
     if (autosavePending()) autosaveNow("before a render", snapshot); // PRJ-4: a render is the riskiest edit
     const auto generation = documentGeneration_;
     exporting_ = true; exportCancel_ = false; exportProgress_ = 0;
+    exportActivity_.reset();
     ui_.exportOpen = true; ui_.exportState = {}; ui_.exportState.phase = ui::ExportState::Phase::Running;
+    ui_.exportState.masterScan = masterScan;
     ui_.exportState.message = label; exportPoller_.startTimerHz(10);
     if (ui_.requestRepaint) ui_.requestRepaint();
     std::weak_ptr<bool> alive = alive_;
@@ -62,9 +64,17 @@ void AppController::runMediaEdit(std::string label, bool offline, std::function<
             exporting_ = false;
             const bool cancelled = exportCancel_.load();
             if (generation != documentGeneration_ || cancelled)
-            { ui_.exportOpen = false; ui_.statusText = cancelled ? "Cancelled " + label : "The document changed"; }
-            else if (! result->error.empty() && result->offer)
-            { ui_.exportOpen = false; ui_.statusText = result->error; result->offer(); }
+            {
+                if (result->bounceFolder != juce::File{}) result->bounceFolder.deleteRecursively();
+                ui_.closeExportPanel();
+                ui_.statusText = cancelled ? "Cancelled " + label : "The document changed";
+            }
+            else if (result->offer && (! result->error.empty() || ! result->edit.apply))
+            {
+                ui_.closeExportPanel();
+                ui_.statusText = result->error.empty() ? label + " complete" : result->error;
+                result->offer();
+            }
             else if (! result->error.empty() || ! result->edit.apply)
             {
                 ui_.exportState.phase = ui::ExportState::Phase::Failed;
@@ -73,8 +83,9 @@ void AppController::runMediaEdit(std::string label, bool offline, std::function<
             }
             else
             {
-                ui_.exportOpen = false;
-                const auto applied = applyEdit(std::move(result->edit));
+                ui_.closeExportPanel();
+                const bool capturedBounce = offline && result->bounceFolder != juce::File{};
+                const auto applied = applyEdit(std::move(result->edit), capturedBounce);
                 if (applied.ok)
                 {
                     if (result->selectTrack >= 0) ui_.selectTrack(result->selectTrack, false, false);
@@ -155,6 +166,8 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
         MediaEditResult result;
         const auto& original = song.tracks[(size_t) index];
         const auto folder = processedFolder(song, freeze ? "Freeze" : "Bounce");
+        using Stage = engine::ExportActivity::Stage;
+        exportActivity_.stage = Stage::Loading;
         std::vector<model::Clip> arrangement;
         std::vector<model::ClipSlot> slots(song.scenes.size());
         auto render = [&](double start, double end, int scene) -> std::optional<model::Clip> {
@@ -165,8 +178,10 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
             options.destination = folder.getChildFile(scene < 0 ? "Arrangement.wav" : "Scene " + juce::String(scene + 1) + ".wav");
             if (! folder.createDirectory()) { result.error = "Cannot create rendered audio folder"; return {}; }
             engine::Exporter exporter(engine_, song);
-            const auto exported = exporter.run(options, exportProgress_, exportCancel_);
-            if (! exported.ok) { result.error = exported.error; return {}; }
+            const auto exported = exporter.run(options, exportProgress_, exportCancel_, &exportActivity_);
+            if (! exported.ok || exportCancel_.load()) { result.error = exported.error; return {}; }
+            ++exportActivity_.part;
+            exportActivity_.stage = Stage::Preparing;
             auto clip = renderedClip(song, options.destination, engine_.sampleRate(), (int64_t) std::llround(exported.seconds * engine_.sampleRate()), original.colorIndex, start);
             clip.name = original.name;
             clip.warped = true; clip.warpMode = model::WarpMode::Complex; clip.warpMarkers = exported.warpMarkers;
@@ -174,14 +189,16 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
             for (const auto& marker : clip.warpMarkers) inverse.push_back({marker.beats, marker.seconds});
             const double beats = engine::warpBeatsToSeconds(inverse, exported.seconds, song.tempo / 60);
             clip.currentEnd = clip.currentStart + beats; clip.loop = {0, beats, 0, false};
-            auto envelopeSource = song;
+            if (exportCancel_.load()) return {};
             if (scene >= 0 && (size_t) scene < original.slots.size() && original.slots[(size_t) scene].clip)
             {
+                auto envelopeSource = song;
                 auto sourceClip = model::movedClip(*original.slots[(size_t) scene].clip, 0);
                 sourceClip.currentEnd = end;
                 envelopeSource.tracks[(size_t) index].arrangementClips = {std::move(sourceClip)};
+                clip.envelopes = model::consolidatedEnvelopes(envelopeSource, index, start, end);
             }
-            clip.envelopes = model::consolidatedEnvelopes(envelopeSource, index, start, end);
+            else clip.envelopes = model::consolidatedEnvelopes(song, index, start, end);
             const auto& mixer = original.mixer;
             clip.envelopes.erase(std::remove_if(clip.envelopes.begin(), clip.envelopes.end(), [&](const auto& envelope) {
                 const int id = envelope.targetId;
@@ -190,7 +207,12 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
             }), clip.envelopes.end());
             return clip;
         };
-        if (! engine_.sampleCache().waitForLoads(30000)) { result.error = "Wait for the samples to finish loading"; return result; }
+        for (int attempt = 0; engine_.pendingSampleLoads() > 0; ++attempt)
+        {
+            if (exportCancel_.load()) return result;
+            if (attempt == 600) { result.error = "Wait for the samples to finish loading"; return result; }
+            engine_.sampleCache().waitForLoads(50);
+        }
         std::vector<int> members;
         // A group bounce includes every nested child; a track bounce retains its own arrangement span.
         for (const auto& track : song.tracks)
@@ -208,7 +230,15 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
                 members.push_back((int) (&track - song.tracks.data()));
             }
         }
-        if (const auto span = selection ? selection : model::arrangementClipSpan(song, members))
+        const auto span = selection ? selection : model::arrangementClipSpan(song, members);
+        exportActivity_.total = span ? 1 : 0;
+        if (! selection)
+            for (size_t scene = 0; scene < slots.size(); ++scene)
+                if (std::any_of(members.begin(), members.end(), [&](int member) {
+                    const auto& sourceSlots = song.tracks[(size_t) member].slots;
+                    return scene < sourceSlots.size() && sourceSlots[scene].clip;
+                })) ++exportActivity_.total;
+        if (span)
         {
             auto clip = render(span->first, span->second, -1); if (! clip) { folder.deleteRecursively(); return result; }
             arrangement.push_back(std::move(*clip));
@@ -237,6 +267,8 @@ void AppController::renderTrack(int index, bool freeze, bool toNewTrack)
         }
         if (arrangement.empty() && std::none_of(slots.begin(), slots.end(), [](const auto& slot) { return slot.clip.has_value(); }))
         { result.error = "This track has no clips to render"; folder.deleteRecursively(); return result; }
+        result.bounceFolder = folder;
+        if (exportCancel_.load()) return result;
         if (freeze)
         {
             auto frozen = original; frozen.frozen = true; frozen.frozenInFile = false;

@@ -12,6 +12,7 @@
 #include "ui/views/NativeEditors.h"
 #include "ui/views/DeviceFace.h"
 #include "ui/views/SamplerFace.h"
+#include "ui/views/MasteringFaces.h"
 #include "ui/views/ReferenceFace.h"
 #include "ui/views/RackFace.h"
 #include "ui/views/ResynthEditor.h"
@@ -41,6 +42,7 @@
 #include "ui/MeterBallistics.h"
 #include "ui/Painter.h"
 #include "ui/UiContext.h"
+#include "ui/MixGain.h"
 #include "ui/widgets/Buttons.h"
 #include "ui/widgets/Fader.h"
 #include "ui/widgets/Knob.h"
@@ -108,7 +110,7 @@ Knob::Source paramSource(DeviceProcessor* dev, int index)
     s.maxValue = info.maxValue;
     s.defaultValue = info.defaultValue;
     s.bipolar = info.minValue < 0 && info.maxValue > 0;
-    s.logarithmic = info.unit == "Hz";
+    s.logarithmic = info.unit == "Hz" && info.minValue > 0;
     const auto unit = info.unit;
     const auto choices = info.choices;
     s.format = [unit, choices](float v) {
@@ -202,6 +204,79 @@ private:
     }
 };
 
+// MAS-21. Keep the measured Utility face intact. Only Mix Check inserts get the adjacent readout.
+class MixGainPanel final : public Widget
+{
+public:
+    static constexpr float panelWidth = 132;
+    MixGainPanel(int track, int slot) : track_(track), slot_(slot)
+    {
+        tooltip = "The target is the programmed adjustment. The Gain knob follows the current playhead.";
+        play_ = add<TextButton>("", TextButton::Style::Plain);
+        play_->onClick = [this] { mixGain(ctx(), track_, slot_).audition(ctx(), track_); };
+    }
+
+    void layout() override
+    {
+        play_->setBounds({9, height() - 26, width() - 18, 20});
+    }
+
+    void tick() override
+    {
+        const auto action = mixGain(ctx(), track_, slot_).action();
+        play_->visible = ! action.empty();
+        play_->setLabel(action);
+        repaint();
+    }
+
+    void paint(SkCanvas& c, const Theme& t) override
+    {
+        const auto g = mixGain(ctx(), track_, slot_);
+        const auto state = g.status();
+        const auto ink = t.color("ControlForeground");
+        const auto back = t.color("ControlContrastFrame");
+        auto r = localBounds();
+        paint::fillRounded(c, r, 4, paint::withAlpha(back, 50));
+        r = r.reduced(6, 4);
+        if (! g.action().empty()) r.removeFromBottom(24);
+        const bool tall = r.h >= 104;
+        const auto label = g.trim ? "TRACK GAIN" : g.duck ? "DUCK DEPTH" : "LOCAL GAIN";
+        paint::text(c, label, r.removeFromTop(tall ? 18 : 13), ink, 10, Align::Centre, true);
+        paint::text(c, g.envelope || g.trim ? MixGain::db(g.target) : "—", r.removeFromTop(tall ? 27 : 19),
+                    ink, tall ? 18 : 14, Align::Centre, true);
+        paint::text(c, g.scope(), r.removeFromTop(17), ink, 11, Align::Centre, true);
+        const auto beat = ctx().transport ? ctx().transport->positionBeats() : -1.;
+        const bool outside = g.envelope && ! g.duck && ! g.trim &&
+            (beat < g.envelope->points.front().time || beat >= g.envelope->points.back().time);
+        const auto now = ! state.empty() ? state : outside && std::abs(g.current - 1.f) < .001f ?
+            "Outside passage" : "Now  " + MixGain::db(g.current);
+        auto live = r.removeFromBottom(19);
+        paint::fillRounded(c, live, 3, state.empty() ? t.color("ControlBackground") : t.color("ChosenDefault"));
+        paint::text(c, now, live, ink, 10.5f, Align::Centre, true);
+        if (r.h < 18 || ! g.envelope) return;
+        const auto& points = g.envelope->points;
+        const double start = points.front().time;
+        const double span = points.back().time - start;
+        if (span <= 0) return;
+        const auto line = r.reduced(3, 5);
+        const auto x = [&](double time) { return line.x + line.w * (float) ((time - start) / span); };
+        const auto y = [&](double value) {
+            const float level = (float) (value - 1.) / std::max(.001f, std::abs(g.target - 1.f));
+            return line.centreY() - line.h * .47f * std::clamp(level, -1.f, 1.f);
+        };
+        paint::line(c, line.x, line.centreY(), line.right(), line.centreY(), paint::withAlpha(ink, 70));
+        for (size_t i = 1; i < points.size(); ++i)
+            paint::line(c, x(points[i - 1].time), y(points[i - 1].value), x(points[i].time), y(points[i].value),
+                        t.color("AutomationColor"), 1.5f);
+        if (beat >= start && beat <= points.back().time)
+            paint::line(c, x(beat), line.y, x(beat), line.bottom(), ink, 1.5f);
+    }
+
+private:
+    int track_, slot_;
+    TextButton* play_ = nullptr;
+};
+
 class DeviceBox : public Widget
 {
 public:
@@ -249,6 +324,9 @@ public:
             if (on && chain_ < 0 && ctx().reEnableDevice) ctx().reEnableDevice(trackIndex_, deviceIndex_); // UI-118
         };
         if (chain_ >= 0) onButton_->midiTarget.reset();
+        if ((referenceFace_ = addMasteringFace(*this, proc_, [this](Widget* widget, int parameter) { tag(widget, parameter); },
+                                                [this] { openProFaceWindow(); })))
+            return;
         // COL-4c: a built-in stand-in for a missing Sonora VST3 keeps the plug-in's knob panel (same parameter order as
         // the VST3); the native editors would edit the plug-in's model as if it were the built-in device.
         if (model_.plugin && ! dynamic_cast<plugins::PluginDevice*>(proc_)) return;
@@ -327,6 +405,8 @@ public:
         {
             deviceFace_ = add<DeviceFace>(model, proc_, trackIndex, deviceIndex, chain, child,
                                          [this](Widget* widget, int parameter) { tag(widget, parameter); });
+            if (chain < 0 && engine::mixUtility(model))
+                mixPanel_ = add<MixGainPanel>(trackIndex, deviceIndex);
             if (deviceFace_->kind() == DeviceFace::Kind::Simpler)
                 for (int page = 0; page < 2; ++page)
                 {
@@ -519,8 +599,9 @@ public:
     void layoutGroups(Rect r)
     {
         float x = r.x;
-        for (auto& g : groups_)
+        for (size_t gi = 0; gi < groups_.size(); ++gi)
         {
+            auto& g = groups_[gi];
             const int cols = groupColumns(g), knobCols = knobColumnsOf(g);
             const float w = (float) cols * kKnobWidth;
             const int perRow = std::max(1, (int) (w / kButtonWidth));
@@ -757,7 +838,7 @@ public:
     {
         if (pluginPanel_) return 150;
         if (referenceFace_) return referenceFace_->preferredWidth(height() > kTitle ? height() - kTitle : ReferenceFace::kDefaultBody);
-        if (deviceFace_) return deviceFace_->preferredWidth() + 8;
+        if (deviceFace_) return deviceFace_->preferredWidth() + 8 + (mixPanel_ ? MixGainPanel::panelWidth + 4 : 0);
         if (resynth_) return ResynthEditor::preferredWidth + 12;
         if (effectPanel_ && ! expandedControls_) return effectPanel_->preferredWidth() + 8;
         if (lfoCurve_) return 730;
@@ -836,6 +917,11 @@ public:
         {
             for (size_t i = 0; i < sampleTabs_.size(); ++i)
                 sampleTabs_[i]->setBounds({width() - kTitleIcons - 152 + (float) i * 56, 1, 54, 16});
+            if (mixPanel_)
+            {
+                mixPanel_->setBounds(r.removeFromRight(MixGainPanel::panelWidth));
+                r.removeFromRight(4);
+            }
             deviceFace_->setBounds(r); return;
         }
         if (pluginPanel_)
@@ -1034,6 +1120,7 @@ public:
         for (size_t gi = 0; gi < (effectPanel_ && ! expandedControls_ ? 0 : groups_.size()); ++gi)
         {
             const auto& g = groups_[gi];
+            if (g.bounds.isEmpty()) continue;
             paint::text(c, g.title, {g.bounds.x, g.bounds.y, g.bounds.w, kGroupCaption},
                         t.color("TextDisabled"), t.metrics.smallFontSize, Align::Left, true);
             if (gi + 1 < groups_.size())
@@ -1071,6 +1158,7 @@ private:
     PluginPanel* pluginPanel_ = nullptr;
     bool expandedControls_ = false;
     DeviceFace* deviceFace_ = nullptr;
+    MixGainPanel* mixPanel_ = nullptr;
     ReferenceFace* referenceFace_ = nullptr;
     RackFace* rackFace_ = nullptr;
     TextButton *randButton_ = nullptr, *mapButton_ = nullptr;
@@ -1150,12 +1238,41 @@ static bool compactDevice(const UiContext& x, int device, int chain, int child)
     return model->type == "SonoraWavetable" ? x.isWavetableFloating(*key) : x.isDeviceMinimized(*key, model);
 }
 
-void DetailView::rebuild()
+bool DetailView::needsRebuild() const
+{
+    const auto& x = ctx();
+    return builtSong_ != x.song || builtGraph_ != x.graph || builtTrack_ != x.selectedTrack || builtTab_ != (int) x.detailTab
+        || builtStructure_ != x.trackStructure() || builtRack_ != x.selectedRackId || builtChain_ != x.selectedRackChain
+        || builtPlacement_ != x.wavetablePlacementRevision;
+}
+
+void DetailView::clearContents()
 {
     cancelDeviceDrag();
     removeAllChildren();
     panelSplit_ = nullptr;
     boxes_.clear();
+    builtSong_ = builtGraph_ = nullptr;
+    builtTab_ = -1;
+}
+
+void DetailView::syncHiddenOverview(float availableWidth)
+{
+    // UI-54c: the status bar still paints the boxes while the panel is hidden.
+    // Observe beginDeviceEdit's temporary null song before the vector moves.
+    // The restored song and graph may have exactly the same addresses.
+    if (ctx().detailTab != DetailTab::Devices || ! ctx().song)
+    {
+        if (builtTab_ >= 0) clearContents();
+        return;
+    }
+    if (needsRebuild() || std::abs(width() - availableWidth) > 0.01f)
+        setBounds({0, 0, availableWidth, height() > 0 ? height() : 200.0f});
+}
+
+void DetailView::rebuild()
+{
+    clearContents();
     auto& x = ctx();
     builtSong_ = x.song;
     builtGraph_ = x.graph;
@@ -1227,10 +1344,7 @@ void DetailView::rebuild()
 void DetailView::layout()
 {
     auto& x = ctx();
-    if (builtSong_ != x.song || builtGraph_ != x.graph || builtTrack_ != x.selectedTrack || builtTab_ != (int) x.detailTab
-        || builtStructure_ != x.trackStructure() || builtRack_ != x.selectedRackId || builtChain_ != x.selectedRackChain
-        || builtPlacement_ != x.wavetablePlacementRevision)
-        rebuild();
+    if (needsRebuild()) rebuild();
     if (x.detailTab == DetailTab::Clip)
     {
         const auto* clip = x.selectedClip();
@@ -1332,10 +1446,7 @@ void DetailView::tick()
         const float next = std::clamp(scrollX_ + amount, 0.0f, std::max(0.0f, contentWidth() - width() + 12));
         if (std::abs(next - scrollX_) > 0.01f) { scrollX_ = next; layout(); updateDeviceDropTarget(); repaint(); }
     }
-    if (x.monitor != nullptr)
-        x.monitor->setEnabled(visible && x.detailTab == DetailTab::Monitor); // the analysis thread only runs while it is watched
-    if (builtSong_ != x.song || builtGraph_ != x.graph || builtTrack_ != x.selectedTrack || builtTab_ != (int) x.detailTab
-        || builtStructure_ != x.trackStructure() || builtRack_ != x.selectedRackId || builtChain_ != x.selectedRackChain)
+    if (needsRebuild())
     {
         layout();
         repaint();
@@ -1554,6 +1665,7 @@ bool DetailView::keyPressed(const KeyEvent& k)
 
 bool DetailView::mouseWheel(const MouseEvent& e)
 {
+    if (needsRebuild()) layout();
     scrollX_ = std::clamp(scrollX_ - (e.wheelDeltaX + e.wheelDeltaY) * 120.0f, 0.0f, std::max(0.0f, contentWidth() - width() + 12));
     layout();
     repaint();
@@ -1580,7 +1692,7 @@ float DetailView::instrumentSlotX() const
 
 void DetailView::paintOverview(SkCanvas& c, const Theme& t, const Rect& rect)
 {
-    if (ctx().detailTab != DetailTab::Devices || boxes_.empty()) return;
+    if (ctx().detailTab != DetailTab::Devices || boxes_.empty() || needsRebuild()) return;
     const float total = std::max(1.0f, contentWidth());
     c.save();
     c.clipRect(rect.sk());

@@ -9,6 +9,7 @@ MasterMonitor::MasterMonitor() : juce::Thread("Sonora monitor"), ringL_((size_t)
 {
     chunkL_.resize((size_t) kRingFrames);
     chunkR_.resize((size_t) kRingFrames);
+    for (auto* v : {&beforeL_, &beforeR_, &dryL_, &dryR_}) v->resize((size_t) kRingFrames);
 }
 
 MasterMonitor::~MasterMonitor()
@@ -21,8 +22,12 @@ void MasterMonitor::prepare(double sampleRate)
     std::lock_guard<std::mutex> lock(analysisMutex_);
     sampleRate_ = sampleRate;
     loudness_.prepare(sampleRate);
+    before_.prepare(sampleRate);
+    comparison.reset();
     stereo_.prepare(sampleRate);
     spectrum_.prepare(sampleRate);
+    spectrumProfile_.prepare(sampleRate);
+    analyzer_.prepare(sampleRate);
     scope_.prepare(sampleRate);
     readCount_ = writeCount_.load(std::memory_order_acquire);
     integratedFrames_ = 0;
@@ -65,6 +70,10 @@ void MasterMonitor::drain()
     if (resetRequested_.exchange(false))
     {
         loudness_.reset();
+        before_.reset();
+        spectrumProfile_.prepare(sampleRate_);
+        analyzer_.prepare(sampleRate_);
+        stereo_.prepare(sampleRate_);
         integratedFrames_ = 0;
     }
     const uint64_t write = writeCount_.load(std::memory_order_acquire);
@@ -80,11 +89,16 @@ void MasterMonitor::drain()
     {
         chunkL_[(size_t) i] = ringL_[(size_t) ((readCount_ + (uint64_t) i) & kRingMask)];
         chunkR_[(size_t) i] = ringR_[(size_t) ((readCount_ + (uint64_t) i) & kRingMask)];
+        dryL_[(size_t) i] = beforeL_[(size_t) ((readCount_ + (uint64_t) i) & kRingMask)];
+        dryR_[(size_t) i] = beforeR_[(size_t) ((readCount_ + (uint64_t) i) & kRingMask)];
     }
     readCount_ = write;
     loudness_.process(chunkL_.data(), chunkR_.data(), count);
+    before_.process(dryL_.data(), dryR_.data(), count);
     stereo_.process(chunkL_.data(), chunkR_.data(), count);
     spectrum_.push(chunkL_.data(), chunkR_.data(), count);
+    spectrumProfile_.push(chunkL_.data(), chunkR_.data(), count);
+    analyzer_.push(chunkL_.data(), chunkR_.data(), count);
     scope_.push(chunkL_.data(), chunkR_.data(), count);
     integratedFrames_ += count;
 }
@@ -99,10 +113,14 @@ void MasterMonitor::publish()
     lastSpectrumMs_ = now;
 
     MonitorSnapshot s;
+    s.profile = spectrumProfile_.profile();
+    s.levels = analyzer_.levels();
     s.sampleRate = sampleRate_;
     s.momentaryLufs = loudness_.momentary();
     s.shortTermLufs = loudness_.shortTerm();
     s.integratedLufs = loudness_.integrated();
+    s.beforeLufs = before_.integrated();
+    s.beforePeakDb = before_.truePeakDb();
     s.momentaryMaxLufs = loudness_.momentaryMax();
     s.loudnessRange = loudness_.loudnessRange();
     s.samplePeakDb = loudness_.samplePeakDb();

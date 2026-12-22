@@ -96,15 +96,17 @@ void PhaseAlignPlugin::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     const int channels = std::max(1, std::min(main.getNumChannels(), getMainBusNumInputChannels()));
     for (int ch = 0; ch < 2; ++ch) stereo_.copyFrom(ch, 0, main, std::min(ch, channels - 1), 0, n);
     juce::AudioBuffer<float> io(stereo_.getArrayOfWritePointers(), 2, 0, n);
+    // PLG-21a. The processor borrows the view through process(), including on partial blocks.
+    juce::AudioBuffer<float> key(sidechain_.getArrayOfWritePointers(), 2, 0, n);
     const auto* bus = getBus(true, 1);
     if (bus != nullptr && bus->isEnabled() && bus->getNumberOfChannels() > 0)
     {
         auto sc = getBusBuffer(buffer, true, 1);
         for (int ch = 0; ch < 2; ++ch) sidechain_.copyFrom(ch, 0, sc, std::min(ch, sc.getNumChannels() - 1), 0, n);
-        juce::AudioBuffer<float> key(sidechain_.getArrayOfWritePointers(), 2, 0, n);
         device_.setSidechain(&key, 1.0f);
     }
     else device_.setSidechain(nullptr, 1.0f);
+    device_.setHostInfo(hostInfo(getPlayHead(), sampleRate_));
     device_.process(io, midi);
     device_.setSidechain(nullptr, 1.0f);
     auto out = getBusBuffer(buffer, false, 0);

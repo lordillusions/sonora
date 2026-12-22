@@ -7,6 +7,21 @@ pattern) did not do what the video showed and was hard to use. PLG-23 (2026-11-1
 one knob. Sonora's own design: no look, names or presets of that product were copied, and there is no
 reference device face (AGENTS rule 7 does not apply).
 
+## Repeatable playback and bounces (PLG-23f)
+
+For predictable timing, turn **AUTO** on, pick **Vocal Chop** and leave **Follow** on **Bars**.
+At Medium, the first roll starts halfway through beat four of the first bar. The display counts down
+to the next move while it hears input. If it stays on “Waiting for input” during a quiet vocal, raise
+**Sensitivity**. Choose **Voice** to restart the pattern at a new phrase. For one exact cue, switch
+AUTO off and automate **Hold** or send a MIDI note.
+
+Restarting, seeking or wrapping the transport clears the capture history, detector, grains and tails.
+Start each pass at the same point and include some audio before the first repeat so it has something
+to capture. Random grain choices repeat for a given preset move and cycle. Rate changes follow the
+new subdivision at its next grid line. Ramps update every 32 samples from the start of the move.
+The native device and VST3 share this timing. Repeatability assumes identical audio, transport and
+control input. Other effects and export dithering can still change a mix.
+
 ## How it works (`src/devices/native/Stutter.cpp`)
 
 The input is recorded all the time into a 20 s stereo ring. While Stutter is engaged it plays **grains** read from the
@@ -68,8 +83,9 @@ Tone (`Stutter::moveSettings`), its own Mix and Space, and a tier:
 - **Follow**: Bars (default) puts the cycle on the transport's bars from the song's start. Voice starts it on the beat
   nearest to the voice coming in after a bar of silence. With the transport stopped it always follows the voice (a free
   clock at the tempo, 120 BPM without a host).
-- **The voice gate**: a move starts on its beat only if the voice was heard in the last 1.5 beats (else the face says
-  "no voice, resting"); a long move (a beat or more left) also starts late when the voice comes in during it. The read
+- **The voice gate** allows a move when the voice was heard in the last 1.5 beats. During playback in Bars mode,
+  late input joins on the next sixteenth if at least a sixteenth remains. Voice mode and stopped monitoring
+  respond immediately to late input when at least a beat remains. The read
   point is the last thing sung: now while the voice sounds, else 30 ms after its last syllable, so a roll after the line
   ends repeats the line's end. The detector: an envelope (3 ms up, 25 ms down) against a noise floor that follows the quiet
   parts down and creeps up 1.5 dB/s but never above -45 dBFS (a long sung line must not lift it up to the voice);
@@ -93,7 +109,7 @@ Measured with `fx_render ... --set "Auto=1" --text "Auto Preset=<name>" --tempo 
 ## Face (`src/ui/views/StutterFace.cpp`, ProFace kit: docs/PRO_FACES.md)
 
 Full (its own window, the VST3; 1160 x 758): the wordmark and what plays now ("FREEZE  frozen . 120 ms grains every
-107 ms", "AUTO . waiting for a pause in the voice"), Free / Sync to tempo; the display: INPUT (the last 12 s recorded, the capture window shaded, the read head, where
+107 ms", "AUTO . waiting for the voice"), Free / Sync to tempo; the display: INPUT (the last 12 s recorded, the capture window shaded, the read head, where
 the grains read) and OUTPUT (the last 4 s out, every grain drawn as its envelope, pink = left, violet = right) with the
 Capture choice; the AUTO panel (AUTO, the voice light and level, the eight preset chips, Follow, Amount, Sensitivity, and
 the preset's cycle as a timeline: one block per move coloured by mode, dim blocks for a higher Amount, the song's position

@@ -234,6 +234,9 @@ TEST_CASE("arrangement editing: select, move, resize, delete, duplicate and undo
     root.dispatchMouseDown(mouse(beatX(8.0), y));
     root.dispatchMouseUp(mouse(beatX(8.0), y));
     CHECK(ctx.selectedClipUid == clip0.uid);
+    REQUIRE(ctx.arrangementSelection.active && ctx.arrangementSelection.wholeClip);
+    CHECK_NEAR(ctx.arrangementSelection.start, 4.0, 1e-9);
+    CHECK_NEAR(ctx.arrangementSelection.end, 12.0, 1e-9);
     CHECK(history.canUndo() == false); // a plain click does not edit
 
     // Drag the title bar 2 beats to the right -> moved to 6..14
@@ -270,6 +273,8 @@ TEST_CASE("arrangement editing: select, move, resize, delete, duplicate and undo
     REQUIRE(song.tracks[0].arrangementClips.size() == 2);
     CHECK_NEAR(song.tracks[0].arrangementClips[1].currentStart, 12.0, 1e-9);
     CHECK(ctx.selectedClipUid == song.tracks[0].arrangementClips[1].uid);
+    CHECK_NEAR(ctx.arrangementSelection.start, 12.0, 1e-9);
+    CHECK_NEAR(ctx.arrangementSelection.end, 20.0, 1e-9);
 
     // Delete removes the selected copy
     ui::KeyEvent del;
@@ -746,9 +751,11 @@ TEST_CASE("browser: real drag events route stable filtered items and Escape canc
     for (int i = 0; i < 5; ++i) root.dispatchKey(back);
     auto category = place; category.x = sidebarRow(ui::BrowserPanel::AudioEffects).first; category.y = sidebarRow(ui::BrowserPanel::AudioEffects).second;
     root.dispatchMouseDown(category); root.dispatchMouseUp(category);
-    auto group = start; group.x = listRow(2).first; group.y = listRow(2).second; // EQ & Filters
+    // Delay & Reverb, Drive & Color, Dynamics, EQ & Filters.
+    constexpr int eqGroup = 3;
+    auto group = start; group.x = listRow(eqGroup).first; group.y = listRow(eqGroup).second;
     root.dispatchMouseDown(group); root.dispatchMouseUp(group);
-    start.x = listRow(5).first; start.y = listRow(5).second; // EQ Eight, after Auto Filter and Channel EQ (DEV-30)
+    start.x = listRow(eqGroup + 3).first; start.y = listRow(eqGroup + 3).second; // EQ Eight, after Auto Filter and Channel EQ
     root.dispatchMouseDown(start); root.dispatchMouseDrag(end); root.dispatchMouseUp(end);
     CHECK(payload.kind == ui::BrowserDrag::Kind::NativeDevice);
     CHECK(payload.value == "Eq8");

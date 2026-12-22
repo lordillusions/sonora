@@ -86,6 +86,33 @@ struct Rig
 };
 } // namespace
 
+TEST_CASE("wavetable focus UI: highlight primary, secondary and Y routes without changing the patch")
+{
+    Rig rig;
+    auto& w = *rig.processor;
+    for (int slot = 0; slot < 4; ++slot)
+    {
+        w.setParameter(W::modParam(slot, W::ModSource), slot == 2 ? W::Lfo1Y : slot == 3 ? W::Lfo1 : W::Env2);
+        w.setParameter(W::modParam(slot, W::ModDestination), slot == 3 ? W::Filter2Cutoff : W::Filter1Cutoff);
+        w.setParameter(W::modParam(slot, W::ModAmount), 0.5f);
+    }
+    w.setParameter(W::modParam(1, W::AuxSource), W::Lfo1);
+    rig.click(rig.editor->lfoCell(0));
+    CHECK(rig.editor->focusedSource() == W::Lfo1);
+    CHECK(rig.editor->focusedSlots() == std::vector<int>({1, 2, 3}));
+    if (const auto* path = std::getenv("SONORA_PRISM_PREVIEW"))
+        REQUIRE(gfx::renderToPng(*rig.root, 1400, 1000, 1, path));
+    rig.click(rig.editor->sourceSummaryCell());
+    REQUIRE(rig.menu.size() == 4);
+    CHECK(rig.menu.front().find("via") != std::string::npos);
+    rig.click(rig.editor->envelopeCell(1));
+    CHECK(rig.editor->focusedSlots() == std::vector<int>({0, 1}));
+    rig.click(rig.editor->envelopeCell(1));
+    CHECK(rig.editor->focusedSource() == -1);
+    CHECK(rig.editor->sourceSummaryCell().isEmpty());
+    CHECK(w.getParameter(W::modParam(1, W::ModAmount)) == 0.5f);
+}
+
 TEST_CASE("wavetable K35 UI: selecting K35 exposes its shape and preserves the previous filter type")
 {
     Rig rig;

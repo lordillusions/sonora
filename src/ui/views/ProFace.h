@@ -168,6 +168,7 @@ protected:
     const devices::ParameterInfo& info(int param) const { return device_.parameters()[(size_t) param]; }
 
     // Design-grid paint helpers for faces.
+    virtual void paintControl(SkCanvas&, const Control&, int index);
     void paintKnob(SkCanvas&, const Control&);
     void paintSegment(SkCanvas&, const Control&);
     void paintButton(SkCanvas&, const Control&);
@@ -189,7 +190,6 @@ private:
     float valueAtNorm(const Control&, float) const;
     Rect valueRect(const Control&) const;
     const Control* knobFor(int param) const;
-    void paintControl(SkCanvas&, const Control&, int index);
 
     Size full_, compact_;
     SkColor accent_;

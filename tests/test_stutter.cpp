@@ -542,6 +542,74 @@ TEST_CASE("stutter Auto presets: Amount, Follow Voice, a stopped transport, and 
     }
 }
 
+TEST_CASE("stutter: Auto replays sample for sample across resets, seeks, loops and block sizes")
+{
+    const auto input = sung(9 * 48000, 0.12, 8.8);
+    S s;
+    s.prepare(kRate, 1024);
+    s.setParameter(S::Auto, 1);
+    s.setParameter(S::AutoAmount, 1);
+    for (int preset : {0, 3, 5, 6, 7}) // rolls, tape ramps, random grains, delay tails and overlapping moves
+    {
+        s.setParameter(S::AutoPreset, (float) preset);
+        s.reset();
+        const auto host = playing(138);
+        const auto reference = runAll(s, input, host);
+        auto compare = [&](int block) {
+            auto audio = input;
+            run(s, audio, 0, audio.getNumSamples(), host, block);
+            for (int ch = 0; ch < 2; ++ch)
+                CHECK(std::equal(reference.getReadPointer(ch), reference.getReadPointer(ch) + reference.getNumSamples(),
+                                 audio.getReadPointer(ch)));
+        };
+        s.reset();
+        compare(256); // same instance, next offline bounce
+        compare(127); // transport wrapped without a stopped callback
+        auto tail = ramp(2048);
+        run(s, tail, 0, tail.getNumSamples(), stopped(138));
+        compare(1024); // play after monitoring while stopped
+    }
+}
+
+TEST_CASE("stutter: Bars catches a late vocal on a sixteenth")
+{
+    S s;
+    s.prepare(kRate, 512);
+    s.setParameter(S::Auto, 1);
+    s.setParameter(S::AutoPreset, 7); // Cloud spans the whole cycle
+    auto audio = sung(96000, 1.03, 2);
+    run(s, audio, 0, 54000, playing(), 127);
+    S::View view;
+    s.readView(view);
+    CHECK(! view.autoEngaged);
+    run(s, audio, 54000, 54001, playing());
+    s.readView(view);
+    REQUIRE(view.autoEngaged);
+    CHECK(view.anchor == 54001);
+    CHECK(view.grains.size() == 1);
+}
+
+TEST_CASE("stutter: changing a roll division does not fire grains between grid lines")
+{
+    S s;
+    s.prepare(kRate, 512);
+    s.setParameter(S::Auto, 1);
+    auto audio = sung(4 * 48000, 0, 4);
+    run(s, audio, 0, audio.getNumSamples(), playing(), 127);
+    S::View view;
+    s.readView(view);
+    int grains = 0;
+    for (const auto& g : view.grains)
+    {
+        const auto offset = g.at - 1 - 7 * 24000;
+        if (offset < 0) continue;
+        ++grains;
+        // Vocal Chop rolls through eighths, eighth triplets and sixteenths.
+        CHECK(offset % 12000 == 0 || offset % 8000 == 0 || offset % 6000 == 0);
+    }
+    CHECK(grains >= 3);
+}
+
 TEST_CASE("stutter: a NaN from the host counts as silence and does not stop Auto")
 {
     S s;

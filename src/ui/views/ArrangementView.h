@@ -52,15 +52,17 @@ public:
     bool wantsTextInput() const override { return renaming_ || editingWaveformZoom_; }
     void focusLost() override { editingWaveformZoom_ = false; repaint(); }
     Cursor cursorAt(float x, float y) const override;
-    // Rows of the ruler below the overview (local y): the bar numbers (beat-time ruler, zoom), then the scrub area: the
-    // locator row and, right under it, the loop brace row (UI-68: the brace right below the locators). Without locators the
-    // locator row takes no space and the brace row moves up; the lanes start at rulerHeight().
-    static constexpr float kNumbersTop = 16, kScrubTop = 31, kLocatorRowHeight = 14, kBraceRowHeight = 13;
+    // Keep a full-width play target even when both the locator and loop rows are occupied.
+    static constexpr float kNumbersTop = 16, kScrubTop = 31, kLocatorRowHeight = 14, kPlayHeight = 10, kBraceRowHeight = 13;
     bool hasLocatorRow() const;
     float locatorRowTop() const { return kScrubTop; }
-    float braceRowTop() const { return hasLocatorRow() ? kScrubTop + kLocatorRowHeight : kScrubTop; }
-    float rulerHeight() const { return braceRowTop() + kBraceRowHeight; } // <= Theme::Metrics::arrangementRulerHeight
-    static constexpr float rulerHeightFor(bool withLocators) { return kScrubTop + (withLocators ? kLocatorRowHeight : 0) + kBraceRowHeight; }
+    float playRowTop() const { return locatorRowTop() + (hasLocatorRow() ? kLocatorRowHeight : 0); }
+    float braceRowTop() const { return playRowTop() + kPlayHeight; }
+    float rulerHeight() const { return braceRowTop() + kBraceRowHeight; }
+    static constexpr float rulerHeightFor(bool withLocators)
+    {
+        return kScrubTop + (withLocators ? kLocatorRowHeight : 0) + kPlayHeight + kBraceRowHeight;
+    }
     bool browserDrop(const BrowserDrag&, const MouseEvent&) override;
 
     // Lane order: tracks (skipping folded groups' children), returns, main.
@@ -221,6 +223,7 @@ private:
         double startPixelsPerBeat = 0, anchorBeat = 0;
     } rulerZoom_; // UI-62: beat-time ruler / overview zoom drag
     bool selectingTime_ = false;
+    float selectionDownX_ = 0;
     double selectionGrab_ = 0;
     int selectionTrack_ = -1;
     int laneResize_ = -1;

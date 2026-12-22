@@ -1,3 +1,4 @@
+#include "ui/views/MasteringView.h"
 #include "ui/views/ProFaceWindow.h"
 
 #include "core/DeviceCatalog.h"
@@ -11,10 +12,12 @@
 #include "devices/native/Sweep.h"
 #include "devices/native/Phrase.h"
 #include "engine/EngineGraph.h"
+#include "engine/Transport.h"
 #include "ui/DeviceMenu.h"
 #include "ui/GeneratorClipUi.h"
 #include "ui/Painter.h"
 #include "ui/views/CorrelationFace.h"
+#include "ui/views/SonoraMasterFace.h"
 #include "ui/views/KickstractFace.h"
 #include "ui/views/SeraphFace.h"
 #include "ui/views/PhaseAlignFace.h"
@@ -37,6 +40,7 @@ ProFace* addProFace(Widget& parent, devices::DeviceProcessor* processor)
     if (auto* sweep = dynamic_cast<devices::Sweep*>(processor)) return parent.add<SweepFace>(*sweep);
     if (auto* phase = dynamic_cast<devices::PhaseAlign*>(processor)) return parent.add<PhaseAlignFace>(*phase);
     if (auto* meter = dynamic_cast<devices::Correlation*>(processor)) return parent.add<CorrelationFace>(*meter);
+    if (auto* master = dynamic_cast<devices::SonoraMaster*>(processor)) return parent.add<SonoraMasterFace>(*master); // MAS-10
     if (auto* phrase = dynamic_cast<devices::Phrase*>(processor)) return parent.add<PhraseFace>(*phrase); // PLG-25
     if (auto* seraph = dynamic_cast<devices::Seraph*>(processor)) return parent.add<SeraphFace>(*seraph);
     if (auto* kick = dynamic_cast<devices::Kickstract*>(processor)) return parent.add<KickstractFace>(*kick); // PLG-17f
@@ -213,8 +217,20 @@ void wireProFace(ProFace& face, std::function<UiContext*()> context, int trackIn
             });
         };
     }
+    if (auto* master = dynamic_cast<SonoraMasterFace*>(&face)) // MAS-11: tempo-synced preset times
+        master->projectTempo = [context] {
+            auto* x = context();
+            if (x != nullptr && x->transport != nullptr) return x->transport->tempo();
+            return x != nullptr && x->song != nullptr ? x->song->tempo : 0.0;
+        };
     if (auto* phase = dynamic_cast<PhaseAlignFace*>(&face))
     {
+        // Follow edits even if the audio engine is idle.
+        phase->projectTempo = [context] {
+            auto* x = context();
+            if (x != nullptr && x->transport != nullptr) return x->transport->tempo();
+            return x != nullptr && x->song != nullptr ? x->song->tempo : 0.0;
+        };
         phase->sidechainName = [context, trackIndex, deviceIndex]() -> std::string {
             auto* x = context();
             if (x == nullptr || x->song == nullptr) return {};
@@ -235,8 +251,8 @@ void wireProFace(ProFace& face, std::function<UiContext*()> context, int trackIn
 // ---------------------------------------------------------------------------------------------------------------------
 bool ProFaceWindowView::isProFaceDevice(const std::string& type)
 {
-    return type == "SonoraStutter" || type == "SonoraSweep" || type == "SonoraPhaseAlign" || type == "SonoraCorrelation"
-           || type == "SonoraPhrase" || type == "SonoraSeraph" || type == "SonoraKickstract";
+    return type == "SonoraMasterEq" || type == "SonoraStutter" || type == "SonoraSweep" || type == "SonoraPhaseAlign" || type == "SonoraCorrelation"
+           || type == "SonoraPhrase" || type == "SonoraSeraph" || type == "SonoraKickstract" || type == "SonoraMaster";
 }
 
 std::optional<ProFaceWindowView::Site> ProFaceWindowView::find(const UiContext& x, const UiContext::WavetableKey& key)
@@ -308,6 +324,7 @@ void ProFaceWindowView::rebuild()
     auto& x = context();
     removeAllChildren();
     face_ = nullptr;
+    eqEditor_ = nullptr;
     built_ = true;
     builtSong_ = x.song;
     builtGraph_ = x.graph;
@@ -332,6 +349,14 @@ void ProFaceWindowView::rebuild()
         if (onTitleChanged) onTitleChanged(title_);
     }
     if (site->processor == nullptr) return;
+    if (site->model->type == "SonoraMasterEq")
+    {
+        auto* editor = add<MasteringView>();
+        editor->openEq(key_);
+        eqEditor_ = editor;
+        size_ = {1180, 630};
+        return;
+    }
     face_ = addProFace(*this, site->processor);
     if (face_ == nullptr) return;
     size_ = face_->fullSize();
@@ -341,6 +366,7 @@ void ProFaceWindowView::rebuild()
 void ProFaceWindowView::layout()
 {
     if (stale()) rebuild();
+    if (eqEditor_) { eqEditor_->setBounds(localBounds()); return; }
     if (face_ == nullptr) return;
     const auto r = localBounds();
     const auto d = face_->fullSize();
@@ -353,7 +379,7 @@ void ProFaceWindowView::paint(SkCanvas& c, const Theme& t)
 {
     const auto r = localBounds();
     paint::fill(c, r, pro::kBackground);
-    if (face_ == nullptr && context().song != nullptr)
+    if (! eqEditor_ && face_ == nullptr && context().song != nullptr)
         paint::text(c, "Device unavailable", {8, 8, r.w - 16, 20}, t.color("TextDisabled"), t.metrics.fontSize);
 }
 

@@ -66,12 +66,16 @@ void splitArrangementSelection(UiContext& ctx)
     if (! ctx.song || ! ctx.applyEdit || ctx.mainView != MainView::Arrangement || ctx.clipEditorFocused
         || ctx.recording || ctx.recordingRequested) return;
     const auto& range = ctx.arrangementSelection;
-    const bool selection = range.active && range.end > range.start;
+    const bool selection = range.active && ! range.wholeClip && range.end > range.start;
     const int first = selection ? range.firstTrack : ctx.selectedTrack, last = selection ? range.lastTrack : first;
     const double position = selection ? range.start : ctx.arrangementCursor >= 0 ? ctx.arrangementCursor
                                                        : ctx.transport ? ctx.transport->positionBeats() : -1;
     auto edit = model::splitArrangementClips(*ctx.song, first, last, position, selection ? range.end : -1);
-    if (edit.apply) ctx.applyEdit(std::move(edit));
+    if (edit.apply)
+    {
+        if (range.wholeClip) ctx.arrangementSelection = {};
+        ctx.applyEdit(std::move(edit));
+    }
 }
 
 namespace

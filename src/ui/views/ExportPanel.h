@@ -41,6 +41,8 @@ private:
     std::vector<Hit> hits_;
     int editing_ = -1; // 0 start bar, 1 end bar
     std::string text_;
+    std::string shownDetail_;
+    bool shownCancelling_ = false;
     float shownProgress_ = -1.0f;
     int shownPhase_ = -1;
 };

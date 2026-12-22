@@ -6,6 +6,9 @@
 // is enabled). A background thread drains the ring and does all the maths; the UI reads snapshot().
 
 #include "dsp/Analyzers.h"
+#include "engine/MasteringMeters.h"
+#include "engine/MasterComparison.h"
+#include "engine/MasterReference.h"
 #include "dsp/Loudness.h"
 
 #include <juce_core/juce_core.h>
@@ -19,6 +22,9 @@ namespace sonora::engine
 
 struct MonitorSnapshot
 {
+    MasterProfile profile;
+    float beforeLufs = dsp::kSilenceDb, beforePeakDb = dsp::kSilenceDb;
+    AnalyzerLevels levels;
     double sampleRate = 48000.0;
     float momentaryLufs = dsp::kSilenceDb, shortTermLufs = dsp::kSilenceDb, integratedLufs = dsp::kSilenceDb;
     float momentaryMaxLufs = dsp::kSilenceDb, loudnessRange = 0.0f;
@@ -40,6 +46,7 @@ public:
 
     MasterMonitor();
     ~MasterMonitor() override;
+    MasterComparison comparison;
 
     void prepare(double sampleRate); // device (re)start; clears all measurements
     void setEnabled(bool on);        // message thread; the thread only runs while enabled
@@ -52,7 +59,7 @@ public:
     }
 
     // Audio thread: wait-free.
-    void push(const float* left, const float* right, int numSamples)
+    void push(const float* left, const float* right, int numSamples, const float* dryL = nullptr, const float* dryR = nullptr)
     {
         if (! enabled_.load(std::memory_order_relaxed) || numSamples <= 0)
             return;
@@ -61,6 +68,8 @@ public:
         {
             ringL_[(size_t) (w & kRingMask)] = left[i];
             ringR_[(size_t) (w & kRingMask)] = right != nullptr ? right[i] : left[i];
+            beforeL_[(size_t) (w & kRingMask)] = dryL ? dryL[i] : left[i];
+            beforeR_[(size_t) (w & kRingMask)] = dryR ? dryR[i] : (right ? right[i] : left[i]);
         }
         writeCount_.store(w, std::memory_order_release);
     }
@@ -79,16 +88,18 @@ private:
 
     std::atomic<bool> enabled_{false}, resetRequested_{false}, scopeTriggered_{true};
     std::atomic<double> scopeWindowMs_{40.0};
-    std::vector<float> ringL_, ringR_;
+    std::vector<float> ringL_, ringR_, beforeL_, beforeR_, dryL_, dryR_;
     std::atomic<uint64_t> writeCount_{0};
     uint64_t readCount_ = 0, dropped_ = 0; // analysis side
 
     std::mutex analysisMutex_; // prepare / reset vs the thread
     double sampleRate_ = 48000.0;
-    dsp::LoudnessMeter loudness_;
+    dsp::LoudnessMeter loudness_, before_;
     dsp::StereoMeter stereo_;
     dsp::SpectrumAnalyzer spectrum_;
     dsp::Scope scope_;
+    MasterSpectrum spectrumProfile_;
+    MasterAnalyzer analyzer_;
     std::vector<float> chunkL_, chunkR_;
     double lastSpectrumMs_ = 0, lastPublishMs_ = 0, integratedFrames_ = 0;
 

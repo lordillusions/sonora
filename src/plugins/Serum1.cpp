@@ -108,7 +108,12 @@ struct Patch
         const size_t stride = modern ? 480 * 8 : 4 * 520;
         auto& curve = result.curve;
         curve.count = 0;
-        for (int n = 0; n < dsp::CurveGraph::kMaxPoints; ++n)
+        // UI-50d. Both layouts store a real point count. A point at x=1
+        // can be the end of a ramp. Closing it in place makes the LFO flat.
+        const size_t countOffset = modern ? flags + 8 : (i < 4 ? 0x1ae0u : 0x6db8u) + i % 4;
+        const int count = modern ? (int) juce::ByteOrder::littleEndianShort(state.data() + countOffset) : state[countOffset];
+        if (count < 1 || count >= dsp::CurveGraph::kMaxPoints) return result;
+        for (int n = 0; n < count; ++n)
         {
             const auto readPoint = [&](size_t field) {
                 return static_cast<float>(std::bit_cast<double>(juce::ByteOrder::littleEndianInt64(
@@ -116,10 +121,12 @@ struct Patch
             };
             const float x = readPoint(1), y = readPoint(2), tension = readPoint(0);
             if (! (x >= 0 && x <= 1 && y >= 0 && y <= 1 && tension >= 0 && tension <= 1)
-                || (n == 0 ? x > 1e-6f : x < curve.x[n - 1])) break;
+                || (n == 0 ? x > 1e-6f : x < curve.x[n - 1])) return result;
             curve.x[n] = x; curve.y[n] = 1 - y; curve.curve[n] = 2 * tension - 1;
-            if (x >= 1) { curve.count = n + 1; curve.y[n] = curve.y[0]; break; }
         }
+        curve.x[count] = 1;
+        curve.y[count] = curve.y[0];
+        curve.count = count + 1;
         return result;
     }
 };
@@ -208,7 +215,8 @@ Target target(int id)
         case 48: return {W::Filter1Var};
         case 49: return {W::Filter1Mix};
         case 80: return {W::MasterTuning, Domain::CoarsePitch128};
-        case 81: case 96: case 97: case 124: case 132: case 141: case 143: case 144:
+        case 81: case 96: case 97: case 98: case 100: case 101:
+        case 124: case 132: case 141: case 143: case 144: case 145:
             return {W::FxParameter, Domain::Unit, id};
         case 172: case 173: return {W::Osc1Width + id - 172};
         case 222: return {W::VoiceAmp};
@@ -344,7 +352,7 @@ void effects(const Patch& p, W& synth, std::vector<std::string>& warnings)
         {
             case E::Type::Distortion:
                 put(0, p(96)); put(9, 1); put(10, std::round(15 * p(99))); put(11, 100 * p(97));
-                put(12, std::round(2 * p(102))); put(13, p(100)); put(14, 10 * p(101)); put(15, 100 * p(98)); break;
+                put(12, std::round(2 * p(102))); put(13, p(100)); put(14, .1f + 7.4f * p(101) * p(101)); put(15, 100 * p(98)); break;
             case E::Type::Flanger:
                 put(0, p(103)); put(2, 20 * std::pow(p(105), 4.f)); put(3, 10 * p(106)); put(5, p(107)); put(6, p(108)); break;
             case E::Type::Phaser:
@@ -358,8 +366,13 @@ void effects(const Patch& p, W& synth, std::vector<std::string>& warnings)
                 put(12, 1); put(13, std::round(2 * p(131))); put(14, hz(125)); put(15, 9 * p(126));
                 put(16, .5f + p(133)); put(17, .5f + p(134)); put(18, std::round(p(128))); break;
             case E::Type::Compressor:
-                put(2, 60 * (p(135) - 1)); put(3, 1 / std::max(.01f, 1 - p(136)));
-                put(4, p(137) * p(137)); put(5, p(138) * p(138)); put(7, 30 * p(139)); put(8, std::round(p(140))); break;
+                // The threshold knob travels down from 0 dB. At .142 the
+                // hosted control reads -4 dB.
+                put(2, std::max(-113.5f, 60 * std::log10(std::max(.00001f, 1 - p(135)))));
+                put(3, 1 / std::max(.01f, 1 - p(136)));
+                put(4, p(137) * p(137)); put(5, p(138) * p(138));
+                put(7, 20 * std::log10(1 + 30 * p(139) * p(139)));
+                put(8, std::round(p(140))); break;
             case E::Type::Reverb:
                 put(0, p(81)); put(9, p.state[0x3b04] == 1 ? 1.f : 2.f);
                 for (int j = 0; j < 6; ++j) put(static_cast<size_t>(10 + j), p(82 + j));
@@ -373,7 +386,27 @@ void effects(const Patch& p, W& synth, std::vector<std::string>& warnings)
                 }
                 break;
             case E::Type::Filter:
-                put(0, p(141)); put(3, hz(143)); put(4, p(144)); put(5, 24 * p(145)); break;
+            {
+                // FX filters have their own type. In particular an infrasonic
+                // high-pass must never silently become a low-pass at 20 Hz.
+                const int mode = filterMode(p(142));
+                put(0, p(141)); put(3, hz(143)); put(4, p(144)); put(5, 24 * p(145));
+                if (mode >= W::MgLow6 && mode <= W::MgLow24)
+                    put(2, static_cast<float>(4 + mode - W::MgLow6));
+                else if (W::isMeasuredSvfFilter(mode))
+                {
+                    put(2, mode < W::SerumHigh6 ? 0.f : mode < W::SerumBand12 ? 1.f : mode < W::SerumNotch12 ? 2.f : 3.f);
+                    const bool steep = mode == W::SerumLow24 || mode == W::SerumHigh24
+                        || mode == W::SerumBand24 || mode == W::SerumNotch24;
+                    put(6, steep ? 1.f : 0.f);
+                }
+                else
+                {
+                    module.enabled = false;
+                    warnings.push_back("Unsupported Serum 1 FX filter bypassed");
+                }
+                break;
+            }
             case E::Type::HyperDimension:
                 put(0, p(147)); put(9, 1); put(10, std::round(7 * p(150)));
                 put(11, p(148)); put(12, p(149)); put(13, p(152)); put(14, p(153)); break;
@@ -436,13 +469,15 @@ void prepareSerum1(W& synth, const model::NativeContent& content, std::vector<st
         if (id < 0) return;
         if (! targets.contains(id))
         {
-            const unsigned module = id == 81 ? 7u : id <= 97 ? 1u : id <= 132 ? 5u : 9u;
+            const unsigned module = id == 81 ? 7u : id <= 101 ? 1u : id <= 132 ? 5u : 9u;
             W::FxModulationCurve curve;
-            curve.parameter = id == 97 ? 11 : id == 143 ? 3 : id == 144 || id == 132 ? 4 : 0;
+            curve.parameter = id == 97 ? 11 : id == 98 ? 15 : id == 100 ? 13 : id == 101 ? 14
+                : id == 143 ? 3 : id == 144 || id == 132 ? 4 : id == 145 ? 5 : 0;
             for (int step = 0; step <= 256; ++step)
             {
                 const float position = static_cast<float>(step) / 256;
-                curve.values.push_back(id == 97 ? 100 * position : id == 143
+                curve.values.push_back(id == 97 || id == 98 ? 100 * position
+                    : id == 101 ? .1f + 7.4f * position * position : id == 145 ? 24 * position : id == 143
                     ? std::clamp(W::observedFilterHertz(position), 20.f, 20000.f) : position);
             }
             targets[id] = synth.addImportedFxTarget(module, p(id), {curve});

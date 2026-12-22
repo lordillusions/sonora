@@ -55,6 +55,43 @@ int destinationForParameter(int parameter)
     return W::DestOff;
 }
 
+int displayDestination(int parameter)
+{
+    if (parameter == W::NoisePan) return W::NoisePanDest;
+    if (parameter == W::SubPan) return W::SubPanDest;
+    for (int i = 0; i < W::kOscillators; ++i)
+    {
+        if (parameter == W::oscParam(i, W::Fine)) return W::Osc1Fine + i;
+        if (parameter == W::oscParam(i, W::Semi)) return W::Osc1Semi + i;
+        if (parameter == W::oscParam(i, W::Octave)) return W::Osc1Octave + i;
+        if (parameter == W::oscParam(i, W::Detune)) return W::Osc1Detune + i;
+        if (parameter == W::oscParam(i, W::Blend)) return W::Osc1Blend + i;
+        if (parameter == W::oscParam(i, W::Width)) return W::Osc1Width + i;
+    }
+    for (int i = 0; i < W::kFilters; ++i)
+    {
+        if (parameter == W::filterParam(i, W::FilterMix)) return W::Filter1Mix + i;
+        if (parameter == W::filterParam(i, W::Drive)) return W::Filter1Drive + i;
+        if (parameter == W::filterParam(i, W::FilterMorph)) return W::Filter1Var + i;
+        if (parameter == W::filterOutputParam(i)) return W::Filter1Level + i;
+    }
+    for (int i = 0; i < W::kLfos; ++i)
+        if (parameter == W::lfoParam(i, W::Rate) || parameter == W::lfoParam(i, W::Division)) return W::Lfo1Rate + i;
+    for (int i = 0; i < W::kMacros; ++i)
+        if (parameter == W::macroParam(i)) return W::Macro1Value + i;
+    return destinationForParameter(parameter);
+}
+
+bool usesSource(const DeviceProcessor& device, int slot, int source)
+{
+    if (source <= W::SourceOff || slot < 0 || slot >= W::kModSlots) return false;
+    const auto matches = [&](W::ModParam parameter) {
+        const int id = index(device.getParameter(W::modParam(slot, parameter)), W::NumSources);
+        return id == source || (source >= W::Lfo1 && source <= W::Lfo10 && id == W::Lfo1Y + source - W::Lfo1);
+    };
+    return matches(W::ModSource) || matches(W::AuxSource);
+}
+
 bool isModulationSource(int source) { return source > W::SourceOff && source < W::NumSources; }
 
 std::vector<Route> routesTo(const DeviceProcessor& device, int destination)
@@ -78,7 +115,18 @@ std::vector<Route> routesTo(const DeviceProcessor& device, int destination)
 
 std::vector<Route> routesForParameter(const DeviceProcessor& device, int parameter)
 {
-    return routesTo(device, destinationForParameter(parameter));
+    const int native = destinationForParameter(parameter), displayed = displayDestination(parameter);
+    auto routes = routesTo(device, native);
+    if (displayed != native)
+    {
+        const auto extra = routesTo(device, displayed);
+        routes.insert(routes.end(), extra.begin(), extra.end());
+    }
+    if (parameter >= W::ParameterCount)
+        if (const auto* synth = dynamic_cast<const W*>(&device))
+            for (const auto& route : routesTo(device, W::FxParameter))
+                if (synth->importedFxParameter(route.slot) == parameter) routes.push_back(route);
+    return routes;
 }
 
 int findSlot(const DeviceProcessor& device, int source, int destination)
@@ -102,7 +150,8 @@ int freeSlot(const DeviceProcessor& device)
 float travelPerAmount(const DeviceProcessor& device, int parameter)
 {
     const int destination = destinationForParameter(parameter);
-    if (destination == W::DestOff || parameter < 0 || static_cast<size_t>(parameter) >= device.parameters().size()) return 0;
+    if (destination == W::DestOff && parameter < W::ParameterCount && displayDestination(parameter) == W::DestOff) return 0;
+    if (parameter < 0 || static_cast<size_t>(parameter) >= device.parameters().size()) return 0;
     const auto& info = device.parameters()[static_cast<size_t>(parameter)];
     const float range = info.maxValue - info.minValue;
     if (range <= 0) return 0;
@@ -116,7 +165,11 @@ float travelPerAmount(const DeviceProcessor& device, int parameter)
         return 24 / (range * semitonesPerUnit);
     }
     if (destination >= W::Filter1Cutoff && destination <= W::Filter2Cutoff)         // 8 octaves on a logarithmic knob
-        return info.minValue > 0 ? 8 / std::log2(info.maxValue / info.minValue) : 8 / range;
+    {
+        const auto* synth = dynamic_cast<const W*>(&device);
+        const float octaves = synth && synth->usesImportedCutoff(destination - W::Filter1Cutoff) ? 11.4f : 8.f;
+        return info.minValue > 0 ? octaves / std::log2(info.maxValue / info.minValue) : octaves / range;
+    }
     if (destination >= W::Osc1GrainSize && destination <= W::Osc3GrainSize)
         return info.minValue > 0 ? 4 / std::log2(info.maxValue / info.minValue) : 0;
     if (destination >= W::Osc1MediaScan && destination <= W::Osc3MediaScan) return 8 / range;
@@ -126,6 +179,7 @@ float travelPerAmount(const DeviceProcessor& device, int parameter)
 
 float defaultAmount(const DeviceProcessor& device, int parameter)
 {
+    if (destinationForParameter(parameter) == W::DestOff) return 0;
     const float travel = travelPerAmount(device, parameter);
     return travel > 0 ? std::clamp(0.35f / travel, -1.0f, 1.0f) : 0;
 }

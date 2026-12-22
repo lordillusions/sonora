@@ -59,6 +59,8 @@ set(SONORA_TEST_SOURCES
     test_sonora_stand_in.cpp
     test_hush.cpp
     test_kickstract.cpp
+    test_mastering.cpp
+    test_sonora_master.cpp
     test_stutter.cpp
     test_phase_align.cpp
     test_correlation.cpp
@@ -147,6 +149,10 @@ if(SONORA_WITH_UI)
     set_source_files_properties(../src/plugin/KickstractPluginEditor.cpp PROPERTIES COMPILE_DEFINITIONS JucePlugin_VersionString="${PROJECT_VERSION}")
     set_source_files_properties(../src/plugin/KickstractPlugin.cpp PROPERTIES COMPILE_DEFINITIONS SONORA_PLUGIN_NO_ENTRY=1)
     # PLG-18: Stutter's VST3 processor/editor and its face in the device chain.
+    # MAS-10: Sonora Master's VST3 processor/editor and face.
+    list(APPEND SONORA_TEST_SOURCES test_sonora_master_ui.cpp ../src/plugin/SonoraMasterPlugin.cpp ../src/plugin/SonoraMasterPluginEditor.cpp)
+    set_source_files_properties(../src/plugin/SonoraMasterPlugin.cpp PROPERTIES COMPILE_DEFINITIONS SONORA_PLUGIN_NO_ENTRY=1)
+    set_source_files_properties(../src/plugin/SonoraMasterPluginEditor.cpp PROPERTIES COMPILE_DEFINITIONS JucePlugin_VersionString="${PROJECT_VERSION}")
     list(APPEND SONORA_TEST_SOURCES test_stutter_ui.cpp ../src/plugin/StutterPlugin.cpp ../src/plugin/StutterPluginEditor.cpp)
     set_source_files_properties(../src/plugin/StutterPlugin.cpp PROPERTIES COMPILE_DEFINITIONS SONORA_PLUGIN_NO_ENTRY=1)
     set_source_files_properties(../src/plugin/StutterPluginEditor.cpp PROPERTIES COMPILE_DEFINITIONS JucePlugin_VersionString="${PROJECT_VERSION}")

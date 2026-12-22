@@ -27,6 +27,7 @@ public:
     void mouseUp(const MouseEvent& e) override;
     bool browserDrop(const BrowserDrag&, const MouseEvent&) override;
     bool keyPressed(const KeyEvent& k) override;
+    void syncHiddenOverview(float availableWidth);
     void paintOverview(SkCanvas&, const Theme&, const Rect&);
     void navigateOverview(float fraction);
     Rect noteTabBounds(int tab) const;
@@ -38,6 +39,8 @@ public:
     void endDeviceDrag(float x, float y);
 
 private:
+    bool needsRebuild() const;
+    void clearContents();
     void rebuild();
     void updateDeviceDropTarget();
     // UI-84: browser drops on the chain land where they were let go.

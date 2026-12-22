@@ -7,8 +7,10 @@
 #include "core/DeviceGroups.h"
 #include "core/Edit.h"
 #include "core/Model.h"
+#include "core/ToneBands.h"
 #include "core/SampleReplace.h"
 #include "core/Scales.h"
+#include "engine/ExportFormat.h"
 #include "engine/PeakCache.h"
 #include "devices/native/WavetableEffects.h"
 #include "midi/ControlTarget.h"
@@ -35,8 +37,13 @@ namespace sonora::engine
 {
 class Transport;
 class DjMixer;
+class ReferencePlayer;
 class ControlBank;
 class MasterMonitor;
+struct MasterPlan;
+struct MixAdjustment;
+struct MasterScanRequest;
+struct MasterScanResult;
 struct EngineGraph;
 } // namespace sonora::engine
 
@@ -66,16 +73,22 @@ struct ExportSettings
     double startBar = 1.0, endBar = 5.0; // Custom range, bar numbers (the end bar is not included)
     int tail = 0;        // 0 none, 1 1 s, 2 2 s, 3 4 s, 4 8 s, 5 until silent
     bool normalize = false, mono = false, dither = true;
-    int format = 0;      // 0 WAV, 1 AIFF, 2 FLAC
+    engine::ExportFormat format = engine::ExportFormat::Wav;
+    int mp3Kbps = 320, oggKbps = 192;
+    int& bitrate() { return format == engine::ExportFormat::Mp3 ? mp3Kbps : oggKbps; }
     int bitDepth = 24;   // 16, 24, 32 (float, WAV only)
 };
 
 // Progress / outcome of the export that is running or finished (written by the app, read by the dialog).
 struct ExportState
 {
+    bool mixCheck = false;
+    bool masterScan = false; // in-memory analysis, never writes an audio file
     enum class Phase { Idle, Running, Done, Failed } phase = Phase::Idle;
     float progress = 0.0f;
     std::string message;           // failure reason or short status
+    std::string detail;            // current render phase
+    bool cancelling = false;
     std::vector<std::string> files;
     float integratedLufs = -200.0f, loudnessRange = 0.0f, truePeakDb = -200.0f, samplePeakDb = -200.0f;
     double seconds = 0.0;
@@ -192,6 +205,17 @@ struct UiContext
 {
     Theme theme;
     engine::DjMixer* dj = nullptr;
+    engine::ReferencePlayer* referencePlayer = nullptr;
+    bool mastering = false;
+    std::vector<int> masterBypassIds;
+    std::function<void()> toggleMastering;
+    std::function<void(const std::vector<engine::MixAdjustment>&)> applyMixAdjustments;
+    double masterCue = -1; // explicit start marker on the Master overview
+    std::function<void(const engine::MasterPlan&)> applyMasterPlan;
+    std::function<uint64_t()> masterVersion;
+    std::function<void(const engine::MasterScanRequest&, std::function<void(const engine::MasterScanResult&)>)> scanMaster;
+    std::function<void(const std::vector<int>&, const model::ToneGains&)> distributeTones;
+    std::function<void(int, int, float)> addMasterDevice; // track, tone range (-1 for Main chain), initial dB
     bool djVisible = false, assistantVisible = false;
     std::function<void()> toggleDj, toggleAssistant;
     std::function<void(const std::vector<std::string>&, int)> djEnqueue;
@@ -459,7 +483,13 @@ struct UiContext
     bool waveformZoomEnabled = true;
     float waveformZoom = 1.0f; // display amplitude only; never changes clip/audio gain
     double scrollBeats = 0.0;    // arrangement horizontal scroll
-    struct TimeSelection { bool active = false; double start = 0, end = 0; int firstTrack = -1, lastTrack = -1; };
+    struct TimeSelection
+    {
+        bool active = false;
+        double start = 0, end = 0;
+        int firstTrack = -1, lastTrack = -1;
+        bool wholeClip = false; // One click selects time but keeps clip-specific gestures, menus and Cmd+E.
+    };
     TimeSelection arrangementSelection;
     // Bounce to New Track renders only this range when the Arrangement time selection (e.g. part of a clip) covers the
     // track; nullopt renders the whole track.
@@ -996,6 +1026,21 @@ struct UiContext
     bool exportOpen = false;
     ExportSettings exportSettings;
     ExportState exportState;
+
+    // Media edits and scans share this panel. Only the user's settings survive a close.
+    void openExportPanel()
+    {
+        if (exportOpen) return;
+        exportState = {};
+        exportOpen = true;
+    }
+
+    void closeExportPanel()
+    {
+        exportOpen = false;
+        exportState = {};
+    }
+
     std::function<void(const ExportSettings&)> startExport; // asks for the destination, then renders on a worker
     std::function<void()> cancelExport;
     std::function<void(const std::string&)> revealInFinder;

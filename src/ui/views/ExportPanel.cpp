@@ -18,7 +18,16 @@ namespace
 {
 constexpr float kPanelW = 560.0f, kRowH = 28.0f, kLabelW = 150.0f;
 const char* const kTails[] = {"None", "1 s", "2 s", "4 s", "8 s", "Until silent"};
-const char* const kFormats[] = {"WAV", "AIFF", "FLAC"};
+std::string bitrateLabel(engine::ExportFormat format, int index, bool mono)
+{
+    const int kbps = engine::exportBitrates[(size_t) index];
+    if (format == engine::ExportFormat::Mp3)
+        return std::to_string(kbps) + " kbps CBR";
+
+    // Vorbis quality presets have different nominal rates for one channel at 44.1/48 kHz.
+    constexpr std::array monoKbps{48, 60, 70, 80, 86, 96, 110, 120, 140, 160};
+    return "~" + std::to_string(mono ? monoKbps[(size_t) index] : kbps) + " kbps VBR (Q" + std::to_string(index) + ")";
+}
 
 std::string number(double v, const char* format)
 {
@@ -99,11 +108,10 @@ void ExportPanel::choose(const std::vector<std::string>& labels, int current, st
 
 void ExportPanel::close()
 {
-    commitEdit();
     auto& x = ctx();
-    x.exportOpen = false;
-    if (x.exportState.phase != ExportState::Phase::Running)
-        x.exportState = {};
+    if (x.exportState.phase == ExportState::Phase::Running) return;
+    commitEdit();
+    x.closeExportPanel();
     if (x.modelChanged)
         x.modelChanged();
 }
@@ -140,8 +148,11 @@ std::string ExportPanel::lengthText() const
 void ExportPanel::tick()
 {
     const auto& st = const_cast<ExportPanel*>(this)->ctx().exportState;
-    if (visible && (std::abs(st.progress - shownProgress_) > 1e-6f || (int) st.phase != shownPhase_))
+    if (visible && (std::abs(st.progress - shownProgress_) > 1e-6f || (int) st.phase != shownPhase_
+                    || st.detail != shownDetail_ || st.cancelling != shownCancelling_))
     {
+        shownDetail_ = st.detail;
+        shownCancelling_ = st.cancelling;
         shownProgress_ = st.progress;
         shownPhase_ = (int) st.phase;
         repaint();
@@ -163,7 +174,8 @@ void ExportPanel::paint(SkCanvas& c, const Theme& t)
 
     auto r = panel;
     auto title = r.removeFromTop(30);
-    paint::text(c, "Export Audio", title.reduced(12, 0), ink, fs + 2, Align::Left, true);
+    const bool masterScan = st.masterScan;
+    paint::text(c, st.mixCheck ? "Mix Check" : masterScan ? "Mastering" : "Export Audio", title.reduced(12, 0), ink, fs + 2, Align::Left, true);
     r = r.reduced(14, 4);
 
     if (st.phase == ExportState::Phase::Running)
@@ -173,7 +185,12 @@ void ExportPanel::paint(SkCanvas& c, const Theme& t)
         paint::fill(c, bar, t.color("RetroDisplayBackground"));
         paint::fill(c, {bar.x + 1, bar.y + 1, (bar.w - 2) * std::clamp(st.progress, 0.0f, 1.0f), bar.h - 2}, t.color("ChosenDefault"));
         paint::text(c, number((double) std::clamp(st.progress, 0.0f, 1.0f) * 100.0, "%.0f %%"), r.removeFromTop(22), dim, fs, Align::Left);
-        button(c, t, {panel.right() - 104, panel.bottom() - 36, 90, 24}, "Cancel", false, [&x] { if (x.cancelExport) x.cancelExport(); });
+        paint::text(c, st.cancelling ? "Cancelling… Waiting for audio processing to stop." :
+                    st.mixCheck ? "Main effects, volume and pan bypassed for this scan." :
+                    masterScan ? "Analyzing in memory. No audio file will be saved." : st.detail,
+                    r.removeFromTop(21), ink, fs, Align::Left);
+        button(c, t, {panel.right() - 104, panel.bottom() - 36, 90, 24}, st.cancelling ? "Cancelling…" : "Cancel",
+               false, [&x] { if (x.cancelExport) x.cancelExport(); }, ! st.cancelling);
         return;
     }
     if (st.phase == ExportState::Phase::Failed)
@@ -274,24 +291,41 @@ void ExportPanel::paint(SkCanvas& c, const Theme& t)
     }
     {
         auto line = row("File Type");
-        dropdownField(c, t, line.removeFromLeft(120), kFormats[std::clamp(s.format, 0, 2)], [this, &s] {
-            choose({kFormats[0], kFormats[1], kFormats[2]}, s.format, [&s](int i) {
-                s.format = i;
-                if (i != 0 && s.bitDepth == 32) s.bitDepth = 24; // only WAV can hold 32-bit float
+        dropdownField(c, t, line.removeFromLeft(120), engine::exportFormats[(size_t) s.format].label, [this, &s] {
+            std::vector<std::string> labels;
+            for (const auto& format : engine::exportFormats)
+                labels.emplace_back(format.label);
+            choose(labels, (int) s.format, [&s](int i) {
+                s.format = static_cast<engine::ExportFormat>(i);
+                if ((s.format == engine::ExportFormat::Aiff || s.format == engine::ExportFormat::Flac) && s.bitDepth == 32)
+                    s.bitDepth = 24;
             });
         });
         line.removeFromLeft(10);
-        const std::string depth = s.bitDepth == 32 ? "32 bit float" : std::to_string(s.bitDepth) + " bit";
-        dropdownField(c, t, line.removeFromLeft(130), depth, [this, &s] {
-            std::vector<std::string> labels{"16 bit", "24 bit"};
-            std::vector<int> depths{16, 24};
-            if (s.format == 0) { labels.push_back("32 bit float"); depths.push_back(32); }
-            int current = 0;
-            for (size_t i = 0; i < depths.size(); ++i) if (depths[i] == s.bitDepth) current = (int) i;
-            choose(labels, current, [&s, depths](int i) { s.bitDepth = depths[(size_t) i]; });
-        });
-        line.removeFromLeft(10);
-        button(c, t, line.removeFromLeft(90), "Dither", s.dither && s.bitDepth < 32, [&s] { s.dither = ! s.dither; }, s.bitDepth < 32);
+        if (engine::usesBitrate(s.format))
+        {
+            const int index = engine::bitrateIndex(s.bitrate());
+            dropdownField(c, t, line.removeFromLeft(190), bitrateLabel(s.format, index, s.mono), [this, &s, index] {
+                std::vector<std::string> labels;
+                for (int i = 0; i < (int) engine::exportBitrates.size(); ++i)
+                    labels.push_back(bitrateLabel(s.format, i, s.mono));
+                choose(labels, index, [&s](int i) { s.bitrate() = engine::exportBitrates[(size_t) i]; });
+            });
+        }
+        else
+        {
+            const std::string depth = s.bitDepth == 32 ? "32 bit float" : std::to_string(s.bitDepth) + " bit";
+            dropdownField(c, t, line.removeFromLeft(130), depth, [this, &s] {
+                std::vector<std::string> labels{"16 bit", "24 bit"};
+                std::vector<int> depths{16, 24};
+                if (s.format == engine::ExportFormat::Wav) { labels.push_back("32 bit float"); depths.push_back(32); }
+                int current = 0;
+                for (size_t i = 0; i < depths.size(); ++i) if (depths[i] == s.bitDepth) current = (int) i;
+                choose(labels, current, [&s, depths](int i) { s.bitDepth = depths[(size_t) i]; });
+            });
+            line.removeFromLeft(10);
+            button(c, t, line.removeFromLeft(90), "Dither", s.dither && s.bitDepth < 32, [&s] { s.dither = ! s.dither; }, s.bitDepth < 32);
+        }
     }
     r.removeFromTop(6);
     const std::string note = s.target == 1 ? "One file per track and return, post-fader, before send effects and Main effects."
@@ -342,7 +376,7 @@ bool ExportPanel::keyPressed(const KeyEvent& k)
     }
     if (k.keyCode == juce::KeyPress::escapeKey)
     {
-        if (x.exportState.phase == ExportState::Phase::Running) { if (x.cancelExport) x.cancelExport(); }
+        if (x.exportState.phase == ExportState::Phase::Running) { if (! x.exportState.cancelling && x.cancelExport) x.cancelExport(); }
         else close();
         return true;
     }

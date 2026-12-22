@@ -385,7 +385,8 @@ std::string deviceTemplate(const model::Device& device)
     value(root, "LomIdView", "0");
     value(root, "IsExpanded", "true");
     parameter(root, "On", device.enabled ? 1 : 0, device.enabledTargetId, true);
-    value(root, "UserName", device.kind == model::DeviceKind::Rack || device.type == "SonoraWavetable" || device.nativeContent
+    const bool renamedUtility = device.type == "StereoGain" && device.displayName != "Utility";
+    value(root, "UserName", renamedUtility || device.kind == model::DeviceKind::Rack || device.type == "SonoraWavetable" || device.nativeContent
                               ? juce::String(device.displayName) : juce::String());
     value(root, "Annotation", "");
     root.createNewChildElement("SourceContext");

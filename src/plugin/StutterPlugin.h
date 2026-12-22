@@ -30,6 +30,7 @@ public:
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+    void reset() override { device_.reset(); }
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using juce::AudioProcessor::processBlock;
     bool hasEditor() const override { return true; }
@@ -60,7 +61,6 @@ private:
     devices::Stutter device_;
     std::vector<juce::AudioProcessorParameter*> hostParameters_;
     std::unique_ptr<std::atomic<float>[]> reported_;
-    juce::AudioBuffer<float> stereo_;
     double sampleRate_ = 44100.0;
 };
 } // namespace sonora::plugin

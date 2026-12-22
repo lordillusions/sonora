@@ -55,16 +55,27 @@ std::string PhaseAlignFace::kickLabel() const
     return name.empty() ? std::string("Kick: choose a track \xE2\x96\xBE") : "Kick: " + name + " \xE2\x96\xBE";
 }
 
+double PhaseAlignFace::monitorTempo() const
+{
+    const double bpm = projectTempo ? projectTempo() : 0.0;
+    return bpm > 0 ? bpm : phase_.tempo();
+}
+
+std::string PhaseAlignFace::monitorCaption(int division) const
+{
+    return format("%.2f ms", P::monitorMs(division, monitorTempo()));
+}
+
 std::string PhaseAlignFace::verdictTitle() const
 {
     switch (phase_.verdict())
     {
         case P::NoKick: return "No kick to listen to";
         case P::Waiting: return "Listening for the kick\xE2\x80\xA6";
-        case P::Silent: return "Nothing to align: the bass is silent while the kick plays";
-        case P::Unrelated: return "Nothing to align: kick and bass don't share a frequency";
-        case P::InPhase: return "Already in phase";
-        case P::Aligning: return decibels(phase_.lastGainDb() > 0.05f ? phase_.lastGainDb() : phase_.lastPotentialDb()) + " more low end on every kick";
+        case P::Silent: return "No bass detected under the kick";
+        case P::Unrelated: return "Too little shared low end";
+        case P::InPhase: return "No improvement needed";
+        case P::Aligning: return "Last overlap " + decibels(phase_.lastGainDb()) + "   /   Potential " + decibels(phase_.lastPotentialDb());
         case P::ManualAngle: return "Manual: the bass below " + valueText(P::Crossover, value(P::Crossover)) + " turned by " + degrees(value(P::Angle));
     }
     return {};
@@ -80,16 +91,15 @@ std::string PhaseAlignFace::verdictDetail() const
                                  : "Route the kick into Phase Align's sidechain input in your host. Until then the bass passes untouched.";
         case P::Waiting: return "Play the song: every kick hit is measured against the bass.";
         case P::Silent:
-            return "Bass under the kick: " + format("%.0f dB", std::max(-120.0f, phase_.lastBassUnderKickDb())) +
-                   ". Kick and bass take turns (an off-beat or ducked bass), so the bass passes untouched.";
+            return "Check the window and the timing of the bass entry.";
         case P::Unrelated:
-            return "Shared low end: " + format("%.0f%%", phase_.lastCoherence() * 100.0) +
-                   ". They sound together at different pitches: no angle adds low end, so the bass passes untouched.";
+            return "Shared low end " + format("%.0f%%", phase_.lastCoherence() * 100.0) + ". Auto skips weak matches.";
         case P::InPhase:
-            return "The best angle would add only " + decibels(phase_.lastPotentialDb()) + ": the bass passes untouched.";
+            return "Last overlap " + decibels(phase_.lastGainDb()) + ". The dry bass already sums well.";
         case P::Aligning:
-            return "Turning the bass below " + crossover + " by " + degrees(phase_.currentAngle()) + " while the kick sounds (the best possible: " +
-                   decibels(phase_.lastPotentialDb()) + ").";
+            if (phase_.polarityFlipped()) return "Polarity inverted across the full bass signal to preserve the attack.";
+            if (phase_.processedAmount() < 0.01f) return "Learning the phase. Auto checks two hits before processing.";
+            return "Rotating below " + crossover + " by " + degrees(phase_.currentAngle()) + ". Gain measured before output trim.";
         case P::ManualAngle:
             return "This angle gives " + decibels(phase_.lastGainDb()) + " on the last kick; the best would give " + decibels(phase_.lastPotentialDb()) + ".";
     }
@@ -122,6 +132,9 @@ std::string PhaseAlignFace::idleHelp() const { return verdictDetail(); }
 bool PhaseAlignFace::animate()
 {
     bool dirty = phase_.takeShape(shape_, shape_.serial);
+    const double bpm = monitorTempo();
+    dirty = dirty || std::abs(bpm - lastTempo_) > 1e-6;
+    lastTempo_ = bpm;
     const auto hits = phase_.hitCount();
     const float angle = phase_.currentAngle(), target = phase_.targetAngle(), mix = phase_.processedAmount();
     const int verdict = (int) phase_.verdict();
@@ -146,6 +159,8 @@ void PhaseAlignFace::build(Layout layout)
     };
     if (layout == Layout::Full)
     {
+        addSegments({312, 7, 454, 27}, P::Monitor, {}, false, 4,
+                    "Monitor window from the kick, synced to the host tempo. Zooming leaves Auto unchanged.");
         kickButton({780, 14, 304, 32}, 13);
         addSegments({28, 368, 276, 28}, P::ModeParam, {"Auto", "Hold", "Manual"}, false, 4,
                     "Auto follows every kick; Hold keeps the angle it learned; Manual uses the Angle knob.");
@@ -157,12 +172,12 @@ void PhaseAlignFace::build(Layout layout)
         angle.caption = [] { return std::string("manual"); };
         addKnob({28 + kw, row, kw, kh}, P::Speed, "SPEED", "Speed: how fast a new angle is reached (shorter = quicker, longer = smoother).")
             .caption = [] { return std::string("glide"); };
-        addKnob({28 + 2 * kw, row, kw, kh}, P::Crossover, "CROSSOVER", "Crossover: only the bass below it is rotated. Keep it just above where kick and bass overlap.")
+        addKnob({28 + 2 * kw, row, kw, kh}, P::Crossover, "CROSSOVER", "Crossover: sets the rotation band. Auto can also invert polarity. Keep it just above where kick and bass overlap.")
             .caption = [] { return std::string("rotated below"); };
         addKnob({340, row, kw, kh}, P::Threshold, "THRESHOLD", "Threshold: how loud the kick must be to count as a hit.").caption = [] {
             return std::string("kick level");
         };
-        addKnob({340 + kw, row, kw, kh}, P::Window, "WINDOW", "Window: how long after each kick hit kick and bass are compared (cover the kick's tail).")
+        addKnob({340 + kw, row, kw, kh}, P::Window, "ANALYSIS", "Analysis sets the detection time. A strong kick tail allows extra time for a late bass entry.")
             .caption = [] { return std::string("after the hit"); };
         addKnob({340 + 2 * kw, row, kw, kh}, P::MinCoherence, "MIN. SHARED", "Min. shared: hits where kick and bass share less low end than this are ignored.")
             .caption = [] { return std::string("coherence"); };
@@ -177,8 +192,9 @@ void PhaseAlignFace::build(Layout layout)
                 "Auto follows every kick; Hold keeps the angle; Manual uses the Angle knob.");
     addSegments({504, 88, 96, 74}, P::Listen, {"Bass", "Kick+Bass", "Orig+Kick"}, true, 3,
                 "Listen: the bass, the aligned bass with the kick, or the original with the kick (A/B).");
-    addKnob({608, 4, 74, 80}, P::Crossover, "XOVER", "Crossover: only the bass below it is rotated.");
-    addKnob({684, 4, 74, 80}, P::Window, "WINDOW", "Window: how long after each kick hit they are compared.");
+    addKnob({608, 4, 74, 80}, P::Crossover, "XOVER", "Crossover: sets the rotation band. Auto can also invert polarity.");
+    addKnob({684, 4, 74, 80}, P::Monitor, "WINDOW", "Monitor window synced to the project tempo.")
+        .caption = [this] { return monitorCaption(phase_.monitorDivision()); };
     addKnob({608, 88, 74, 80}, P::Angle, "ANGLE", "Angle: the rotation in Manual.").bipolar = true;
     addKnob({684, 88, 74, 80}, P::Output, "OUTPUT", "Output: the bass's level.");
 }
@@ -212,19 +228,27 @@ void PhaseAlignFace::paintDial(SkCanvas& c, float cx, float cy, float radius, bo
     pro::rounded(c, {cx - plateW * 0.5f, plateY, plateW, plateH}, 6, 0xF0151820);
     pro::text(c, degrees(angle_), {cx - plateW * 0.5f, plateY + 2, plateW, compact ? 15.0f : 24.0f}, pro::kText, compact ? 12.5f : 20.0f,
               Align::Centre, true);
-    pro::text(c, mix_ > 0.5f ? "rotating" : "untouched", {cx - plateW * 0.5f, plateY + (compact ? 16.0f : 26.0f), plateW, 14},
+    pro::text(c, mix_ > 0.5f ? (phase_.polarityFlipped() ? "inverted" : "rotating") : "untouched", {cx - plateW * 0.5f, plateY + (compact ? 16.0f : 26.0f), plateW, 14},
               mix_ > 0.5f ? kAccent : pro::kFaint, compact ? 8.5f : 10.5f, Align::Centre, true);
 }
 
 void PhaseAlignFace::paintHit(SkCanvas& c, const Rect& waves, const Rect& sum, bool compact)
 {
-    const int n = shape_.bins;
+    const int n = shape_.division == phase_.monitorDivision() ? shape_.bins : 0;
     pro::rounded(c, waves, 4, 0xFF0E1115);
     if (sum.w > 0) pro::rounded(c, sum, 4, 0xFF0E1115);
     if (n < 2)
     {
-        pro::text(c, "the last kick appears here", waves, pro::kFaint, compact ? 10.0f : 12.0f);
+        pro::text(c, "waiting for kick capture", waves, pro::kFaint, compact ? 10.0f : 12.0f);
         return;
+    }
+    const int steps = 16 / P::kDivisors[(size_t) shape_.division];
+    for (int tick = 1; tick < steps; ++tick)
+    {
+        const float x = waves.x + waves.w * (float) tick / (float) steps;
+        const auto grid = pro::stroke(tick % 4 == 0 ? pro::kDim : pro::kLine, 1.0f);
+        c.drawLine(x, waves.y, x, waves.y + waves.h, grid);
+        if (sum.w > 0) c.drawLine(x, sum.y, x, sum.y + sum.h, grid);
     }
     c.drawLine(waves.x, waves.y + waves.h * 0.5f, waves.x + waves.w, waves.y + waves.h * 0.5f, pro::stroke(0xFF1D2229, 1.0f));
     // Each trace scaled to be seen: a bass far below the kick would be a flat line otherwise.
@@ -301,6 +325,16 @@ void PhaseAlignFace::paintBack(SkCanvas& c, Layout layout)
         return;
     }
     pro::wordmark(c, "phase align", 24, 10, 28, kAccent, version);
+    pro::text(c, "WINDOW", {216, 8, 90, 24}, pro::kText, 12, Align::Centre, true);
+    pro::text(c, format("%.2f BPM", monitorTempo()), {216, 35, 90, 16}, kAccent, 10.5f, Align::Centre, true);
+    for (const auto& ctrl : controls())
+        if (ctrl.param == P::Monitor)
+        {
+            const int division = (int) ctrl.value;
+            const bool selected = division == phase_.monitorDivision();
+            pro::text(c, monitorCaption(division), {ctrl.r.x - 2, 35, ctrl.r.w + 4, 16},
+                      selected ? kAccent : pro::kDim, 10, Align::Centre, selected);
+        }
     // Verdict.
     pro::panel(c, {16, 64, 1068, 62});
     pro::rounded(c, {16, 64, 5, 62}, 2, verdictColour());

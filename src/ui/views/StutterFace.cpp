@@ -45,6 +45,7 @@ const char* const kModeTips[S::kModes] = {
 
 std::string beatsText(double beats)
 {
+    if (std::abs(beats - 1.0) < 0.01) return "1 beat";
     if (beats < 0.99) return format("%.2g beat", beats);
     return format(std::abs(beats - std::round(beats)) < 0.01 ? "%.0f beats" : "%.1f beats", beats);
 }
@@ -257,7 +258,7 @@ void StutterFace::build(Layout layout)
             chip.textSize = 12.5f;
         }
         addSegments({786, 342, 190, 32}, S::AutoFollow, {"Bars", "Voice"}, false, 4,
-                    "Follow: Bars = the preset sits on the song's bars. Voice = it starts when the voice comes in (always when the transport is stopped).");
+                    "Bars locks moves to the song grid. Voice restarts the cycle with a new phrase. When stopped, both follow the input.");
         auto& amount = addKnob({988, 334, 74, 78}, S::AutoAmount, "AMOUNT",
                                "Amount: how many of the preset's moves play. Light: the main ones. Wild: all of them (the dim blocks light up).");
         amount.small = true;
@@ -437,8 +438,25 @@ void StutterFace::paintDisplay(SkCanvas& c, const Rect& in, const Rect& out, boo
     }
     c.restore();
     pro::text(c, "OUTPUT", {out.x + 6, out.y + out.h - label - 6, 80, label + 4}, pro::kFaint, label, Align::Left, true);
-    if (! view_.engaged && ! compact)
-        pro::text(c, view_.autoOn ? "AUTO is on: the preset plays when the voice is there" : "hold the pad, play a MIDI note, or click AUTO and pick a preset",
+    if (view_.autoOn && ! view_.engaged)
+    {
+        const auto& preset = S::preset(view_.autoPreset);
+        std::string hint = "Waiting for input";
+        if (view_.autoPosition >= 0 && ! view_.autoResting)
+        {
+            double away = 0;
+            const int next = S::nextMove(preset, view_.autoPosition, S::tierFor(value(S::AutoAmount)), away);
+            if (next >= 0)
+                hint = std::string(preset.moves[(size_t) next].label) + " in " + beatsText(away);
+        }
+        const float size = compact ? 11.0f : 15.0f;
+        const float w = pro::textWidth(hint, size, true) + 20;
+        const Rect badge{out.x + (out.w - w) * 0.5f, out.y + out.h * 0.5f - 12, w, 24};
+        pro::rounded(c, badge, 5, 0xE60E1115);
+        pro::text(c, hint, badge, pro::kText, size, Align::Centre, true);
+    }
+    else if (! view_.engaged && ! compact)
+        pro::text(c, "Hold the pad, play a MIDI note, or click AUTO and pick a preset",
                   {out.x, out.y + out.h * 0.5f - 10, out.w, 20}, paint::withAlpha(pro::kDim, 170), 13.0f);
 }
 
@@ -527,8 +545,8 @@ void StutterFace::paintBack(SkCanvas& c, Layout layout)
     pro::text(c, "PRESET", {192, 325, 120, 15}, pro::kFaint, 9.5f, Align::Left, true);
     pro::text(c, "FOLLOW", {786, 325, 120, 15}, pro::kFaint, 9.5f, Align::Left, true);
     const bool followVoice = std::lround(value(S::AutoFollow)) == S::FollowVoice;
-    pro::text(c, followVoice ? "starts when the voice comes in" : "sits on the song's bars", {786, 380, 190, 18}, pro::kDim, 11, Align::Left);
-    pro::text(c, followVoice ? "(after a bar of silence)" : "(stopped: from the voice)", {786, 396, 190, 16}, pro::kFaint, 10, Align::Left);
+    pro::text(c, followVoice ? "Follow the vocal phrase" : "Locked to the song grid", {786, 380, 190, 18}, pro::kDim, 11, Align::Left);
+    pro::text(c, followVoice ? "Restart after a bar of silence" : "Late vocals join on the next 1/16", {786, 396, 190, 16}, pro::kFaint, 10, Align::Left);
     paintTimeline(c, timeline_, false);
 
     pro::panel(c, {198, 480, 444, 238});

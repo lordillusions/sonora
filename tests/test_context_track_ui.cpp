@@ -321,16 +321,19 @@ TEST_CASE("arrangement ruler: zoom on the numbers, resize over the loop brace ro
     MenuRig rig; rig.ctx.mainView = ui::MainView::Arrangement; rig.ctx.pixelsPerBeat = 20; rig.ctx.scrollBeats = 0;
     engine::Transport transport; transport.setLoop(true, 4, 8); transport.beginBlock();
     rig.ctx.transport = &transport; rig.root->layout();
-    // UI-68: without locators the brace row sits right under the numbers and the lanes start under it.
+    // UI-68: without locators the play strip sits right under the numbers.
     rig.song->locators.clear(); rig.root->layout();
     CHECK(! rig.arrangement->hasLocatorRow());
-    CHECK_NEAR(rig.arrangement->braceRowTop(), ui::ArrangementView::kScrubTop, 1e-6);
+    CHECK_NEAR(rig.arrangement->playRowTop(), ui::ArrangementView::kScrubTop, 1e-6);
     CHECK(rig.arrangement->rulerHeight() < rig.ctx.theme.metrics.arrangementRulerHeight);
-    CHECK(rig.arrangement->cursorAt(8 * 20, ui::ArrangementView::kScrubTop + 6) == ui::Cursor::ResizeHorizontal);
+    CHECK(rig.arrangement->cursorAt(8 * 20, rig.arrangement->braceRowTop() + 6) == ui::Cursor::ResizeHorizontal);
+    CHECK(rig.arrangement->cursorAt(8 * 20, rig.arrangement->playRowTop() + 5) == ui::Cursor::Scrub);
     CHECK(rig.arrangement->cursorAt(8 * 20, rig.arrangement->rulerHeight() + 4) == ui::Cursor::Default); // already a lane
-    // With a locator: the locator row first, the brace row right under it.
+    // With a locator: the locator row first, a dedicated play strip, then the brace.
     model::Locator locator; locator.id = 1; locator.time = 16; locator.name = "Drop";
     rig.song->locators.push_back(locator);
+    locator.id = 2; locator.time = 4; locator.name = "01 Home";
+    rig.song->locators.insert(rig.song->locators.begin(), locator);
     rig.arrangement->tick(); // a locator appearing re-lays the view out
     REQUIRE(rig.arrangement->hasLocatorRow());
     CHECK_NEAR(rig.arrangement->locatorRowTop(), ui::ArrangementView::kScrubTop, 1e-6);
@@ -349,6 +352,17 @@ TEST_CASE("arrangement ruler: zoom on the numbers, resize over the loop brace ro
     CHECK(rig.arrangement->cursorAt(8 * 20, 8) == ui::Cursor::Default); // the overview strip above it
     CHECK(rig.arrangement->cursorAt(20 * 20, y) == ui::Cursor::Scrub);  // the brace row outside the brace too
     CHECK(rig.arrangement->cursorAt(8 * 20, lanes) == ui::Cursor::Default);
+    // Same x as both the locator label and loop. Every pixel in the strip is playable.
+    CHECK(rig.arrangement->locatorAt(5 * 20, locatorRow) == 2);
+    for (float sy = rig.arrangement->playRowTop(); sy < rig.arrangement->braceRowTop(); ++sy)
+        CHECK(rig.arrangement->cursorAt(5 * 20, sy) == ui::Cursor::Scrub);
+    ui::MouseEvent play; play.x = 5 * 20; play.y = rig.arrangement->playRowTop() + 5;
+    rig.arrangement->mouseDown(play); transport.beginBlock();
+    CHECK(transport.isPlaying()); CHECK_NEAR(transport.positionBeats(), 5, 1e-9);
+    play.x = 7 * 20; rig.arrangement->mouseDrag(play); rig.arrangement->mouseUp(play); transport.beginBlock();
+    CHECK_NEAR(transport.positionBeats(), 7, 1e-9);
+    CHECK_NEAR(transport.loopStart(), 4, 1e-9); CHECK_NEAR(transport.loopLength(), 8, 1e-9);
+    CHECK(rig.ctx.selectedLocator == -1);
     // A click in the scrub area plays from there; once released, the lanes show the arrow again (it used to stay the speaker).
     ui::MouseEvent click; click.x = 20 * 20; click.y = locatorRow;
     rig.arrangement->mouseDown(click);

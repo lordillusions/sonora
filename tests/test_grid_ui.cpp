@@ -297,10 +297,9 @@ TEST_CASE("arrangement: clicking the ruler plays from that position (snapped), l
     const auto& m = ctx.theme.metrics;
     auto xAt = [&](double beat) { return origin.x + (float) ((beat - ctx.scrollBeats) * ctx.pixelsPerBeat); };
 
-    // the scrub area is the strip below the ruler's numbers (the numbers row zooms, UI-62); without locators it is the
-    // loop brace row (UI-68), so the brace is moved out of the way
-    transport.setLoop(false, 64, 8); transport.beginBlock();
-    const float scrubY = origin.y + ui::ArrangementView::kScrubTop + 6.0f;
+    // The play strip works directly above the loop.
+    transport.setLoop(false, 4, 8); transport.beginBlock();
+    const float scrubY = origin.y + arrangement->playRowTop() + 5.0f;
     root.dispatchMouseDown(mouseAt(xAt(8.1), scrubY)); // snaps to the 1/16 grid: 8.0
     root.dispatchMouseUp(mouseAt(xAt(8.1), scrubY));
     auto block = transport.beginBlock();
@@ -869,8 +868,8 @@ TEST_CASE("arrangement: double-clicking the ruler plays from that position as we
     auto* arrangement = findWidget<ui::ArrangementView>(root);
     REQUIRE(arrangement != nullptr);
     const auto origin = arrangement->boundsInRoot();
-    transport.setLoop(false, 64, 8); transport.beginBlock(); // the brace row is the scrub area without locators (UI-68)
-    const float y = origin.y + ui::ArrangementView::kScrubTop + 6.0f; // the scrub area, below the numbers (UI-62)
+    transport.setLoop(false, 8, 8); transport.beginBlock();
+    const float y = origin.y + arrangement->playRowTop() + 5.0f;
     const float x = origin.x + (float) (12.0 * ctx.pixelsPerBeat);
     root.dispatchMouseDown(mouseAt(x, y, 1));
     root.dispatchMouseUp(mouseAt(x, y, 1));
@@ -1127,9 +1126,10 @@ TEST_CASE("export dialog: opens with Shift+Cmd+R, edits range / options through 
     ctx.startExport = [&](const ui::ExportSettings& s) { started = s; ++starts; };
     ctx.cancelExport = [&] { ++cancels; };
     std::vector<std::string> shownLabels;
+    int choice = 2;
     ctx.showChoices = [&](const std::vector<std::string>& labels, const std::vector<bool>&, std::function<void(int)> pick) {
         shownLabels = labels;
-        pick(2); // always the third entry
+        pick(choice);
     };
     ui::MainLayout root(ctx);
     root.setBounds({0, 0, 1200, 760});
@@ -1166,6 +1166,30 @@ TEST_CASE("export dialog: opens with Shift+Cmd+R, edits range / options through 
     CHECK(ctx.exportSettings.normalize);
     draw();
 
+    choice = 3;
+    const float formatY = rowY + 5 * 28 + 14;
+    click(field, formatY);
+    REQUIRE(shownLabels.size() == 5);
+    CHECK(shownLabels[3] == "MP3");
+    CHECK(shownLabels[4] == "Ogg Vorbis");
+    CHECK(ctx.exportSettings.format == engine::ExportFormat::Mp3);
+    draw();
+    choice = 4;
+    click(field + 130, formatY);
+    CHECK(shownLabels[4] == "128 kbps CBR");
+    CHECK(ctx.exportSettings.mp3Kbps == 128);
+    click(field, formatY);
+    CHECK(ctx.exportSettings.format == engine::ExportFormat::Ogg);
+    draw();
+    choice = 8;
+    click(field + 130, formatY);
+    CHECK(shownLabels[8] == "~256 kbps VBR (Q8)");
+    CHECK(ctx.exportSettings.oggKbps == 256);
+    draw();
+    choice = 3;
+    click(field, formatY);
+    draw();
+
     // typing letters or shortcuts while the dialog is open must not leak to the app
     key('g', 0, true);
     CHECK(! ctx.exportSettings.mono);
@@ -1176,9 +1200,13 @@ TEST_CASE("export dialog: opens with Shift+Cmd+R, edits range / options through 
     CHECK_NEAR(started.startBar, 3.0, 1e-9);
     CHECK_NEAR(started.endBar, 9.0, 1e-9);
     CHECK(started.normalize);
+    CHECK(started.format == engine::ExportFormat::Mp3);
+    CHECK(started.bitrate() == 128);
 
     ctx.exportState.phase = ui::ExportState::Phase::Running;
-    ctx.exportState.progress = 0.3f;
+    ctx.exportState.progress = 0.735f;
+    ctx.exportState.message = "Bounce to New Track";
+    ctx.exportState.detail = "Rendering effect tail   5.6 s";
     root.layout();
     draw();
     click(panelX + 560 - 104 + 20, (760 - 170) / 2.0f + 170 - 36 + 12); // Cancel while rendering
@@ -1186,7 +1214,22 @@ TEST_CASE("export dialog: opens with Shift+Cmd+R, edits range / options through 
     CHECK(ctx.exportOpen); // stays open until the render has stopped
     key(0, juce::KeyPress::escapeKey);
     CHECK(cancels == 2);
+    ctx.exportState.cancelling = true;
+    ctx.exportState.progress = 1.0f;
+    ctx.openExportPanel(); // A real worker still owns this panel until it acknowledges cancellation.
+    CHECK(ctx.exportState.phase == ui::ExportState::Phase::Running);
+    CHECK(ctx.exportState.cancelling);
+    root.tickTree();
+    draw();
+    click(panelX + 560 - 104 + 20, (760 - 170) / 2.0f + 170 - 36 + 12);
+    key(0, juce::KeyPress::escapeKey);
+    CHECK(cancels == 2);
+    ctx.closeExportPanel();
+    CHECK(! ctx.exportOpen);
+    CHECK(! ctx.exportState.cancelling);
+    CHECK(ctx.exportState.phase == ui::ExportState::Phase::Idle);
 
+    ctx.openExportPanel();
     ctx.exportState.phase = ui::ExportState::Phase::Done;
     ctx.exportState.files = {"/tmp/Song.wav"};
     ctx.exportState.integratedLufs = -14.0f;
@@ -1196,6 +1239,28 @@ TEST_CASE("export dialog: opens with Shift+Cmd+R, edits range / options through 
     click(panelX + 560 - 104 + 20, (760 - 300) / 2.0f + 300 - 36 + 12); // Close
     CHECK(! ctx.exportOpen);
     CHECK(ctx.exportState.phase == ui::ExportState::Phase::Idle);
+
+    // A completed Master scan used to leave a hidden Running panel at 100%.
+    ctx.mastering = true;
+    ctx.exportState.phase = ui::ExportState::Phase::Running;
+    ctx.exportState.masterScan = true;
+    ctx.exportState.message = "Matching tone and loudness";
+    ctx.exportState.progress = 1.0f;
+    root.layout();
+    key('R', 'R', true, true);
+    REQUIRE(ctx.exportOpen);
+    CHECK(ctx.exportState.phase == ui::ExportState::Phase::Idle);
+    CHECK(! ctx.exportState.masterScan);
+    CHECK(ctx.exportState.message.empty());
+    CHECK(ctx.exportState.progress == 0.0f);
+    CHECK(ctx.exportSettings.format == engine::ExportFormat::Mp3);
+    root.layout();
+    draw();
+    click(panelX + 560 - 214 + 20, panelY + 370 - 36 + 12); // Cancel in Export Audio
+    CHECK(! ctx.exportOpen);
+    CHECK(ctx.mastering);
+    CHECK(cancels == 2);
+    CHECK(starts == 1);
 
     key('R', 'R', true, true);
     CHECK(ctx.exportOpen);
@@ -1690,7 +1755,7 @@ TEST_CASE("region drag UI: click Escape and no-op drag make no edits; Option cop
     RollRig rig; prepareRegionDrag(rig); selectRegion(rig);
     const auto grab = regionPoint(rig, 1.5, 0);
     rig.root->dispatchMouseDown(grab); rig.root->dispatchMouseUp(grab); CHECK(! rig.history.canUndo());
-    CHECK(! rig.ctx.arrangementSelection.active); // UI-89: a plain click inside the selection collapses it
+    CHECK(rig.ctx.arrangementSelection.wholeClip); // UI-89: collapse to the single clip
     selectRegion(rig);
     rig.root->dispatchMouseDown(grab); rig.root->dispatchMouseDrag(regionPoint(rig, 5.5, 0));
     REQUIRE(rig.root->dispatchKey({.keyCode = juce::KeyPress::escapeKey}));
@@ -1716,13 +1781,19 @@ TEST_CASE("selection UI (UI-89): a click inside a multi-track selection collapse
     CHECK(rig.ctx.arrangementSelection.active);
     rig.root->dispatchMouseUp(title);
     // Released without moving: only the clicked clip is selected (its title bar), nothing was edited.
-    CHECK(! rig.ctx.arrangementSelection.active);
+    const auto& range = rig.ctx.arrangementSelection;
+    CHECK(range.active && range.wholeClip);
+    CHECK(range.firstTrack == 1 && range.lastTrack == 1);
+    CHECK_NEAR(range.start, 6, 1e-9); CHECK_NEAR(range.end, 8, 1e-9);
     CHECK(rig.ctx.selectedClipUid == lateUid); CHECK(rig.ctx.selectedClipTrack == 1); CHECK(rig.ctx.selectedTrack == 1);
     CHECK(! rig.history.canUndo());
     // A clip body inside the selection: that clip, and the insert marker where it was clicked.
     selectRegion(rig);
     rig.root->dispatchMouseDown(regionPoint(rig, 2, 0)); rig.root->dispatchMouseUp(regionPoint(rig, 2, 0));
-    CHECK(! rig.ctx.arrangementSelection.active); CHECK(rig.ctx.selectedClipUid == firstUid);
+    CHECK(range.active && range.wholeClip); CHECK(rig.ctx.selectedClipUid == firstUid);
+    CHECK(range.firstTrack == 0 && range.lastTrack == 0);
+    CHECK_NEAR(range.start, 1, 1e-9); CHECK_NEAR(range.end, 3, 1e-9);
+    REQUIRE(rig.ctx.bounceSelection(0)); CHECK(! rig.ctx.bounceSelection(1));
     CHECK_NEAR(rig.ctx.arrangementCursor, 2, 1e-9);
     // Empty lane space inside the selection: a new insert marker on that track, no clip.
     selectRegion(rig);
@@ -1739,7 +1810,7 @@ TEST_CASE("selection UI (UI-89): a click inside a multi-track selection collapse
     selectRegion(rig);
     auto jitter = regionPoint(rig, 2, 1); jitter.x += 2;
     rig.root->dispatchMouseDown(regionPoint(rig, 2, 1)); rig.root->dispatchMouseDrag(jitter); rig.root->dispatchMouseUp(jitter);
-    CHECK(! rig.ctx.arrangementSelection.active); CHECK(! rig.history.canUndo());
+    CHECK(range.active && range.wholeClip); CHECK(! rig.history.canUndo());
     // A real drag still moves the whole selection and the selection follows it.
     selectRegion(rig);
     rig.root->dispatchMouseDown(regionPoint(rig, 1.5, 0, true));

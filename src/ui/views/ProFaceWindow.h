@@ -59,6 +59,7 @@ private:
 
     UiContext::WavetableKey key_;
     ProFace* face_ = nullptr;
+    Widget* eqEditor_ = nullptr;
     ProFace::Size size_{1000, 600};
     const void* builtSong_ = nullptr;
     const void* builtGraph_ = nullptr;

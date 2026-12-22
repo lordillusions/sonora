@@ -5,6 +5,8 @@
 #include "engine/SampleCache.h"
 #include "io/als/AlsReader.h"
 #include "devices/RackProcessor.h"
+#include "devices/native/Mastering.h"
+#include "devices/native/SonoraMaster.h"
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +15,23 @@
 
 namespace sonora::engine
 {
+
+void MasterTap::prepare(const std::vector<devices::DeviceProcessor*>& processors, int maxBlock)
+{
+    auto it = std::find_if(processors.begin(), processors.end(), [](auto* p) {
+        return dynamic_cast<devices::MasterEq*>(p) || dynamic_cast<devices::MasterBus*>(p)
+            || dynamic_cast<devices::MasterClipper*>(p) || dynamic_cast<devices::MasterLimiter*>(p)
+            || dynamic_cast<devices::SonoraMaster*>(p);
+    });
+    // With third-party mastering inserts only, compare the entire Main chain.
+    if (it == processors.end()) it = processors.begin();
+    first = it == processors.end() ? nullptr : *it;
+    int latency = 0;
+    for (; it != processors.end(); ++it) latency += std::max(0, (*it)->latencySamples());
+    delay.prepare(latency);
+    before.setSize(2, maxBlock);
+    before.clear();
+}
 
 void EngineGraph::prepare(double sampleRate, int maxBlockSize)
 {
@@ -76,6 +95,9 @@ void EngineGraph::computeDelayCompensation()
         inLatency[(size_t) mainNode] = std::max(inLatency[(size_t) mainNode], total[(size_t) idx]);
     }
     total[(size_t) mainNode] = inLatency[(size_t) mainNode] + ownLatency(nodes[(size_t) mainNode]);
+    std::vector<devices::DeviceProcessor*> chain;
+    for (const auto& d : nodes[(size_t) mainNode].devices) chain.push_back(d.get());
+    mastering.prepare(chain, preparedBlockSize);
 
     for (size_t i = 0; i < count; ++i)
         nodes[i].latency = total[i];

@@ -1,4 +1,5 @@
 #include "control/ControlInternal.h"
+#include "engine/ExportFormat.h"
 #include <algorithm>
 
 // AGT-7e: live actions. They change the running session (mixer, transport, launching, recording, save, plug-in scan,
@@ -165,13 +166,24 @@ juce::var projectSaveCopy(const juce::var& args)
 }
 juce::var exportAudio(const juce::var& args, const State& state)
 {
-    fields(args, {"destination", "target", "trackId", "startBeat", "endBeat", "format", "bitDepth", "normalize", "mono", "dither", "tailSeconds", "autoTail"});
+    fields(args, {"destination", "target", "trackId", "startBeat", "endBeat", "format", "bitDepth", "bitrateKbps", "normalize", "mono", "dither", "tailSeconds", "autoTail"});
     const auto target = string(args, "target", 8), format = string(args, "format", 8);
     if (target != "main" && target != "track" && target != "stems") throw std::runtime_error("target must be main, track or stems");
-    if (format != "wav" && format != "aiff" && format != "flac") throw std::runtime_error("format must be wav, aiff or flac");
-    const int depth = integer(args, "bitDepth", 16, 32);
-    if (depth != 16 && depth != 24 && depth != 32) throw std::runtime_error("bitDepth must be 16, 24 or 32");
-    if (depth == 32 && format != "wav") throw std::runtime_error("32-bit float export is WAV only");
+    const auto codec = engine::exportFormatFor(format.toStdString());
+    if (! codec) throw std::runtime_error("format must be wav, aiff, flac, mp3 or ogg");
+    if (engine::usesBitrate(*codec))
+    {
+        if (has(args, "bitDepth") || has(args, "dither")) throw std::runtime_error("MP3 and Ogg use bitrateKbps instead of bitDepth and dither");
+        if (engine::bitrateIndex(integer(args, "bitrateKbps", 64, 320)) < 0)
+            throw std::runtime_error("Unsupported bitrateKbps");
+    }
+    else
+    {
+        if (has(args, "bitrateKbps")) throw std::runtime_error("bitrateKbps applies to MP3 and Ogg only");
+        const int depth = integer(args, "bitDepth", 16, 32);
+        if (depth != 16 && depth != 24 && depth != 32) throw std::runtime_error("bitDepth must be 16, 24 or 32");
+        if (depth == 32 && format != "wav") throw std::runtime_error("32-bit float export is WAV only");
+    }
     const double start = number(args, "startBeat", 0, 1000000), end = number(args, "endBeat", 0, 1000000);
     if (end <= start) throw std::runtime_error("endBeat must be after startBeat");
     for (const char* flag : {"normalize", "mono", "dither", "autoTail"}) if (has(args, flag)) boolean(args, flag);

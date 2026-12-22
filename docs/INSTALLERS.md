@@ -12,6 +12,7 @@ tagged CI release builds and signs every update and writes the three feeds).
 | macOS arm64 | `Sonora-Hush-VST3-<v>.pkg` | `Sonora Hush.vst3` (resonance suppressor effect), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-14) |
 | macOS arm64 | `Sonora-Kickstract-VST3-<v>.pkg` | `Sonora Kickstract.vst3` (kick extractor effect), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-17) |
 | macOS arm64 | `Sonora-Stutter-VST3-<v>.pkg` | `Sonora Stutter.vst3` (vocal stutter / retrigger effect), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-18) |
+| macOS arm64 | `Sonora-Master-VST3-<v>.pkg` | `Sonora Master.vst3` (nine-module mastering chain), same folders | `packaging/macos/make_vst3_pkg.sh` (MAS-10) |
 | macOS arm64 | `Sonora-Phase-Align-VST3-<v>.pkg` | `Sonora Phase Align.vst3` (kick / bass phase aligner, sidechain input), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-21) |
 | macOS arm64 | `Sonora-Sweep-VST3-<v>.pkg` | `Sonora Sweep.vst3` (riser / downlifter instrument), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-19) |
 | macOS arm64 | `Sonora-Correlation-VST3-<v>.pkg` | `Sonora Correlation.vst3` (stereo correlation meter), same folders | `packaging/macos/make_vst3_pkg.sh` (PLG-24) |

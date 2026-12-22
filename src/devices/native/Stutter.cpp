@@ -403,14 +403,18 @@ void Stutter::prepare(double sampleRate, int)
 
 void Stutter::reset()
 {
-    for (auto& h : history_) std::fill(h.begin(), h.end(), 0.0f);
+    // readRecording clamps to this pass. Invalidate the ring without clearing 20 seconds on the audio thread.
+    transportPlaying_ = false;
+    noise_ = kSeed;
+    grainLogNext_.store(0, std::memory_order_relaxed);
+    anchor_ = windowStart_ = 0;
     written_ = 0;
     for (auto& g : grains_) g = {};
     engaged_ = false;
     engage_ = 0;
     head_ = 0;
     untilGrain_ = 0;
-    lastGridIndex_ = -1;
+    firstGrain_ = true;
     for (auto& ch : toneState_) ch[0] = ch[1] = 0;
     room_.clear();
     tube_.clear();
@@ -484,7 +488,7 @@ void Stutter::engage(int64_t at)
     anchor_ = at;
     windowStart_ = at - captureSamples();
     untilGrain_ = 0; // the first grain starts at once
-    lastGridIndex_ = -1;
+    firstGrain_ = true;
     grainParity_ = 0;
     const auto s = settings();
     const double rate = std::pow(2.0, (double) s.pitch / 12.0);
@@ -597,7 +601,8 @@ void Stutter::runAuto(int i, bool manual)
     const double samplesPerBeat = 1.0 / beatsPerSample;
     freeBeat_ += beatsPerSample;
     const bool playing = host_.playing;
-    const double clock = playing ? host_.beats + (double) i * beatsPerSample : freeBeat_;
+    // Tolerate floating point drift at exact beat boundaries across different host buffer sizes.
+    const double clock = playing ? host_.beats + (double) i * beatsPerSample + 1e-9 : freeBeat_;
     if (playing != clockPlaying_)
     {
         clockPlaying_ = playing;
@@ -641,13 +646,23 @@ void Stutter::runAuto(int i, bool manual)
         autoActive_ = false;
         autoStarted_ = false;
     }
-    // A move starts on its beat; a long one also starts late when the voice comes in with a beat or more of it left.
-    const bool late = ! fresh && move >= 0 && ! autoStarted_ && voiced_
-                      && (double) (p.moves[(size_t) move].at + p.moves[(size_t) move].length) - autoPosition_ >= 1.0;
+    // Bars: catch a late voice on the next sixteenth, never at an arbitrary detector sample.
+    // Voice and unclocked monitoring retain the immediate response on long moves.
+    bool late = false;
+    if (! fresh && move >= 0 && ! autoStarted_ && voiced_)
+    {
+        const auto& m = p.moves[(size_t) move];
+        const double remaining = (double) (m.at + m.length) - autoPosition_;
+        late = playing && follow == FollowBars
+            ? remaining >= 0.25 - beatsPerSample && std::floor(clock * 4) > std::floor((clock - beatsPerSample) * 4)
+            : remaining >= 1.0;
+    }
     if (fresh || late)
     {
         if (move >= 0 && ! manual && voiceNear)
         {
+            // The same move has the same scatter even when earlier moves were skipped.
+            noise_ = kSeed ^ ((uint32_t) key * 0x85ebca6bu);
             autoStarted_ = true;
             const auto& m = p.moves[(size_t) move];
             autoActive_ = true;
@@ -713,6 +728,13 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
     float* left = buffer.getWritePointer(0);
     float* right = channels > 1 ? buffer.getWritePointer(1) : nullptr;
 
+    const double beatsPerSample = std::clamp(host_.tempo, 20.0, 999.0) / 60.0 / sampleRate_;
+    // A play start, seek or loop wrap begins a new take. Ignore sub-sample host rounding.
+    if (host_.playing && (! transportPlaying_ || std::abs(host_.beats - expectedBeat_) > 1.5 * beatsPerSample))
+        reset();
+    transportPlaying_ = host_.playing;
+    expectedBeat_ = host_.beats + (double) n * beatsPerSample;
+
     const int paramMode = std::clamp((int) std::lround(value(ModeParam)), 0, kModes - 1);
     const bool hold = value(Hold) > 0.5f;
     const int pressed = pressed_.load(std::memory_order_relaxed);
@@ -720,17 +742,14 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
     lastPressed_ = pressed;
     const float mix = value(Mix);
     const float level = juce::Decibels::decibelsToGain(value(Output));
-    const double beatsPerSample = std::clamp(host_.tempo, 20.0, 999.0) / 60.0 / sampleRate_;
     const bool autoOn = value(Auto) > 0.5f;
     const float engageStep = (float) (1.0 / (0.012 * sampleRate_));
 
-    Settings s = settings();
-    int settingsMode = engaged_ ? playingMode_ : paramMode;
+    Settings s = autoActive_ ? rampSettings_ : settings();
     auto refresh = [&](int mode) {
         modeShown_.store(mode, std::memory_order_relaxed);
         engagedShown_.store(true, std::memory_order_relaxed);
         s = settings();
-        settingsMode = mode;
     };
     float toneA1 = 0, toneA2 = 0, toneA3 = 0;
     int toneKind = 0; // 0 none, 1 low-pass, 2 high-pass
@@ -752,6 +771,7 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
     {
         for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
         {
+            if ((*midiIt).numBytes > 3) continue; // ignore SysEx without allocating on the audio thread
             const auto m = (*midiIt).getMessage();
             if (m.isNoteOn())
             {
@@ -800,6 +820,11 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
             playingMode_ = wantMode;
             refresh(wantMode);
             setTone();
+            if (autoNew)
+            {
+                rampSettings_ = s;
+                rampStart_ = written_;
+            }
             mixScale_ = autoNew ? autoMix_ : 1.0f;
             engage(autoNew ? autoAnchor_ : written_);
         }
@@ -813,17 +838,14 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
         {
             engaged_ = false;
             engagedShown_.store(false, std::memory_order_relaxed);
-        }
-        midiFresh_ = false;
-        if (engaged_ && autoActive_ && ! manual && (i & 31) == 0) // a move's ramps (Motion, Pitch, Speed, Tone)
-        {
             s = settings();
             setTone();
         }
-        if (! engaged_ && settingsMode != paramMode) // idle: the face shows the selected mode's settings
+        midiFresh_ = false;
+        // Advance ramps from the move start, carrying the last value across callback boundaries.
+        if (autoActive_ && ! autoNew && ((written_ - rampStart_) & 31) == 0)
         {
-            settingsMode = paramMode;
-            s = settings();
+            s = rampSettings_ = settings();
             setTone();
         }
 
@@ -848,9 +870,10 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
             if (s.everyBeats > 0 && host_.playing)
             {
                 const double beat = host_.beats + (double) i * beatsPerSample;
-                const double index = std::floor(beat / s.everyBeats + 1e-9);
-                fire = lastGridIndex_ < 0 || std::abs(index - lastGridIndex_) > 0.5; // the first grain at once, then on the grid
-                lastGridIndex_ = index;
+                // Compare both samples on the current grid. Changing divisions during a ramp
+                // must not itself count as crossing a line.
+                fire = firstGrain_ || std::floor(beat / s.everyBeats + 1e-9)
+                                      > std::floor((beat - beatsPerSample) / s.everyBeats + 1e-9);
             }
             else
             {
@@ -863,7 +886,11 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
                     if (untilGrain_ < 1.0) untilGrain_ = every;
                 }
             }
-            if (fire) spawnGrain(s, written_);
+            if (fire)
+            {
+                firstGrain_ = false;
+                spawnGrain(s, written_);
+            }
         }
 
         // ---- the grains
@@ -918,7 +945,7 @@ void Stutter::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
         const float dryGain = 1.0f - mix * mixScale_ * engage_;
         const float outL = inL * dryGain + (wetL * engage_ + roomL) * level;
         const float outR = inR * dryGain + (wetR * engage_ + roomR) * level;
-        left[i] = outL;
+        left[i] = right != nullptr ? outL : 0.5f * (outL + outR);
         if (right != nullptr) right[i] = outR;
         peak = std::max(peak, std::max(std::abs(outL), std::abs(outR)));
         publishBins(inL, inR, outL, outR);

@@ -297,6 +297,7 @@ bool RootWidget::dispatchFileDrop(MouseEvent e, const std::vector<std::string>& 
 
 void RootWidget::dispatchMouseMove(MouseEvent e)
 {
+    hoverX_ = e.x; hoverY_ = e.y;
     float lx = 0, ly = 0;
     auto* w = findAt(e.x, e.y, lx, ly);
     if (! isAlive(hovered_))
@@ -542,9 +543,10 @@ void RootWidget::paintOverChildren(SkCanvas& canvas, const Theme& theme)
     }
     if (hoverTicks_ >= 15 && isAlive(hovered_) && ! hovered_->tooltip.empty() && ! captured_ && ! ctx_.browserDrag)
     {
-        const auto anchor = hovered_->boundsInRoot();
+        auto anchor = hovered_->boundsInRoot();
+        if (anchor.w > 400) anchor = {hoverX_, hoverY_ + 10, 0, 0};
         const float w = std::min(width(), std::max(80.0f, (float) hovered_->tooltip.size() * theme.metrics.fontSize * 0.55f + 12));
-        const Rect tip{std::clamp(anchor.right() - w, 0.0f, std::max(0.0f, width() - w)),
+        const Rect tip{std::clamp(anchor.w <= 0 ? anchor.x - w * .5f : anchor.right() - w, 0.0f, std::max(0.0f, width() - w)),
                        std::min(height() - 20, anchor.bottom() + 5), w, 18};
         paint::fill(canvas, tip, theme.color("ControlTextBack"));
         paint::stroke(canvas, tip, theme.color("ControlContrastFrame"));

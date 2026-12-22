@@ -144,8 +144,11 @@ TopBar::TopBar()
     };
 
     browserToggle_ = add<IconButton>(IconButton::Icon::Browser);
-    browserToggle_->isOn = [this] { return ctx().browserVisible; };
-    browserToggle_->onClick = [this] { ctx().browserVisible = ! ctx().browserVisible; };
+    browserToggle_->isOn = [this] { return ctx().browserVisible && ! ctx().mastering; };
+    browserToggle_->onClick = [this] {
+        if (ctx().mastering) { ctx().browserVisible = true; ctx().toggleMastering(); }
+        else ctx().browserVisible = ! ctx().browserVisible;
+    };
 
     // ---- Live's tools
     overdub_ = add<IconButton>(IconButton::Icon::Overdub);
@@ -217,6 +220,29 @@ TopBar::TopBar()
     dj_->tooltip = "DJ Mode  /  Two decks, recommendations and Auto Mix";
     dj_->isOn = [this] { return ctx().djVisible; };
     dj_->onClick = [this] { if (ctx().toggleDj) ctx().toggleDj(); };
+    master_ = add<ModeButton>("Master", 0xffffbf77);
+    master_->tooltip = "Mastering View  /  Tone groups, reference and delivery";
+    master_->isOn = [this] { return ctx().mastering; };
+    master_->onClick = [this] { if (ctx().toggleMastering) ctx().toggleMastering(); };
+
+    play_->tooltip = "Play  /  Space";
+    record_->tooltip = "Record into the Arrangement";
+    loop_->tooltip = "Loop the selected range";
+    metronome_->tooltip = "Turn the metronome on or off";
+    countIn_->tooltip = "Count-in before recording  /  Off, 1, 2 or 4 bars";
+    punchIn_->tooltip = "Start recording at the beginning of the loop";
+    punchOut_->tooltip = "Stop recording at the end of the loop";
+    overdub_->tooltip = "MIDI overdub  /  Merge notes into existing clips";
+    automationArm_->tooltip = "Arm automation for recording";
+    automationWrite_->tooltip = "Write automation as you move controls";
+    reEnable_->tooltip = "Restore overridden automation";
+    capture_->tooltip = "Capture recent MIDI or armed audio input";
+    sessionRecord_->tooltip = "Record into Session clips";
+    drawMode_->tooltip = "Draw notes and envelopes  /  B";
+    keyboard_->tooltip = "Play MIDI notes on the computer keyboard";
+    keyMap_->tooltip = "Map computer keys to Session clips";
+    midiHit_->tooltip = "MIDI mapping  /  Assign a controller";
+    collab_->tooltip = "Share this project or join a session";
 }
 
 void TopBar::pressKey(char letter)
@@ -240,6 +266,8 @@ void TopBar::layout()
     Rect r{m.outerMargin, 6, width() - 2 * m.outerMargin - 54, 18};
     const float h = r.h;
     for (auto& child : children()) child->visible = ! ctx().djVisible;
+    browserToggle_->tooltip = ctx().mastering ? "Return to the studio and open the browser" : "Show or hide the browser";
+    stop_->tooltip = ctx().djVisible ? "Stop both decks" : "Stop  /  Click again to return to the start";
     using K = midi::ControlTarget::Kind;
     if (ctx().djVisible)
     {
@@ -260,9 +288,13 @@ void TopBar::layout()
     play_->midiTarget = midi::ControlTarget{K::TransportPlay, 0, 0, 0, {}};
     stop_->midiTarget = midi::ControlTarget{K::TransportStop, 0, 0, 0, {}};
     // Narrow windows drop the least important items (tap tempo, count-in, CPU/MIDI readouts, then the tool groups).
-    const bool compact = width() < 1160;
-    const bool tight = width() < 1060;
-    const float boxW = tight ? 64.0f : 78.0f;
+    lastCollabWidth_ = collab_->preferredWidth();
+    const float room = r.w - lastCollabWidth_ + 52;
+    const bool roomy = room >= 1410;
+    const bool compact = room < 1220;
+    const bool tight = room < 1012;
+    const bool narrow = room < 829;
+    const float boxW = narrow ? 54.f : roomy ? 78.f : 64.f;
     browserToggle_->setBounds(r.removeFromLeft(26));
     r.removeFromLeft(10);
     tapBox_ = compact ? Rect{} : r.removeFromLeft(36);
@@ -277,7 +309,7 @@ void TopBar::layout()
     countIn_->visible = ! compact;
     if (! compact)
         countIn_->setBounds(r.removeFromLeft(78));
-    scale_->visible = width() >= 1260;
+    scale_->visible = room >= 1358;
     scaleRootBox_ = scaleModeBox_ = {};
     if (scale_->visible)
     {
@@ -302,8 +334,9 @@ void TopBar::layout()
         dj_->setBounds(r.removeFromRight(27)); r.removeFromRight(2);
         assistant_->setBounds(r.removeFromRight(27)); r.removeFromRight(6);
     }
-    lastCollabWidth_ = collab_->preferredWidth();
-    collab_->setBounds(r.removeFromRight(lastCollabWidth_));
+    master_->setBounds(r.removeFromRight(49)); r.removeFromRight(4);
+    collab_->visible = ! narrow;
+    if (! narrow) collab_->setBounds(r.removeFromRight(lastCollabWidth_));
     r.removeFromRight(10);
     // draw mode | computer keyboard | key map (Live puts them right of the loop group)
     drawMode_->visible = keyboard_->visible = keyMap_->visible = ! tight;
@@ -327,10 +360,10 @@ void TopBar::layout()
     r.removeFromRight(2);
     loopStartBox_ = r.removeFromRight(boxW);
 
-    // Transport + the five tools (+, automation arm, re-enable, capture, session record) between the left controls and the loop group.
-    const float tw = 24, toolW = 22;
-    const int tools = tight ? 2 : 5;
-    const float positionW = tight ? 76.0f : 88.0f;
+    // Keep space for every visible transport tool, including automation write.
+    const float tw = 24, toolW = roomy ? 22.f : 20.f;
+    const int tools = tight ? 2 : 6;
+    const float positionW = roomy ? 88.f : 76.f;
     const float centreW = positionW + 10 + 3 * (tw + 4) + 8 + (float) tools * (toolW + 3);
     const float left = r.x + 6, right = std::max(left, r.right() - centreW - 6);
     Rect centre{std::clamp(localBounds().centreX() - centreW * 0.5f, left, right), r.y, centreW, h};
@@ -478,6 +511,21 @@ void TopBar::mouseUp(const MouseEvent&)
         && std::abs(x.transport->tempo() - x.song->tempo) > 1e-9)
         x.applyEdit(model::setTempo(*x.song, x.transport->tempo()));
     draggedTempo_ = false;
+}
+
+void TopBar::mouseMove(const MouseEvent& e)
+{
+    const auto hit = [&](Rect r) { return r.contains(e.x, e.y); };
+    const std::string next = hit(cpuBox_) ? (ctx().djVisible ? "Audio CPU load" : "CPU load  /  Open performance details")
+        : hit(positionBox_) ? (ctx().djVisible ? "Active DJ deck" : "Song position in bars, beats and sixteenths")
+        : ctx().djVisible ? ""
+        : hit(tapBox_) ? "Tap in time to set the tempo"
+        : hit(tempoBox_) ? "Tempo  /  Drag or double-click to type BPM"
+        : hit(sigBox_) ? "Time signature  /  Drag or double-click to edit"
+        : hit(scaleRootBox_) ? "Scale root note" : hit(scaleModeBox_) ? "Scale type"
+        : hit(loopStartBox_) ? "Loop start  /  Drag bars, beats or sixteenths"
+        : hit(loopLenBox_) ? "Loop length  /  Drag bars, beats or sixteenths" : "";
+    if (next != tooltip) { tooltip = next; repaint(); }
 }
 
 void TopBar::mouseDown(const MouseEvent& e)

@@ -9,6 +9,7 @@
 //  - Before a new graph is installed, plugin windows are closed and views are told via
 //    UiContext::modelChanged so nothing points into the old graph.
 
+#include "app/AudioOutputWatch.h"
 #include "app/FreezeRecorder.h"
 #include "collab/CollabSession.h"
 #include "collab/Net.h"
@@ -72,7 +73,7 @@ public:
     void enableAllMidiInputs();
 
     // ---- editing (UI-3 / UI-10 / ALS-10)
-    control::ApplyResult applyEdit(model::EditCommand cmd);
+    control::ApplyResult applyEdit(model::EditCommand cmd, bool modelAlreadyCaptured = false);
     control::ControlService& control() { return *control_; }
     control::ApplyResult enableLocalControl(bool enabled);
     bool localControlEnabled() const { return controlEndpoint_.enabled(); }
@@ -229,9 +230,16 @@ private:
     void rememberSet();
     // `offer`, when set with an error, replaces the failure panel: the job closes and offer() runs (e.g. a prompt
     // suggesting a shorter range that would succeed).
-    struct MediaEditResult { model::EditCommand edit; std::string error; int selectTrack = -1; std::function<void()> offer; };
+    struct MediaEditResult
+    {
+        model::EditCommand edit;
+        std::string error;
+        int selectTrack = -1;
+        std::function<void()> offer;
+        juce::File bounceFolder; // disposable until the edit commits
+    };
     void runMediaEdit(std::string label, bool offline,
-                      std::function<MediaEditResult(const model::Song&)> worker);
+                      std::function<MediaEditResult(const model::Song&)> worker, bool masterScan = false);
     void beginExport(engine::ExportOptions options);
     void finishExport(const engine::ExportResult& result);
     void loadExportSettings();
@@ -249,6 +257,7 @@ private:
     // COM-4: when prepareForRestart resolved unsaved changes for the update's quit (ms counter, 0 = never). Honoured for
     // one minute only, so a relaunch that never happens cannot skip the save prompt of a later, ordinary quit.
     juce::uint32 restartApprovedAt_ = 0;
+    engine::ExportActivity exportActivity_;
     std::atomic<float> exportProgress_{0.0f};
     std::atomic<bool> exportCancel_{false};
     std::unique_ptr<juce::FileChooser> exportChooser_;
@@ -429,6 +438,9 @@ private:
     void updateCpuView();
     uint32_t lastOverruns_ = 0;
     double overloadUntilMs_ = 0;
+    AudioOutputWatch outputs_;
+    int outputPoll_ = 0;
+    void pollAudioOutputs(bool init);
     int xrunBase_ = 0;
     void finishRecording();
     bool writeSet(const juce::File& destination, const io::AlsSaveOptions& options);

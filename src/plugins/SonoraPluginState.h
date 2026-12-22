@@ -15,7 +15,7 @@
 namespace sonora::devices { class CurveLfo; class Kickstract; class MidiGenerator; class NativeDevice; class Stutter; }
 namespace sonora::plugins
 {
-enum class SonoraPlugin { None, Prism, CurveLfo, Hush, Kickstract, Stutter, PhaseAlign, Sweep, Correlation, Phrase, Seraph };
+enum class SonoraPlugin { None, Prism, CurveLfo, Hush, Kickstract, Stutter, PhaseAlign, Sweep, Correlation, Phrase, Seraph, Master };
 
 // Which Sonora VST3 this plug-in reference is, by class id only.
 SonoraPlugin sonoraPluginFor(const model::PluginInfo& info, model::DeviceKind kind);

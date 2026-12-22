@@ -93,6 +93,15 @@ endif()
 # ------------------------------------------------------------------ engine
 add_library(sonora_engine STATIC
     dsp/Loudness.cpp
+    dsp/master/Clarity.cpp
+    dsp/master/Dynamics.cpp
+    dsp/master/Equalizer.cpp
+    dsp/master/Exciter.cpp
+    dsp/master/Imager.cpp
+    dsp/master/Impact.cpp
+    dsp/master/LowEndFocus.cpp
+    dsp/master/Maximizer.cpp
+    dsp/master/Stabilizer.cpp
     dsp/Analyzers.cpp
     dsp/SoundFeatures.cpp
     engine/SoundSimilarity.cpp
@@ -105,6 +114,9 @@ add_library(sonora_engine STATIC
     engine/AudioToMidi.cpp
     engine/TempoAnalysis.cpp
     engine/DjMixer.cpp
+    engine/MasterReference.cpp
+    engine/MasterScan.cpp
+    engine/MixCheck.cpp
     engine/DjEffects.cpp
     engine/ResynthAnalysis.cpp
     engine/ResynthEdits.cpp
@@ -173,6 +185,11 @@ add_library(sonora_engine STATIC
     devices/native/SeraphPresets.cpp
     devices/native/Compressor.cpp
     devices/native/Limiter.cpp
+    devices/native/AnalogEffects.cpp
+    devices/native/Mastering.cpp
+    devices/native/SonoraMaster.cpp
+    devices/native/SonoraMasterPresets.cpp
+    devices/native/SonoraMasterAssist.cpp
     devices/native/Bands.cpp
     devices/native/ChannelEq.cpp
     devices/native/Delay.cpp
@@ -206,7 +223,7 @@ add_library(sonora_engine STATIC
     midi/MappingStore.cpp
     midi/MidiClockOut.cpp
 )
-target_link_libraries(sonora_engine PUBLIC sonora_core sonora::zstd)
+target_link_libraries(sonora_engine PUBLIC sonora_core sonora::zstd PRIVATE sonora_lame)
 
 # DEV-18c / ENG-14d: everything that runs per sample on the audio thread is optimized in the default Debug app too.
 # At -O0 the native devices alone (12 Reverbs, piano racks) overran a 512-sample callback on a real 47-track set
@@ -296,6 +313,8 @@ add_library(sonora_ui STATIC
     ui/views/BrowserPanel.cpp
     ui/views/SessionView.cpp
     ui/views/DjView.cpp
+    ui/views/MasteringView.cpp
+    ui/views/MasteringFaces.cpp
     ui/views/InputControls.cpp
     ui/views/AutomationEditor.cpp
     ui/views/ArrangementView.cpp
@@ -325,6 +344,9 @@ add_library(sonora_ui STATIC
     ui/views/StutterFace.cpp
     ui/views/PhaseAlignFace.cpp
     ui/views/CorrelationFace.cpp
+    ui/views/SonoraMasterFace.cpp
+    ui/MasterPresetMenu.cpp
+    ui/MasterAssistJob.cpp
     ui/views/SeraphFace.cpp
     ui/views/SweepFace.cpp
     ui/views/PhraseFace.cpp
@@ -405,6 +427,7 @@ function(sonora_add_native_vst3 target)
             juce::juce_gui_extra
             sonora::skia
             sonora::zstd
+            sonora_lame
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
@@ -431,6 +454,7 @@ option(SONORA_BUILD_CURVE_LFO_VST3 "Build Sonora Curve LFO as a VST3 effect" ${A
 option(SONORA_BUILD_HUSH_VST3 "Build Sonora Hush (resonance suppressor) as a VST3 effect" ${APPLE})
 option(SONORA_BUILD_KICKSTRACT_VST3 "Build Sonora Kickstract (kick extractor) as a VST3 effect" ${APPLE})
 option(SONORA_BUILD_STUTTER_VST3 "Build Sonora Stutter (vocal stutter / retrigger) as a VST3 effect" ${APPLE})
+option(SONORA_BUILD_MASTER_VST3 "Build Sonora Master (mastering suite) as a VST3 effect" ${APPLE})
 option(SONORA_BUILD_PHASE_ALIGN_VST3 "Build Sonora Phase Align (kick / bass phase aligner) as a VST3 effect" ${APPLE})
 option(SONORA_BUILD_SWEEP_VST3 "Build Sonora Sweep (risers / downlifters) as a VST3 instrument" ${APPLE})
 option(SONORA_BUILD_CORRELATION_VST3 "Build Sonora Correlation (stereo correlation meter) as a VST3 effect" ${APPLE})
@@ -438,7 +462,8 @@ option(SONORA_BUILD_SERAPH_VST3 "Build Sonora Seraph (choir) as a VST3 instrumen
 option(SONORA_BUILD_PHRASE_VST3 "Build Sonora Phrase (melody generator) as a VST3 instrument that sends MIDI" ${APPLE})
 if (APPLE AND (SONORA_BUILD_PRISM_VST3 OR SONORA_BUILD_CURVE_LFO_VST3 OR SONORA_BUILD_HUSH_VST3 OR SONORA_BUILD_KICKSTRACT_VST3
                OR SONORA_BUILD_STUTTER_VST3 OR SONORA_BUILD_PHASE_ALIGN_VST3 OR SONORA_BUILD_SWEEP_VST3
-               OR SONORA_BUILD_CORRELATION_VST3 OR SONORA_BUILD_PHRASE_VST3 OR SONORA_BUILD_SERAPH_VST3))
+               OR SONORA_BUILD_CORRELATION_VST3 OR SONORA_BUILD_PHRASE_VST3 OR SONORA_BUILD_SERAPH_VST3
+               OR SONORA_BUILD_MASTER_VST3))
     set_property(SOURCE gfx/MetalLayerView.mm APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc) # not JUCE's own .mm files
 endif()
 if (SONORA_BUILD_PRISM_VST3)
@@ -496,6 +521,17 @@ if (SONORA_BUILD_STUTTER_VST3) # PLG-18
         NEEDS_MIDI_INPUT TRUE
         VST3_CATEGORIES Fx Delay
         SOURCES plugin/StutterPlugin.cpp plugin/StutterPluginEditor.cpp)
+endif()
+if (SONORA_BUILD_MASTER_VST3) # MAS-10
+    sonora_add_native_vst3(SonoraMaster
+        METAL_VIEW SonoraMasterMetalView
+        PRODUCT_NAME "Sonora Master"
+        BUNDLE_ID "org.sonora.master"
+        PLUGIN_CODE SnMs
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        VST3_CATEGORIES Fx Mastering
+        SOURCES plugin/SonoraMasterPlugin.cpp plugin/SonoraMasterPluginEditor.cpp)
 endif()
 if (SONORA_BUILD_PHASE_ALIGN_VST3) # PLG-21
     sonora_add_native_vst3(SonoraPhaseAlign

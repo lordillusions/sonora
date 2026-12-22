@@ -4,14 +4,14 @@ Record audio, program MIDI and mix a track in a free, open-source studio for mac
 
 ## Download
 
-Latest version: **0.1.72**
+Latest version: **0.1.96**
 
 | Platform | Installer |
 | --- | --- |
-| macOS 13 or later · Apple silicon | [Download for Mac (.dmg)](https://github.com/lordillusions/sonora/releases/download/v0.1.72/Sonora-0.1.72.dmg) |
-| Windows 10 or 11 · x64 | [Download for Windows (.exe)](https://github.com/lordillusions/sonora/releases/download/v0.1.72/Sonora-0.1.72-windows-x64-setup.exe) |
-| Debian / Ubuntu · x64 | [Download the Debian package (.deb)](https://github.com/lordillusions/sonora/releases/download/v0.1.72/sonora_0.1.72_amd64.deb) |
-| Other Linux distributions · x64 | [Download the AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.72/Sonora-0.1.72-x86_64.AppImage) |
+| macOS 13 or later · Apple silicon | [Download for Mac (.dmg)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96.dmg) |
+| Windows 10 or 11 · x64 | [Download for Windows (.exe)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96-windows-x64-setup.exe) |
+| Debian / Ubuntu · x64 | [Download the Debian package (.deb)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/sonora_0.1.96_amd64.deb) |
+| Other Linux distributions · x64 | [Download the AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96-x86_64.AppImage) |
 
 [Installation and first launch](https://sonoradaw.com/download.html#first-launch) · [Release notes, checksums and previous versions](https://github.com/lordillusions/sonora/releases)
 
@@ -23,10 +23,11 @@ One kick and three short bass notes make the rolling pattern. Follow the notes i
 
 ## Free instruments and effects
 
-All ten run inside Sonora DAW. Each link opens a sound demo in English or Brazilian Portuguese and the standalone VST3 installer for Apple silicon Macs.
+All eleven run inside Sonora DAW and are available as individual VST3 installers for Apple silicon Macs.
 
 | Plug-in | Listen for |
 | --- | --- |
+| [Master](https://sonoradaw.com/download.html#master) | Nine mastering modules with assisted settings, multiband processing and a final ceiling. |
 | [Phase Align](https://sonoradaw.com/download.html#phase-align) | A controlled bass-polarity test on Straight Drop, before and after native phase alignment against the kick. |
 | [Kickstract](https://sonoradaw.com/download.html#kickstract) | The extracted kick and delta from two bars of “Yellow” by Morten Granau & Phaxe, using factory settings. |
 | [Stutter](https://sonoradaw.com/download.html#stutter) | A solo vocal retriggered in eighths and sixteenths, with the dry phrase for comparison. |
@@ -40,6 +41,7 @@ All ten run inside Sonora DAW. Each link opens a sound demo in English or Brazil
 
 ## Inside the studio
 
+- Export the mix, one track or separate stems as WAV, AIFF, FLAC, MP3 or Ogg Vorbis.
 - Record and edit audio and MIDI, warp clips to the project tempo, draw automation and mix through racks, groups and returns.
 - Open and save Ableton Live 12 sets. See which devices and plug-in formats transfer in the [compatibility guide](https://sonoradaw.com/compatibility.html).
 - Play built-in instruments including Prism and Resynth, host VST3, VST2 and macOS Audio Units, and map a MIDI controller.
@@ -81,6 +83,8 @@ Sonora is licensed under the GNU Affero General Public License v3.0 or later (se
 with JUCE under its AGPL option. VST2 hosting uses FST (git.iem.at/zmoelnig/FST, GPL-3.0-or-later), interface headers
 written without Steinberg's SDK. VST is a trademark of Steinberg Media Technologies GmbH. Updates use Sparkle (macOS)
 and WinSparkle (Windows), both MIT-licensed, and Monocypher (CC0 / BSD-2-Clause) to check signatures on Linux.
+MP3 export uses [LAME](https://lame.sourceforge.io/) 3.100 (LGPL). CMake builds the encoder from pinned source.
+The app includes its license in Resources/LAME-COPYING.txt.
 
 The optional Seraph Voices sample pack (downloaded only when you ask, from the Browser's Packs) holds a selection of
 recordings from "VocalSet: A Singing Voice Dataset" by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo

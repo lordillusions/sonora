@@ -4,8 +4,11 @@
 #include "core/TimeUtils.h"
 #include "dsp/Loudness.h"
 
+#include <lame.h>
+
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 
 namespace sonora::engine
@@ -13,6 +16,64 @@ namespace sonora::engine
 
 namespace
 {
+constexpr int blockFrames = 16384;
+
+// JUCE owns the stream until the writer has emitted its last pages. Vorbis
+// does not propagate output errors, so check the stream after the final flush.
+class ExportOutputStream final : public juce::FileOutputStream
+{
+public:
+    ExportOutputStream(const juce::File& file, bool& failed) : juce::FileOutputStream(file), failed_(failed) {}
+    ~ExportOutputStream() override
+    {
+        flush();
+        if (getStatus().failed())
+            failed_ = true;
+    }
+
+private:
+    bool& failed_;
+};
+
+class Mp3Encoder
+{
+public:
+    bool open(int sampleRate, int channels, int kbps)
+    {
+        auto* h = handle_.get();
+        if (h == nullptr)
+            return false;
+
+        // Lock MPEG-1 rates even for low bitrates. LAME resamples higher device rates internally.
+        const int rate = sampleRate == 32000 ? 32000 : sampleRate % 11025 == 0 ? 44100 : 48000;
+        lame_set_write_id3tag_automatic(h, 0);
+        return lame_set_in_samplerate(h, sampleRate) == 0 && lame_set_out_samplerate(h, rate) == 0
+            && lame_set_num_channels(h, channels) == 0 && lame_set_mode(h, channels == 1 ? MONO : JOINT_STEREO) == 0
+            && lame_set_VBR(h, vbr_off) == 0 && lame_set_brate(h, kbps) == 0 && lame_set_quality(h, 2) == 0
+            && lame_set_bWriteVbrTag(h, 1) == 0 && lame_init_params(h) == 0 && lame_get_brate(h) == kbps;
+    }
+
+    bool write(juce::OutputStream& out, const float* left, const float* right, int frames)
+    {
+        const int bytes = lame_encode_buffer_ieee_float(handle_.get(), left, right, frames, buffer_.data(), (int) buffer_.size());
+        return bytes >= 0 && (bytes == 0 || out.write(buffer_.data(), (size_t) bytes));
+    }
+
+    bool finish(juce::OutputStream& out)
+    {
+        const int bytes = lame_encode_flush(handle_.get(), buffer_.data(), (int) buffer_.size());
+        if (bytes < 0 || (bytes > 0 && ! out.write(buffer_.data(), (size_t) bytes)))
+            return false;
+        // Replace the reserved first frame with the final Info tag (length, encoder delay and padding).
+        const auto tagSize = lame_get_lametag_frame(handle_.get(), buffer_.data(), buffer_.size());
+        return tagSize > 0 && tagSize <= buffer_.size() && out.setPosition(0) && out.write(buffer_.data(), tagSize);
+    }
+
+private:
+    std::unique_ptr<lame_global_flags, decltype(&lame_close)> handle_{lame_init(), lame_close};
+    std::array<unsigned char, blockFrames * 5 / 4 + 7200> buffer_; // libmp3lame worst-case bound
+};
+
 struct Stream
 {
     std::string name;
@@ -38,6 +99,8 @@ std::unique_ptr<juce::AudioFormat> formatFor(ExportFormat f)
     {
         case ExportFormat::Aiff: return std::make_unique<juce::AiffAudioFormat>();
         case ExportFormat::Flac: return std::make_unique<juce::FlacAudioFormat>();
+        case ExportFormat::Ogg: return std::make_unique<juce::OggVorbisAudioFormat>();
+        case ExportFormat::Mp3: return nullptr; // encoded directly from floats by Mp3Encoder
         case ExportFormat::Wav: break;
     }
     return std::make_unique<juce::WavAudioFormat>();
@@ -46,7 +109,7 @@ std::unique_ptr<juce::AudioFormat> formatFor(ExportFormat f)
 
 std::string Exporter::extensionFor(ExportFormat format)
 {
-    return format == ExportFormat::Aiff ? ".aif" : format == ExportFormat::Flac ? ".flac" : ".wav";
+    return exportFormats[(size_t) format].extension;
 }
 
 std::string Exporter::safeFileName(const std::string& name)
@@ -85,8 +148,15 @@ Exporter::Range Exporter::resolveRange(const model::Song& song, int mode, double
     return {0.0, arrangementEndBeat(song)};
 }
 
-ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& progress, const std::atomic<bool>& cancel)
+ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& progress, const std::atomic<bool>& cancel,
+                           ExportActivity* activity)
 {
+    using Stage = ExportActivity::Stage;
+    const auto report = [&](float value) {
+        if (activity) value = ((float) activity->part + value) / (float) std::max(1, activity->total);
+        progress.store(value);
+    };
+    if (activity) activity->stage = Stage::Rendering;
     ExportResult result;
     const auto wallStart = juce::Time::getMillisecondCounterHiRes();
     auto* graph = engine_.latestGraph();
@@ -95,9 +165,21 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         result.error = "The audio engine is not ready";
         return result;
     }
-    if (options.endBeat <= options.startBeat)
+    if (! std::isfinite(options.endBeat - options.startBeat) || options.endBeat <= options.startBeat)
     {
         result.error = "The render range is empty";
+        return result;
+    }
+    if (! options.autoTail && (! std::isfinite(options.tailSeconds) || options.tailSeconds < 0))
+    {
+        result.error = "Invalid render tail";
+        return result;
+    }
+    const bool lossy = usesBitrate(options.format);
+    const int quality = bitrateIndex(options.bitrateKbps);
+    if (lossy && quality < 0)
+    {
+        result.error = "Unsupported export bitrate";
         return result;
     }
     const double sampleRate = engine_.sampleRate();
@@ -130,7 +212,13 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         }
     }
 
-    juce::TemporaryFile dummy; // scratch files live in the temp directory
+    const juce::ScopeGuard removeScratch{[&] {
+        for (auto& s : streams)
+        {
+            s.writer.reset();
+            if (s.scratch != juce::File{}) s.scratch.deleteFile();
+        }
+    }};
     for (size_t i = 0; i < streams.size(); ++i)
     {
         streams[i].scratch = juce::File::createTempFile("sonora-export-" + juce::String((int) i) + ".wav");
@@ -138,17 +226,9 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         if (streams[i].writer == nullptr)
         {
             result.error = "Cannot write a scratch file in the temporary folder";
-            for (auto& s : streams) { s.writer.reset(); s.scratch.deleteFile(); }
             return result;
         }
     }
-    auto cleanup = [&] {
-        for (auto& s : streams)
-        {
-            s.writer.reset();
-            s.scratch.deleteFile();
-        }
-    };
 
     // ---- pass 1: render. Outputs are delayed by plugin latency; the first frames of each stream are dropped.
     const auto& main = graph->nodes[(size_t) mainNode];
@@ -167,11 +247,19 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
     for (size_t i = 0; i < streams.size(); ++i)
         skipLeft[i] = streams[i].node < 0 ? skipMain : skipStem;
     const double rangeBeats = options.endBeat - options.startBeat;
-    juce::int64 beyondEnd = 0, silentFrames = 0, framesAfterEnd = 0;
-    const juce::int64 tailFrames = options.autoTail ? (juce::int64) (30.0 * sampleRate) : (juce::int64) (options.tailSeconds * sampleRate);
+    juce::int64 silentFrames = 0, framesAfterEnd = 0;
+    const double tailLength = (options.autoTail ? 30. : options.tailSeconds) * sampleRate;
+    if (tailLength >= (double) std::numeric_limits<juce::int64>::max() - (double) std::numeric_limits<int>::max())
+    {
+        result.error = "The render tail is too long";
+        return result;
+    }
+    const auto tailFrames = (juce::int64) tailLength;
     bool reachedEnd = false;
-    const juce::int64 latencyFrames = std::max(skipMain, skipStem);
-    std::vector<float> scratchL, scratchR;
+    const juce::int64 latencyFrames = options.target == ExportTarget::Main ? skipMain : skipStem;
+    const auto flushFrames = latencyFrames + tailFrames;
+    const float rangeShare = flushFrames > 0 ? .72f : .8f;
+    bool writeFailed = false;
     juce::int64 inputFrames = 0;
     auto addMarker = [&](double beat) {
         model::WarpMarker marker{(double) inputFrames / sampleRate, beat - options.startBeat};
@@ -185,43 +273,47 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         markers.push_back(marker);
     };
 
-    engine_.renderOffline(
+    const bool finished = engine_.renderOffline(
         options.startBeat, stemNodes,
         [&](double position, double samplesPerBeat, int maxBlock) -> int {
-            if (cancel.load())
-                return 0;
+            if (cancel.load() || writeFailed) return 0;
             addMarker(position);
-            progress.store((float) std::clamp((position - options.startBeat) / rangeBeats, 0.0, 1.0) * 0.8f);
             if (! reachedEnd)
             {
+                report((float) std::clamp((position - options.startBeat) / rangeBeats, 0.0, 1.0) * rangeShare);
                 const double remainingBeats = options.endBeat - position;
                 if (remainingBeats > 1e-9)
-                    return std::max(1, std::min(maxBlock, (int) std::ceil(remainingBeats * samplesPerBeat - 1e-9)));
+                    return std::max(1, (int) std::min((double) maxBlock, std::ceil(remainingBeats * samplesPerBeat - 1e-9)));
                 reachedEnd = true;
             }
             // after the range: plugin latency, then the tail
-            const juce::int64 budget = latencyFrames + tailFrames - framesAfterEnd;
+            const juce::int64 budget = flushFrames - framesAfterEnd;
             if (budget <= 0)
                 return 0;
             if (options.autoTail && framesAfterEnd > latencyFrames && silentFrames > (juce::int64) (sampleRate * 0.5))
                 return 0; // silent for half a second
+            if (activity && framesAfterEnd >= latencyFrames)
+            {
+                activity->tailMs = (int) (1000. * (double) (framesAfterEnd - latencyFrames) / sampleRate);
+                activity->stage = Stage::Tail;
+            }
+            report(rangeShare + (.8f - rangeShare) * (float) framesAfterEnd / (float) flushFrames);
             return (int) std::min<juce::int64>(maxBlock, budget);
         },
         [&](const AudioEngine::OfflineBlock& block) {
             inputFrames += block.numFrames;
             if (reachedEnd)
             {
+                const auto flush = std::clamp<juce::int64>(latencyFrames - framesAfterEnd, 0, block.numFrames);
                 framesAfterEnd += block.numFrames;
                 float level = 0.0f;
                 const bool trackTail = options.target == ExportTarget::SingleTrack && block.stems && ! block.stems->empty();
                 const auto* left = trackTail ? (*block.stems)[0][0] : block.mainL;
                 const auto* right = trackTail ? (*block.stems)[0][1] : block.mainR;
-                for (int i = 0; i < block.numFrames; ++i)
+                for (int i = (int) flush; i < block.numFrames; ++i)
                     level = std::max({level, std::abs(left[i]), std::abs(right[i])});
-                silentFrames = level < 1.0e-4f ? silentFrames + block.numFrames : 0; // -80 dBFS
+                silentFrames = level < 1.0e-4f ? silentFrames + block.numFrames - flush : 0; // -80 dBFS
             }
-            else
-                beyondEnd += block.numFrames;
             size_t stemIndex = 0;
             for (size_t si = 0; si < streams.size(); ++si)
             {
@@ -245,7 +337,7 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
                 if (count <= 0)
                     continue;
                 const float* ptr[2] = {l + offset, r + offset};
-                s.writer->writeFromFloatArrays(ptr, 2, count);
+                if (! s.writer->writeFromFloatArrays(ptr, 2, count)) { writeFailed = true; return; }
                 s.frames += count;
                 for (int i = 0; i < count; ++i)
                 {
@@ -258,17 +350,22 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         s.writer.reset();
     if (cancel.load())
     {
-        cleanup();
         result.cancelled = true;
         result.error = "Cancelled";
         return result;
     }
 
+    if (! finished || writeFailed)
+    {
+        result.error = writeFailed ? "Could not write temporary audio. Check free disk space."
+                                   : "The offline transport stopped advancing. Please retry the render.";
+        return result;
+    }
+    if (activity) activity->stage = Stage::Writing;
     // ---- pass 2: normalise / mono / dither / bit depth into the final files
     const bool toFolder = options.target == ExportTarget::AllTracks;
     if (toFolder && ! options.destination.createDirectory().wasOk())
     {
-        cleanup();
         result.error = "Cannot create the folder " + options.destination.getFullPathName().toStdString();
         return result;
     }
@@ -278,16 +375,15 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
     scratchFormats.registerBasicFormats();
     std::mt19937 rng(0x5eed);
     std::uniform_real_distribution<float> uniform(0.0f, 1.0f);
-    const float lsb = bits < 32 ? 1.0f / (float) (1 << (bits - 1)) : 0.0f;
+    const float lsb = ! lossy && bits < 32 ? 1.0f / (float) (1 << (bits - 1)) : 0.0f;
     result.files.reserve(streams.size());
 
     for (size_t si = 0; si < streams.size(); ++si)
     {
         auto& s = streams[si];
-        progress.store(0.8f + 0.2f * (float) si / (float) streams.size());
+        report(0.8f + 0.2f * (float) si / (float) streams.size());
         if (cancel.load())
         {
-            cleanup();
             result.cancelled = true;
             result.error = "Cancelled";
             return result;
@@ -302,39 +398,61 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         }
         else if (target.getFileExtension().isEmpty())
             target = target.withFileExtension(juce::String(extensionFor(options.format)).substring(1));
-        target.deleteFile();
-
+        juce::TemporaryFile pending(target);
         std::unique_ptr<juce::AudioFormatReader> reader(scratchFormats.createReaderFor(s.scratch));
-        std::unique_ptr<juce::OutputStream> out(target.createOutputStream());
-        if (reader == nullptr || out == nullptr)
+        if (reader == nullptr || reader->lengthInSamples != s.frames)
         {
-            cleanup();
+            result.error = "Could not read the complete temporary audio file";
+            return result;
+        }
+        bool failed = false;
+        auto stream = std::make_unique<ExportOutputStream>(pending.getFile(), failed);
+        if (stream->failedToOpen())
+        {
             result.error = "Cannot write " + target.getFullPathName().toStdString();
             return result;
         }
+        std::unique_ptr<juce::OutputStream> out = std::move(stream);
         const int channels = options.mono ? 1 : 2;
-        auto format = formatFor(options.format);
-        std::unique_ptr<juce::AudioFormatWriter> writer(format->createWriterFor(
-            out, juce::AudioFormatWriterOptions{}.withSampleRate(sampleRate).withNumChannels(channels).withBitsPerSample(bits)));
-        if (writer == nullptr)
+        std::unique_ptr<juce::AudioFormatWriter> writer;
+        std::unique_ptr<Mp3Encoder> mp3;
+        if (options.format == ExportFormat::Mp3)
         {
-            cleanup();
-            target.deleteFile();
-            result.error = "The file format does not support " + std::to_string(bits) + " bit";
-            return result;
+            mp3 = std::make_unique<Mp3Encoder>();
+            if (! mp3->open((int) sampleRate, channels, options.bitrateKbps))
+            {
+                result.error = "Cannot initialise the MP3 encoder";
+                return result;
+            }
+        }
+        else
+        {
+            auto settings = juce::AudioFormatWriterOptions{}.withSampleRate(sampleRate).withNumChannels(channels).withBitsPerSample(bits);
+            if (options.format == ExportFormat::Ogg)
+                settings = settings.withQualityOptionIndex(quality);
+            writer = formatFor(options.format)->createWriterFor(out, settings);
+            if (writer == nullptr)
+            {
+                result.error = lossy ? "Cannot initialise the Ogg Vorbis encoder"
+                                     : "The file format does not support " + std::to_string(bits) + " bit";
+                return result;
+            }
         }
 
         const float peak = options.mono ? s.monoPeak : s.peak;
         const float gain = options.normalize && peak > 1.0e-6f ? 1.0f / peak : 1.0f;
         dsp::LoudnessMeter meter(sampleRate);
         const bool measure = si == 0;
-        juce::AudioBuffer<float> block(2, 16384);
+        juce::AudioBuffer<float> block(2, blockFrames);
         juce::int64 position = 0;
-        bool failed = false;
-        while (position < reader->lengthInSamples && ! failed)
+        while (position < reader->lengthInSamples && ! failed && ! cancel.load())
         {
             const int n = (int) std::min<juce::int64>(block.getNumSamples(), reader->lengthInSamples - position);
-            reader->read(&block, 0, n, position, true, true);
+            if (! reader->read(&block, 0, n, position, true, true))
+            {
+                failed = true;
+                break;
+            }
             position += n;
             float* l = block.getWritePointer(0);
             float* r = block.getWritePointer(1);
@@ -356,12 +474,21 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
                         d[i] = std::clamp(d[i] + (uniform(rng) - uniform(rng)) * lsb, -1.0f, 1.0f); // TPDF
                 }
             const float* ptr[2] = {l, options.mono ? l : r};
-            failed = ! writer->writeFromFloatArrays(ptr, channels, n);
+            failed = mp3 ? ! mp3->write(*out, ptr[0], ptr[1], n) : ! writer->writeFromFloatArrays(ptr, channels, n);
+            report(0.8f + 0.2f * ((float) si + (float) position / (float) reader->lengthInSamples) / (float) streams.size());
         }
-        writer.reset(); // flush
-        if (failed)
+        writer.reset(); // flush JUCE writers before replacing the destination
+        if (mp3 && ! failed && ! cancel.load())
+            failed = ! mp3->finish(*out);
+        out.reset();
+        if (cancel.load())
         {
-            cleanup();
+            result.cancelled = true;
+            result.error = "Cancelled";
+            return result;
+        }
+        if (failed || ! pending.overwriteTargetFileWithTemporary())
+        {
             result.error = "Writing " + target.getFullPathName().toStdString() + " failed (disk full?)";
             return result;
         }
@@ -375,8 +502,7 @@ ExportResult Exporter::run(const ExportOptions& options, std::atomic<float>& pro
         }
         result.files.push_back({target, s.name});
     }
-    cleanup();
-    progress.store(1.0f);
+    report(1.0f);
     result.ok = true;
     result.renderSeconds = (juce::Time::getMillisecondCounterHiRes() - wallStart) / 1000.0;
     return result;

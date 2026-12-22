@@ -45,6 +45,7 @@ SonoraPlugin sonoraPluginFor(const model::PluginInfo& info, model::DeviceKind ki
         case fourCC("SnCo"): return SonoraPlugin::Correlation;
         case fourCC("SnPh"): return SonoraPlugin::Phrase;
         case fourCC("SnSe"): return SonoraPlugin::Seraph;
+        case fourCC("SnMs"): return SonoraPlugin::Master; // MAS-10
         default: return SonoraPlugin::None;
     }
 }

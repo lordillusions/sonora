@@ -298,6 +298,19 @@ public:
     bool setImportedFxSlot(int slot, int target);
     void clearImportedFxTargets() { fxTargets_.clear(); fxSlotTargets_ = filledSlots(); }
     int importedFxSlot(int slot) const { return slot >= 0 && slot < kModSlots ? fxSlotTargets_[static_cast<size_t>(slot)] : -1; }
+    // The editor reads only the immutable mapping, never the current render value.
+    int importedFxParameter(int slot, size_t curve = 0) const
+    {
+        const int target = importedFxSlot(slot);
+        if (target < 0 || (size_t) target >= fxTargets_.size()) return -1;
+        const auto& fx = fxTargets_[(size_t) target];
+        return curve < fx.curves.size() ? fxParameterIndex(fx.module, fx.curves[curve].parameter) : -1;
+    }
+    bool usesImportedCutoff(int filter) const
+    {
+        return filter >= 0 && filter < kFilters
+            && importedDomains_[(size_t) (Filter1Cutoff + filter)] == ImportedModulationDomain::FilterFrequency;
+    }
     void setImportedEnvelopeProfile(bool enabled); // preparation/message thread, before publication
     bool usesImportedEnvelopeProfile() const { return importedEnvelopeProfile_; }
     float envelopeCurveAt(int envelope, EnvParam curve, float phase) const; // UI: reads current atomic controls

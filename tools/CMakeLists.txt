@@ -92,3 +92,7 @@ if (TARGET usrsctp)
     target_include_directories(collab_probe SYSTEM PRIVATE $<TARGET_PROPERTY:usrsctp,INTERFACE_INCLUDE_DIRECTORIES>)
     target_compile_definitions(collab_probe PRIVATE SONORA_PROBE_SCTP_STATS=1)
 endif()
+
+# MAS-11: Sonora Master over a WAV, with the reference suite's presets found on this machine (list / check / render).
+add_executable(master_probe master_probe/main.cpp)
+target_link_libraries(master_probe PRIVATE sonora_engine)

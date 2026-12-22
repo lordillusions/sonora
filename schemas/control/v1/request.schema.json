@@ -582,7 +582,10 @@
    "then": {
     "properties": {
      "arguments": {
-      "$ref": "#/$defs/exportAudio"
+      "$ref": "#/$defs/exportAudio",
+      "if": { "properties": { "format": { "enum": ["mp3", "ogg"] } } },
+      "then": { "required": ["bitrateKbps"], "properties": { "bitDepth": false, "dither": false } },
+      "else": { "required": ["bitDepth"], "properties": { "bitrateKbps": false } }
      }
     }
    }
@@ -2923,8 +2926,7 @@
     "target",
     "startBeat",
     "endBeat",
-    "format",
-    "bitDepth"
+    "format"
    ],
    "properties": {
     "destination": {
@@ -2952,10 +2954,17 @@
      "enum": [
       "wav",
       "aiff",
-      "flac"
+      "flac",
+      "mp3",
+      "ogg"
      ]
     },
+    "bitrateKbps": {
+     "description": "Required for MP3 CBR and Ogg Vorbis VBR (nominal stereo rate). Omit bitDepth and dither.",
+     "enum": [64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    },
     "bitDepth": {
+     "description": "Required for WAV, AIFF and FLAC. Omit bitrateKbps.",
      "enum": [
       16,
       24,

@@ -24,7 +24,7 @@ Sonora-only state identities and the remaining visual/DSP parity boundaries.
 | Browser | 400 wide (sidebar 160 + list) | `BrowserPanel` |
 | Session: track column 95; Main 104; slot 18; header 24 | returns + Main anchored at the right edge | `SessionView` |
 | Session mixer | stop row 19, I/O 115, Sends 55 (+15.5/extra send), Volume 120, colour strip 7, 2 px separators | `SessionView` |
-| Arrangement: ruler 48 (overview 14), lane 87 (return 20, expanded group 87, folded group 44, collapsed 18), footer 18 | header 306 = title 103 + I/O 79 + mixer 106 + meters 14 (225 without I/O) **on the right** | `ArrangementView` |
+| Arrangement: ruler 54 or 68 with locators (overview 14), lane 87 (return 20, expanded group 87, folded group 44, collapsed 18), footer 18 | header 306 = title 103 + I/O 79 + mixer 106 + meters 14 (225 without I/O) **on the right** | `ArrangementView` |
 | Device / clip view | 200 high by default; saved sizes retained | `DetailView` |
 | Status bar | 32 high (rounded boxes) | `StatusBar` |
 
@@ -591,7 +591,7 @@ work, Return commits one "Rename Track" undo step, Escape cancels, a click elsew
 is text (no shortcuts, no computer MIDI keyboard). Clips still use the dialog. Track insertion, names, locators and global launch quantization are undoable
 and saved. Locator IDs remain unique when imported IDs are not ordinal.
 
-Locators (UI-3b, `ui/Locators.*`, drawn by `ArrangementView`): the scrub strip under the bar numbers shows each locator as
+Locators (UI-3b, `ui/Locators.*`, drawn by `ArrangementView`): the locator row under the bar numbers shows each locator as
 an outlined right-pointing triangle at its time with its name; a selected one is filled dark with a selection-colour
 label; a coloured one (Sonora extension, right-click > palette) fills triangle and label with the palette colour. Above
 the track headers: **Set** (adds at the insert marker / start of the time selection while stopped, at the play position
@@ -721,8 +721,10 @@ Modelled on Live 12 (measured in Live: adaptive grid, ruler labels and the corne
   pointer so dragging sideways scrolls; double-click zooms to the time selection, or to the whole Arrangement when there is
   none; Shift-click plays from there like the scrub area; a click while playing pauses Follow. The Overview strip zooms with
   a vertical drag too and a double-click there shows the whole Arrangement.
-- **Scrub area**: the strip below the numbers (the locator row when the set has locators, then the loop brace row right under it, UI-68) plays from the clicked (grid-snapped) position and
-  dragging moves it; a click on empty lane space moves the insert marker (play start) without playing. The loop brace drags as before.
+- **Scrub area (UI-68a)**. The shaded 10-point strip directly above the loop brace spans the timeline.
+  Hover for the speaker, click to play at the snapped position or drag to scrub. Locators sit above the strip.
+  The strip stays available when the locator row is hidden. The loop brace still moves and resizes in its own row.
+  Clicking empty lane space moves the insert marker without starting playback.
 - **Note editor scrolling**: the wheel / two-finger scroll moves continuously over all 128 pitches (pitch 0 can sit at the
   bottom edge, 127 at the top), transposing or nudging keeps the selection in view and dragging notes near an edge scrolls.
   Alt+wheel changes the row height around the pointer.
@@ -897,6 +899,263 @@ shortcuts keep working).
 - **Browser**: the headphone button in the right content column (blue while on) turns sample preview off and on; Up/Down walk the list (also while the search field has the focus),
   scroll the row into view and audition samples; Left closes the selected folder/group, Right/Return opens it.
 
+## Connecting an audio output (ENG-28)
+
+When a new output appears, **New audio output** offers **Keep current** and **Switch**. Escape keeps the current
+output. Switch changes Sonora’s audio setup and leaves the system default alone. Sonora checks that both the
+device and current setup still match the prompt. It tries to restore the previous setup on failure.
+Existing devices at startup and input-only devices do not trigger this prompt. Recording, exporting and other
+modal work postpone it. Disconnect and reconnect to offer a previously dismissed output again.
+
+## Tape Bus and Analog Chorus (DEV-33)
+
+- **Audio Effects → Drive & Color → Sonora Tape Bus** adds pre-emphasis, saturation, a low cut,
+  playback tone shaping and pitch drift. Set Flutter to zero for a stable pitch. Mix blends against
+  the delay-compensated dry signal.
+- **Audio Effects → Modulation → Sonora Analog Chorus** uses a modulated stereo delay.
+  Try 0.31 Hz, depth 30%, 20 ms delay, zero feedback and 8% mix after Tape Bus for worn piano.
+  Adjust Output while comparing with bypass.
+
+## Mix Check before mastering (MAS-13)
+
+Choose **Master → Mix Check → Scan N channels**. The channel list and input path are visible before the scan.
+The scan stops playback and measures the full Arrangement in memory. It ignores loops and bypasses all Main
+inserts, volume and pan for this pass only. Track processing, routing, mutes, solos, sends and returns stay
+in place. Reference playback is off. Mix Check uses no reference file. Playback and export keep their settings.
+
+Choose **Signal flow** for a quick guide. The mixing steps are optional. A useful order is to scan,
+adjust the mix, set any EQ Links, scan again and then master. Every scan measures the current audible
+track processing, including previous Mix Check edits and linked EQ. The scan never applies a suggestion.
+
+- **Warnings** opens first. Each row names the track or passage, reports the measurement and offers an
+  action or a listening suggestion. **Skip** leaves the project alone. **Restore** brings the suggestion back.
+  If there are no warnings the report says so. Results are a snapshot. **Scan again** updates the measurements.
+- **All channels** includes each post-fader track, bus and return, including silent lanes. Select a row for
+  RMS, low-frequency mono loss and the energy breakdown. **3 bands** groups the eight frequency centres
+  into lows, mids and highs. **8 bands** shows each centre separately. Switching views is instant and makes
+  no edits. Scroll with the wheel. A bus already includes its children.
+- **Mono dB** compares the power of (L+R)/2 with average channel power. Identical channels yield 0 dB,
+  a hard pan about −3 dB and complete cancellation reads Null. Check polarity and widening when a channel
+  loses more than 4 dB. A low-band warning requires substantial energy below 120 Hz.
+- **Sub / mids** compares 30–55 Hz and 500 Hz–2 kHz during the section with the strongest sub. Check other
+  sections by hovering over the timeline. Each bar covers 16 measures at the song's time signature. Click to
+  seek. The section gap compares the loudest eligible section and a quiet interior section. A large contrast
+  may be intentional. Judge the result against the arrangement before changing vocal or harmony automation.
+- **Kick & bass** uses channel names (Kick, Bumbo, Bass, Baixo, Sub, KBB) and the rendered audio. Cycle through
+  the pairs to compare the first 15 ms of repeated kick attacks with an existing bass tail. A small gap means
+  close levels during the attack. It does not establish phase cancellation.
+- Click **dB** to type an amount or use **− / +** in steps of 0.1 dB. **Apply** adds a Utility. Peak
+  trims affect the whole channel for the entire song. Kick overlap adds automated dips at detected hits.
+  **Apply all trims & dips** uses the edited amounts and skips dismissed rows and existing trims or dips.
+  When several kicks target the same bass, the batch uses its first eligible pair. Passage edits are separate.
+  The Utility can be bypassed. Existing faders and automation stay intact. Undo one batch with Cmd-Z.
+  Changes to track order
+  or routing groups keep the results visible and require a fresh scan before another edit.
+- **Passages** shows 16-bar sections. Click a column to see the local RMS and peak for the active tracks.
+  Use **Cue passage** and **Cue loudest** to compare sections. A quiet build may be deliberate.
+  To bring out a part, choose **Levels** and press **Apply** beside that track. This adds an editable Utility that fades
+  up and down inside those bars and returns to unity. Cmd-Z undoes one track at a time. Listen and scan
+  again to check the combined level. Leaving all suggestions alone keeps the original dynamics.
+- **Review sub sources** opens the relevant passage and sorts its active sources by share of the measured
+  30–55 Hz energy. A large share identifies a source. Compare the sub level to 500 Hz–2 kHz and listen for
+  masked mids before cutting. When a source is sub-heavy you can try a local cut. This lowers the entire
+  source within these bars. **Apply all cuts** and **Apply all lifts** affect only their respective mode and
+  passage. Each track gets at most one Mix Check envelope per passage.
+- **Reading Mix Check gain**. The Utility knob shows the current gain. The adjacent panel shows the target
+  read from the saved automation, its range and a miniature curve. Local gain starts at 0 dB, fades to
+  the requested amount, then returns to 0 dB. **Outside passage** means that the playhead is outside those
+  bars. **Play bar** starts at the full adjustment. Bass ducking returns to 0 dB between hits. **Play dip**
+  starts just before an attack. A fixed trim applies throughout. **Re-enable** restores gain automation
+  after a manual override. Use the device power button to hear the difference with and without the edit.
+- **Clear Mix Check edits** removes top-level Utility devices with the generated Mix Check names and their
+  automation. Renamed devices are left alone. **Unlink all** on EQ Links removes top-level Sonora Tone Groups
+  in both resolutions, including manually inserted groups and their automation. Both actions ask first and
+  support one-step undo. Neither affects Main, frozen tracks or disabled tracks. Nested devices are separate.
+- **EQ Links** reuses the scan to suggest groups. Amber shows suggestions and a green check shows a link
+  already in the song. Each resolution shows its link count. **Apply N links** appears for pending suggestions.
+  A link takes the displayed gain. At 0 dB it has no audible effect until you drag the linked gain vertically.
+  Linked gains change only linked tracks. Master EQ in **Master EQ & reference** affects the sum on Main.
+  The two effects can accumulate. Closing the Master workspace keeps the Main inserts. Bypassing Sonora
+  Master keeps its settings. Deleting that insert from Main removes the same processor shown here.
+
+## Sonora Master editor (MAS-14)
+
+Open **Master** to edit the Sonora Master processor on Main. If absent, **Add Sonora Master** adds a
+single processor in one undo step. **Edit** on a compact track device opens the same editor. The VST3 shares
+this editor. **Assist** asks for a genre, waits for input and captures eight seconds. Both layouts show
+the genre, recording progress, analysis and the proposed loudness change. **Cancel** stops the job.
+**Apply** loads the proposed chain. **Discard** keeps the current settings. Select a module by its tile and use the power row to switch it on. The arrows move the selection
+through the chain. Drag EQ nodes horizontally for frequency and vertically for gain, or click to select a band.
+Drag directly inside an Impact, Imager, Exciter or Low End Focus band to adjust the displayed setting.
+These edits leave the module power switch under your control. The blue spectrum shows device output.
+Maximizer switches between **History** (peak and gain reduction) and **Spectrum**. L/R meters show sample
+peaks, separate from true peak in Master View.
+
+## Mastering View (MAS-1 through MAS-9)
+
+Use the tabs for **Mix Check**, **Sonora Master**, **EQ Links** and **Master EQ & reference**.
+The shared bottom strip shows the whole Arrangement in bars. Click or drag to place the white playhead,
+then press **Play** or Space. Double-click to play immediately. Before Mix Check the overview estimates
+activity from audio clips and MIDI notes. After a scan it displays the last measured raw mix peaks.
+Choose **Master EQ & reference** for the separate mastering tools. Escape, Tab or the Arrangement / Session icons return to the studio.
+Hover over control-bar icons or the tempo, meter, position, scale, loop and CPU fields for help. Opening Master leaves
+the mix unchanged. Press **Reset** just before playback to measure a new pass. Choose **Full track** to measure the whole Arrangement with looping ignored.
+The Master workspace uses a dark metering palette. The graph and meters keep high-contrast plotting surfaces.
+Main shows integrated and short-term LUFS, estimated true peak and loudness range (LRA). The former seconds
+readout counted monitor time, including stopped transport. It has been removed.
+
+### First pass
+
+1. **Bypass all Main FX** switches off the currently enabled top-level Main processors. **Restore Main FX** switches
+   those IDs back on and leaves newly inserted effects alone. This uses regular device switches. Automation may
+   override a switch and saving captures the current bypass states. The restore list lasts for this open document.
+   Track inserts, groups, returns, routing and the Main fader remain in the signal path.
+   **Other Main FX** shows additional Main processors with individual switches as space permits. Check for
+   an active mastering processor here before applying a second chain. The device rack shows all inserts.
+2. In **Assistant**, choose **Genre** or **Reference** and a style. The five styles are Melodic Progressive
+   Psytrance, Psytrance, Techno, House and Minimal. Genre sets the starting balance and dynamics. With a
+   reference, the file supplies tone and loudness while the genre still shapes compression and peak control.
+3. Choose Spotify, Apple Music or Free on the right. **Apply genre to Main** and **Apply reference to Main** each
+   scan the whole Arrangement in memory and apply one undoable edit. No WAV is written.
+   Choose **Hear → My song at actual level** to hear the enabled plug-ins at export level.
+   Play and Space use the selected monitor source. Use **Export WAV…** to save audio.
+   Check the resulting LUFS, true peak and loudness range. When stopped, Max GR shows the largest reduction
+   of each stage in the chosen render. GR during playback shows live gain reduction.
+4. For analysis alone, choose **Full track** or press **Analyze 6 s** while playing a representative section.
+   The short analysis counts audible windows. **Apply 6 s suggestion** sets three EQ bands within ±2 dB
+   and limits the combined drive adjustment to ±6 dB. Use a full master for integrated level matching.
+5. On **EQ Links**, check the source shown next to the band counts. The last Mix Check is reused
+   automatically. **Scan raw mix** starts an analysis if needed. **Apply N links** adds the highlighted groups in
+   one undoable edit. Mastering itself only changes Main. Automatic linking skips silent, frozen and inactive
+   tracks, group buses, returns and existing Tone Group assignments. Review links before a final master.
+
+### Full track, reference matching and A/B
+
+- **Full track** stops playback and uses the default Arrangement export range from beat zero through the bar
+  containing the last clip. Loop, Session launches, reference playback and extra export tails are excluded.
+  It uses the active track mix, mute and solo, with plug-in delay compensation. The transport stays stopped
+  at the previous position with the previous loop setting. When stopped the output panel shows the full
+  before and after integrated LUFS, loudness range and true peak. During playback it switches to the live
+  Main meters, including short-term loudness. Stop to return to the full report. The graph holds the full mix average while the lower analyzer stays live.
+  **Reset** returns to live measurement. Repeat the scan after changing the mix.
+- **Reference** opens the file chooser or selects a loaded file. **Apply reference to Main** measures the baseline
+  with EQ bands 1–8 flat and the target bus, clipper and limiter bypassed. The full scan considers the
+  audible tracks, groups and returns. It uses three-second windows to identify louder, busy sections and
+  quieter breaks. Where both recordings have representative sections, their active spectra guide the fit.
+  Short or inconclusive material uses the full spectra. The loudness target always uses the entire file.
+- The automatic EQ uses 55, 125, 250, 500, 1100, 2400, 5200 and 11500 Hz. Sonora applies a fraction of the
+  measured difference and checks the combined curve against ±1.5 dB. In bass-driven material the first two
+  filters each cut at most 0.45 dB. **Apply genre to Main** uses the measured balance, stereo correlation,
+  bass contribution and peak headroom to tailor the style.
+- **Apply reference to Main** also adjusts the tone of **Master Bus**. The yellow curve shows the EQ stage only.
+  The assistant compares the midrange to the lows and the treble to both. It skips missing registers and
+  estimates width from the stereo balance above 320 Hz. For loud references in **Free**, it can use faster
+  limiter recovery and let brief peaks through to deeper reduction. Check Max GR and listen at equal volume.
+  Run the action again to apply these settings to an older master. Simply opening the set preserves its sound.
+- Both actions enable or insert the first Main Master EQ, Master Bus, Clipper and Master Limiter.
+  EQ bands 9–24 and other inserts are retained. Up to seven further passes check the candidate output,
+  including its true peak, limiter reduction, bass balance and dynamic range. Cancel leaves the chain intact.
+  **Below target · Dynamics protected** means the gain search backed off or reached its drive budget with
+  over 0.5 LU left to the goal. **Drop / break** compares the median loudness contrast in the same sections
+  before and after processing. **Bass vs mids** shows the change in their energy ratio. These are estimates.
+  Automation, Main gain, downstream processing and instruments that vary between passes can affect the result.
+  Run **Full track** again to verify playback after changes.
+- During playback, **My song before mastering (level matched)** taps the signal entering the first top-level Sonora Master EQ, Master Bus,
+  Clipper or Master Limiter. If there are none, the tap is at the start of Main. **My song after mastering (level matched)** hears the completed Main
+  chain. Both keep the Main fader, pan and upstream mix, including track tone links. The tap compensates for
+  downstream latency. Both feeds use the quieter integrated loudness with common peak headroom and a 12 ms
+  crossfade. The comparison uses the full scan when available, otherwise it waits for live readings. This matches
+  average perceived level. Short sections can still differ in dynamics. Choose **My song at actual level** to hear the export level.
+  These monitor trims have no effect on the Main meter, internal resampling or export.
+
+### Controls
+
+- **EQ Links** shows tracks, group buses and returns. Scroll to review the rows. In **8**, columns 1–8
+  use the automatic Master EQ frequencies above. Bars represent the share of each track's energy in a region.
+  Hover for the frequency, energy share and activity. The strongest region is suggested when it contains
+  at least 25% of that track's power. The main bass source is estimated from the first two regions and group
+  output levels. A region can stay empty. Click a cell to join or leave a group. A track can join several.
+  Click a gain field to select its corresponding Master EQ point and drag vertically to change the linked
+  track gains. The two outer filters are shelves with Q 0.707 and the six inner filters are bells with Q 1.1.
+  Moving a Main EQ point manually leaves the track filter frequencies unchanged.
+- **3** keeps the older low shelf at 160 Hz, 1 kHz bell and high shelf at 4 kHz, all with Q 0.707. The six-second
+  live analysis suggests these groups when one region has at least 52% of the measured power. Switching views
+  preserves existing assignments. Both sets of active filters remain audible.
+- First use adds a Sonora Tone Group insert. Each linked gain has ±9 dB of travel. The first linked insert
+  supplies the displayed gain. The next drag writes it to every editable member. Individual automation can
+  override gains. Linking both a group and its child applies EQ twice in that path. Frozen and inactive rows
+  cannot be edited. The analysis also respects mute and solo. Rerun analysis after changing your mix.
+- **Load file** analyzes one local file in the background, up to 48 million frames, mono or stereo. Play Main.
+  Choose **Hear → Reference file** after loading to hear the file. It loops at its own speed and
+  advances alongside Main. Click the waveform to seek independently. **Level match ref** trims reference monitoring
+  toward Main's integrated LUFS within −36 to +12 dB and available peak headroom. Mastering always uses the
+  file's original loudness. Playback uses linear interpolation when rates differ. Leaving Master restores direct
+  output. The reference is session-local, clears on project change and stays out of exports and Main recording.
+- **Graph** shows the live spectrum in blue, Main average in mint and the file average in amber. The right scale
+  reads spectrum level and the left scale reads EQ gain. Compare similar sections or measure the whole song.
+  The comparison strip shows Main minus the reference with monitor trim applied. Positive means more
+  energy on Main. The eight-point view uses the same regions as EQ Links, separated at geometric midpoints.
+  Click a region to select the corresponding Master EQ point. The broad view uses 20–160 Hz, 160 Hz–4 kHz
+  and 4–20 kHz. Both sources use a Hann window, 4096-point FFT, 2048-sample hop
+  and a −70 dB power floor for averaged windows.
+- **Analyzer** combines 30 third-octave band levels (25 Hz to 20 kHz), left/right RMS and peak, a stereo
+  vectorscope and correlation inspired by [RME Totalyser](https://archiv.rme-audio.de/old/english/digicheck/totalyser.htm).
+  The separate **Spectrogram** shows rolling frequency history. **Freeze** holds the lower display while loudness
+  measurement continues. These are independent Sonora meters. The per-channel peaks are sample peaks.
+- **+ Add mastering chain** inserts missing native stages on Main in one undo step. Existing stages keep their positions.
+  Controls address the first top-level instance of each type. Check the order in Devices if other effects were present.
+  Each processor is available individually through the browser and the standard device parameter controls.
+- **Master EQ** has 24 bands. Use **+ Add Master EQ** on Main or insert **Sonora Master EQ** from
+  Audio Effects → EQ & Filters on a track. **Open EQ** opens that instance with separate Pre and Post spectra
+  in a resizable window. The Master view stays on Main. The rack shows eight bands per page, the graph
+  shows banks of 12 or all 24 in a wide editor. Double-click space to add a band. **×** hides the settings.
+  Click the point to reopen them. Double-clicking a point keeps the band. To delete it, right-click
+  the point and choose **Remove band**. Drag a point for
+  frequency and gain, hold Shift for fine movement and scroll to adjust Q. Double-click a numeric field
+  for precise entry. The shape buttons include band pass, tilt and all pass. Option-scroll changes cut
+  slope (12, 24, 36, 48, 72 or 96 dB/octave) or dynamic range on gain bands. Right-click a point or open
+  the inspector menu for gain inversion, octave copies, dynamics and channel splits. Use the numbered
+  buttons to select overlapping bands after a split. Stereo, Mid, Side, Left and Right routing are available.
+  A band-pass detector applies the full dynamic range 12 dB above threshold. Zero range keeps a band static.
+  The yellow curve combines stereo and selected-channel bands and approximates mixed M/S and L/R routing.
+  Processing uses conventional dynamic filters. Spectral dynamics and linear phase are unavailable.
+- **Master Bus** combines linked compression with mid/side width. Mono bass rolls off the Side signal below
+  the chosen frequency. Set it to zero to disable. Ratio 1 and width 100% are neutral.
+  **Presence** adjusts mids and highs, shifting its emphasis from 330 Hz toward 1.7 kHz in quieter passages
+  according to the compressor envelope and threshold. **Air** adjusts a shelf at 5 kHz. **Detail** raises
+  sustained highs by up to the displayed amount and backs off during attacks. **Punch** emphasizes the
+  start of bass notes and reduces the tail as the energy falls. It is a depth control in dB. Automatic
+  reference matching can set up to 3 dB on bass-driven Free matches when the reference has more
+  upper bass relative to the fundamental. The assistant also adjusts the 125 Hz bell, subject to the
+  combined EQ limit. To try the attack change alone, turn Punch up gradually with Direct selected.
+  Reapply the reference to recalculate both settings. Start at 0 dB to compare. Set all four controls to 0 dB for
+  neutral tone. Dynamics presets retain these values. Reset restores the entire bus.
+- **Clipper** uses 4× interpolation and filters the nonlinear difference. Knee 0 clips hard. Increase it to soften
+  the transition with Round or Tanh. Mix blends aligned dry and clipped signals, then Trim attenuates the output.
+  A parallel dry signal can exceed the clip ceiling. Start with brief peak reduction and compare at equal loudness.
+- **Master Limiter** offers 0.25–5 ms lookahead at fixed latency, stereo linking, adaptive or fixed release and
+  switchable 4× intersample detection. Shorter attacks can add distortion. See
+  [FabFilter's limiter guidance](https://www.fabfilter.com/help/pro-l/using/advancedsettings).
+  Both processors preserve latency in bypass. Drag numeric controls vertically, holding Shift for fine adjustment.
+  Check the exported true peak after any downstream gain. The assistant follows the genre/reference workflow
+  described by [iZotope](https://izotope.com/community/blog/how-to-use-master-assistant-in-ozone) using
+  Sonora's own heuristics and processors.
+- **Spotify** estimates single-track Normal gain toward −14 LUFS, limiting upward gain to leave 1 dB headroom.
+  The ceiling button allows 0.1 dB extra margin below −1 dB, or below −2 dB for material louder than −14 LUFS.
+  Spotify genre mastering starts with the more conservative −2.1 dB ceiling.
+  [Spotify's guidance](https://support.spotify.com/us/artists/article/loudness-normalization/) covers album playback,
+  other volume settings and exceptions. Long silent sections are gated out of integrated measurement under
+  [EBU loudness guidance](https://tech.ebu.ch/docs/tech/tech3343.pdf). Choose a tail for musical reasons.
+- **Apple Music** recommends a 24-bit source at its native rate and checking the AAC encode for clipping.
+  The −1.1 dB button is a Sonora starting point. [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf)
+  describes the separate audition and verification workflow. Neither profile runs the platform encoder or predicts all players.
+- **Free** has no platform loudness target or streaming ceiling. The measured style suggestion uses peak headroom
+  and the genre. **Apply reference to Main** targets the original file LUFS and respects your
+  limiter ceiling, using 0 dBFS when creating a limiter. Check true peak and listen for distortion.
+- Choosing a mode alone leaves the chain untouched. **Set ceiling** changes the limiter when clicked.
+  **Export WAV** opens the existing dialog for the full
+  Arrangement, Main, stereo WAV, 24-bit, normalization off. Review tail and sample rate before delivery.
+
 ## Tempo entry, input menus, device scrolling, Monitor, Export, Stems, Utility
 
 - **Tempo box**: double-click types a value (Enter commits, Esc cancels), wheel nudges, drag still scrubs. `wantsTextInput()` keeps letters from becoming shortcuts while typing.
@@ -904,11 +1163,20 @@ shortcuts keep working).
 - **Device View**: chains wider than the view scroll sideways (swipe anywhere, also over knobs); a thin scrollbar sits under the devices; a new device scrolls into view.
 - **Folded groups** show a summary of their children; clicking the group's ring folds/unfolds (persisted as `TrackUnfolded`).
 - **Monitor view** (status-bar track menu > Monitor, or third tab when Clip/Monitor is visible): left LUFS readouts + level bar + Reset, centre Bars / Curve / Scope (Scope: time window button, Trig), right correlometer, goniometer, balance, width. Uses `RetroDisplay*` colours for the displays. The analysis thread runs only while the tab is visible.
-- **Export Audio** (File menu, Shift+Cmd+R): modal like Preferences; rows Rendered Track, Render Range, Start/End Bar (typed, only for Custom), Tail, Options (Normalize / Convert to Mono), File Type / bit depth / Dither. While rendering only Cancel/Esc work.
+- **Export Audio** (File menu, Shift+Cmd+R): modal like Preferences; rows Rendered Track, Render Range, Start/End Bar (typed, only for Custom), Tail, Options (Normalize / Convert to Mono), and File Type. While rendering only Cancel/Esc work.
+  - After a Master scan, Mix Check or bounce, File > Export Audio opens the settings again with the previous format and range. Cancel or Esc closes the settings. During an active job, Sonora waits for audio processing to stop before returning to the project.
+  - Choose WAV, AIFF or FLAC for bit depth and optional dither. Only WAV supports 32-bit float.
+  - Choose MP3 for constant bitrate (CBR) from 64 to 320 kbps. The initial selection is 320 kbps.
+    MP3 preserves 32, 44.1 and 48 kHz. Higher rates convert to 44.1 or 48 kHz during encoding.
+  - Choose Ogg Vorbis for variable bitrate (VBR). Q0–Q9 span about 64–320 kbps in stereo or 48–160 kbps
+    in mono at 44.1/48 kHz. Q6 is the default. The actual file size depends on the music.
+  - Sonora remembers the MP3 bitrate and Vorbis quality separately. The loudness report measures audio before encoding.
+    For MP3 and Ogg, leave headroom in the mix and turn off Normalize if you want to avoid peaks above full scale.
+    MP3 export uses [LAME](https://lame.sourceforge.io/) 3.100 (LGPL).
 - **Clip panel > Stems** button next to Reverse (turns into Cancel while a separation runs).
 - **Utility** is a compact panel (92 px button column, 2x2 knob grid, bass mono column); `DeviceBox::utility_` in `DetailView.cpp`.
   *Superseded 2026-10-17:* `DeviceFace::Kind::Utility`, measured from a capture of the reference (see below).
-- `ui_snapshot` gained `--monitor bars|curve|scope`, `--export idle|running|done|failed` and `--bench N` (frame timing); a Release UI build lives in `build-release-ui`.
+- `ui_snapshot` gained `--monitor bars|curve|scope`, `--export idle|mp3|ogg|running|done|failed` and `--bench N` (frame timing); a Release UI build lives in `build-release-ui`.
 
 
 ## DJ Mode (DJ-1 through DJ-3, DJ-5 and DJ-6)
@@ -1112,7 +1380,10 @@ mapping rejects the complete drop. Returns/Main and take lanes are not region de
 
 ## Range selection, track dragging and the MIDI editor (UI-34 / UI-35)
 
-Click an Arrangement clip, then Shift-click another clip to select the full span between their outer edges, including
+Click an Arrangement clip title or body to select its exact start and end on that track (UI-89c).
+Loop, zoom and Bounce to New Track use that time range. Cmd+E still splits at the clicked point.
+Drag the title to move the clip or drag across its body for a shorter time selection.
+Shift-click another clip to select the full span between their outer edges, including
 both clips, gaps and every channel between them. Further Shift clicks extend from the first clip. Drag inside that
 selection to move the block (UI-32); Shift-drag on a clip without an anchor still starts a time selection.
 
@@ -1191,8 +1462,12 @@ Bounce to New Track (Cmd+B). Freeze retains original clips/devices and plays pre
 remain live. Unfreeze restores original processing. Bounce replaces the source by Audio; Undo restores it. A new-track
 bounce starts muted to avoid doubling. Rendering includes native/hosted devices, Session slots and nested groups for
 bounce; generated WAVs live under Samples/Processed, travel with project Save As/Collect and remain available for Undo.
-Arrangement tails render until the target track is silent for half a second (maximum 30 seconds); Session-loop
-steady-state effects still need qualification. The cache uses a versioned SonoraFreeze extension; a reference DAW can ignore it and play original data.
+Whole Arrangement bounces include the effects tail until the track is silent for half a second (maximum 30 seconds).
+Bounce to New Track with a time selection on the source renders exactly that range. Progress covers the Arrangement
+and applicable Session slots. The dialog shows the current stage and elapsed audio in the tail. Cancel or Escape
+shows Cancelling while the current block finishes and temporary media is discarded. A cancelled bounce adds no track.
+Session-loop steady-state effects still need qualification. The cache uses a versioned SonoraFreeze extension.
+A reference DAW can ignore it and play original data.
 
 Create and audio-clip context menus offer Melody, Harmony, Drums and Slice to New MIDI Track. Analysis runs locally,
 produces editable MIDI, retains the source and commits one undo. Melody/Harmony use Sonora FM; Drums/Slices build

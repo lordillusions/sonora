@@ -290,6 +290,47 @@ That is why `installSong` and device-edit preparation invalidate UI pointers and
   wait-free (one atomic load while disabled, a copy into a 128k-frame ring while enabled). The "Sonora monitor" thread drains the
   ring, runs `dsp::LoudnessMeter / StereoMeter / SpectrumAnalyzer / Scope`, and publishes a `MonitorSnapshot` under a mutex that
   only the UI and that thread take. Nothing here allocates on the audio thread.
+- MAS-3 adds a second stereo feed to that ring. `MasterTap` captures the input to the first Sonora mastering stage
+  and compensates for downstream latency in a preallocated delay. Both feeds see identical mixer ramps.
+  `MasterComparison` applies the measured A/B gains only to the hardware output copy after resampling capture.
+- `scanArrangement` owns a streaming measurement on the offline worker. An optional `OfflineMasterRoute`
+  reuses the existing chain with temporary matching processors. MAS-4 measures the baseline with neutral
+  matching EQ bands and bypassed bus, clipper and limiter, then checks candidate settings with those four
+  processors active. The offline worker waits for pending samples and tracks maximum stage gain reduction.
+  An iterative search adjusts drive and the peak ceiling against the actual integrated output.
+  Settings stay local until the message thread has ended offline rendering and verified cancellation and
+  document identity. The same `masteringEdit` defines the preview and the single undoable change.
+- MAS-5 runs `ProjectSpectrum` after the offline graph has rendered each block. One shared stereo FFT
+  reads post-fader buffers. Individual track energy determines suggested links. Only top-level outputs
+  contribute to the summed low-frequency estimate. Children divide their group's share proportionally.
+  `MasterSections` captures three-second profile deltas and short-term LUFS. The baseline selection uses
+  track activity, bass energy and Main loudness. Each candidate is checked against those same time windows.
+  `model::masterCentres` defines the automatic EQ frequencies, per-track partitions and the comparison strip.
+  The existing live six-second meter and the first six Tone Group parameters keep their original meanings.
+- MAS-6 adds Mid and Side power from conjugate pairs of the same packed FFT at 320 Hz–16 kHz.
+  For assisted reference matches, broad ratios from the eight partitions drive a separate Master Bus tone
+  stage. The linked envelope blends two presence shelves. A fixed air shelf precedes a gated high-frequency
+  residual whose gain follows the ratio of fast and slow levels. The three controls follow the original six
+  parameter IDs and default to zero. The limiter tracks time in deep reduction by sample. Only the processing
+  thread reads these counts after a pass. The Free loudness search can trade brief extra peak reduction for
+  level, while checking section contrast, LRA, true peak and low-band change at equal loudness.
+- MAS-7 adjusts 125 Hz body, upper harmonics, low-band stereo retention and limiter recovery only
+  for loud assisted Free matches with a bass-heavy project, aligned sections and positive gain demand.
+  EQ slope parameters follow the existing timing bank. Each channel has space for eight filter sections
+  per band. The editor consumes separate input and output display taps.
+- MAS-8 appends BassPunch to Master Bus. The stereo-linked 155 Hz shelf residual drives 6 ms and
+  85 ms power followers. Their normalized difference sets a smoothed bipolar mix of the residual.
+  Zero depth skips the stage. The same MasterPlan tone array configures preview and the committed
+  chain. The in-memory media edit marks its progress as masterScan and never opens the export chooser.
+  Live metering during playback leaves the full-track A/B trims and paused report intact.
+- An offline scan can retain up to 192 MiB of stereo float PCM at the latency-aligned input to a contiguous
+  EQ → bus → clipper → limiter chain at the end of Main, with unity mixer gain. Later passes replay it through
+  the same preview processors and discard latency. Non-unity faders, other stage orders, downstream inserts
+  and longer arrangements use full graph renders. The cache belongs to the scan and is discarded on exit.
+- ENG-28 compares the current JUCE backend's cached output names twice per second on the message thread.
+  A stable new output queues one prompt when the UI is free. The response rechecks the backend, previous
+  output and endpoint availability before calling the normal audio settings handler. Startup and driver
+  changes establish a fresh baseline. Input-only endpoints never enter the list.
 - Export: `AudioEngine::beginOffline()` (message thread) removes the device callback and consumes pending transport requests;
   a worker calls `renderOffline()` which drives `renderBlock` with exact block sizes until the caller says stop; `endOffline()`
   restores transport/loop/metronome and re-adds the callback. While `offlineStemSlot_` is set, `renderBlock` also copies each requested
@@ -414,6 +455,10 @@ Live 12 draws its whole UI itself with **Skia**. Sonora does the same:
 - Frame pacing: `juce::VBlankAttachment`; widget `tick()` at ~30 Hz for animation (playhead, meters);
   a frame is rendered only when the root is dirty. `root.layout()` runs before each paint so views
   rebuild for the current song before drawing.
+- UI-54c: the status bar borrows the DetailView device widgets to paint the miniature. `MainLayout::layout`
+  must synchronize this view even while its panel is hidden. In particular, `beginDeviceEdit` temporarily
+  publishes a null song to release borrowed model and processor references before an in-place edit. Skipping
+  that notification can leave the old boxes looking current because neither outer pointer has changed.
 - Colours come from `ui::Theme` tokens named like Live's `.ask` theme keys, so a user's Live theme
   can be imported 1:1 (Options > Load Live Theme).
 - `DeviceFace` (UI-33) owns dedicated FM/sample/dynamics/Vector/Impulse/Echo compact faces. Parameter widgets use
@@ -516,6 +561,13 @@ which preserves unknown original data and handles Save -> Undo -> Save of newly 
 editing backend busy. Consolidation/analysis use worker-side `ClipRender` and `AudioToMidi`; Freeze/Bounce detach the
 audio callback and use the existing graph via pre-mixer offline stems. Only after success does one EditCommand commit.
 Project changes/Finder drops are refused while processing. Generated files remain for history and are project media.
+
+For pre-mixer bounces the offline worker walks render dependencies backwards from the requested stems, including
+group members and sidechains, then runs those jobs in serial schedule order. Unsafe routes or a dependency on Main
+fall back to the full graph. Offline setup and restoration still cover the graph. Local transport commands avoid
+dispatching collaborative requests. A stopped or non-advancing clock aborts the render before replacing the destination.
+The worker publishes stage, part and tail progress for the UI and checks cancellation between blocks. The modal
+bounce commit reuses the initial device-state snapshot to avoid a second synchronous plug-in state capture.
 
 Freeze retains the original Track and owns separate cached Arrangement/Session clips. Graph construction substitutes
 `frozenPlaybackTrack` (Audio/no devices), retains mixer/send automation and uses the cache's tempo markers. Missing

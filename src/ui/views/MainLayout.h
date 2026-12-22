@@ -42,6 +42,7 @@ public:
     void layout() override;
     void paint(SkCanvas& c, const Theme& t) override;
     void paintOverChildren(SkCanvas& c, const Theme& t) override;
+    void paintControlOverlays(SkCanvas&, const Theme&);
     bool keyPressed(const KeyEvent& k) override;
     bool interceptKey(const KeyEvent& k) override;
     void tick() override;
@@ -57,6 +58,7 @@ private:
     BrowserPanel* browser_;
     SessionView* session_;
     class DjView* dj_;
+    class MasteringView* mastering_;
     ArrangementView* arrangement_;
     DetailView* detail_;
     SamplerZoneEditor* zones_ = nullptr; // DEV-14b: a Sampler's zone editor, above the device view while its Zone tab is open

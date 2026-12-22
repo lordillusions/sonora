@@ -19,6 +19,10 @@ struct Route
 // Matrix destination a control drives (DestOff: not modulatable). Several controls can share one destination
 // (Octave/Semitone/Fine/Coarse all drive the oscillator pitch).
 int destinationForParameter(int parameter);
+// UI-50d. Imported-only destinations can be displayed even when a new
+// drag onto the same knob would use the native mapping.
+int displayDestination(int parameter);
+bool usesSource(const DeviceProcessor&, int slot, int source);
 bool isModulationSource(int source);
 // Every active route (source, destination and a non-zero amount) into the destination, in slot order.
 std::vector<Route> routesTo(const DeviceProcessor&, int destination);

@@ -53,6 +53,10 @@ test('MCP: legacy initialize exposes validated tools and requires explicit attac
     await initialize(c);
     const list = await c.request('tools/list');
     assert.equal(list.result.tools.length, 42);
+    const exportSchema = list.result.tools.find(t => t.name === 'sonora_project_export_audio').inputSchema;
+    assert.deepEqual(exportSchema.properties.format.enum, ['wav', 'aiff', 'flac', 'mp3', 'ogg']);
+    assert.deepEqual(exportSchema.properties.bitrateKbps.enum, [64, 80, 96, 112, 128, 160, 192, 224, 256, 320]);
+    assert.ok(!exportSchema.required.includes('bitDepth'));
     const guide = await c.request('resources/read', { uri: 'sonora://docs/control-v1' });
     assert.match(guide.result.contents[0].text, /Sonora control API/);
     assert.equal((await c.tool('sonora_project_inspect')).ok, false);

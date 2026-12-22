@@ -26,6 +26,9 @@ std::vector<ParameterInfo> phaseParameters()
     p[P::MinCoherence] = makeParam("MinCoherence", "Min. Coherence", 0, 1, 0.25f, "%");
     p[P::Listen] = makeParam("Listen", "Listen", 0, 2, 0, "", false, {"Bass", "Sum", "Original Sum"});
     p[P::Output] = makeParam("Output", "Output", -24, 12, 0, "dB");
+    std::vector<std::string> divisions;
+    for (int divisor : P::kDivisors) divisions.push_back("1/" + std::to_string(divisor));
+    p[P::Monitor] = makeParam("Monitor", "Monitor Window", 0, (float) (divisions.size() - 1), P::kQuarter, "", false, divisions);
     return p;
 }
 
@@ -81,6 +84,18 @@ float PhaseAlign::hilbertStep(HilbertChain& c, const float (&coefficients)[4], f
     return x;
 }
 
+void PhaseAlign::setHostInfo(const HostInfo& info)
+{
+    if (std::isfinite(info.tempo) && info.tempo > 0)
+        tempo_.store(std::clamp(info.tempo, 20.0, 999.0), std::memory_order_relaxed);
+}
+
+double PhaseAlign::monitorMs(int division, double bpm)
+{
+    const int index = std::clamp(division, 0, (int) kDivisors.size() - 1);
+    return 240000.0 / (kDivisors[(size_t) index] * bpm);
+}
+
 void PhaseAlign::prepare(double sampleRate, int)
 {
     sampleRate_ = sampleRate > 0 ? sampleRate : 44100.0;
@@ -104,7 +119,26 @@ void PhaseAlign::reset()
     sinA_ = 0;
     rotationCounter_ = 0;
     mix_ = mixTarget_ = std::lround(value(ModeParam)) == Manual ? 1.0f : 0.0f;
-    recent_ = 0;
+    previousWorth_ = false;
+    previousAttackCancelled_ = {};
+    quickRelease_ = false;
+    invert_ = false;
+    flipMix_ = 0;
+    flippedShown_.store(false);
+    hits_.store(0);
+    historyNext_.store(0);
+    shapeBin_ = kShapeBins;
+    quietSamples_ = sinceMonitor_ = 1 << 30;
+    shapeDivision_.store(-1);
+    shapeSerial_.fetch_add(1, std::memory_order_release);
+    angleShown_.store(0);
+    target_.store(0);
+    mixShown_.store(mix_);
+    coherence_.store(0);
+    gainDb_.store(0);
+    potentialDb_.store(0);
+    bassUnderKickDb_.store(-120);
+    sidechainPresent_.store(false);
     verdict_.store(NoKick);
 }
 
@@ -115,26 +149,36 @@ void PhaseAlign::finishHit()
     const double magnitude = std::sqrt(ca_ * ca_ + cb_ * cb_);
     const double coherence = kk_ > 1e-12 && bass > 1e-12 ? std::min(1.0, magnitude / std::sqrt(kk_ * bass)) : 0.0;
     const float best = (float) (std::atan2(-cb_, ca_) * 180.0 / kPi);
-    // Low-end energy of kick + bass over the window: the bass as it came in vs rotated to the best angle (potential) and
-    // vs rotated to the angle that plays now (applied).
-    const double before = ll_, after = kl_ + bass + hh_ + 2.0 * (magnitude + kh_);
-    const double applied = std::cos((double) angle_ * kPi / 180.0) * ca_ - std::sin((double) angle_ * kPi / 180.0) * cb_;
-    const double afterApplied = kl_ + bass + hh_ + 2.0 * (applied + kh_);
-    const auto db = [before](double e) { return before > 1e-12 && e > 1e-12 ? (float) (10.0 * std::log10(e / before)) : 0.0f; };
-    const float potentialDb = db(after);
-    const float appliedDb = mix_ > 0.5f ? db(afterApplied) : 0.0f;
+    // Energy of (kick + high + c*A - s*B), including all cross terms. On a short
+    // tail the two quadrature signals need not have identical power. The applied
+    // value is measured separately, including the actual glide and wet/dry fade.
+    const double c = magnitude > 0 ? ca_ / magnitude : 1;
+    const double s = magnitude > 0 ? -cb_ / magnitude : 0;
+    const double predicted = base_ + c * c * aa_ + s * s * bb_ - 2 * c * s * ab_ + 2 * (c * baseA_ - s * baseB_);
+    const auto db = [this](double e) {
+        return (float) (10.0 * std::log10(std::max(1e-12, e) / std::max(1e-12, drySum_)));
+    };
+    // A short bass attack can end before the allpass pair settles. Only fall
+    // back to direct polarity reversal when rotation cannot recover the sum.
+    const bool flip = db(predicted) < kWorthDb && db(invertedSum_) >= kWorthDb;
+    const float potentialDb = db(flip ? invertedSum_ : predicted);
+    const float appliedDb = db(wetSum_);
     const float bassUnderKick = kk_ > 1e-12 ? (float) (10.0 * std::log10(std::max(bass, 1e-30) / kk_)) : -120.0f;
-    const bool used = coherence >= (double) value(MinCoherence) && kk_ > 1e-10;
+    const bool used = coherence >= (double) value(MinCoherence) && kk_ > 1e-10 && bassUnderKick >= -40;
     const int mode = (int) std::lround(value(ModeParam));
     const bool worth = used && potentialDb >= kWorthDb;
-    recent_ = ((recent_ << 1) | (worth ? 1u : 0u)) & 0xFFu;
-    int worthCount = 0;
-    for (uint32_t bits = recent_; bits != 0; bits >>= 1) worthCount += (int) (bits & 1u);
     if (mode == Auto)
     {
-        if (worth) learned_ = best;
-        if (worthCount >= 2) mixTarget_ = 1.0f;
-        else if (worthCount == 0) mixTarget_ = 0.0f;
+        if (worth)
+        {
+            learned_ = flip ? 180.0f : best;
+            invert_ = flip;
+        }
+        // Require confirmation to engage, but never keep applying a stale
+        // rotation for eight more beats after the dry bass comes into phase.
+        mixTarget_ = worth && previousWorth_ ? 1.0f : 0.0f;
+        if (mixTarget_ > 0) quickRelease_ = false;
+        previousWorth_ = worth;
     }
     Verdict v = Aligning;
     if (mode == Manual) v = ManualAngle;
@@ -147,7 +191,7 @@ void PhaseAlign::finishHit()
     potentialDb_.store(potentialDb, std::memory_order_relaxed);
     bassUnderKickDb_.store(bassUnderKick, std::memory_order_relaxed);
     const int slot = historyNext_.load(std::memory_order_relaxed);
-    histAngle_[(size_t) slot].store(best, std::memory_order_relaxed);
+    histAngle_[(size_t) slot].store(flip ? 180.0f : best, std::memory_order_relaxed);
     histCoherence_[(size_t) slot].store((float) coherence, std::memory_order_relaxed);
     histGain_[(size_t) slot].store(appliedDb, std::memory_order_relaxed);
     histPotential_[(size_t) slot].store(potentialDb, std::memory_order_relaxed);
@@ -155,17 +199,30 @@ void PhaseAlign::finishHit()
     histUsed_[(size_t) slot].store(used, std::memory_order_relaxed);
     historyNext_.store((slot + 1) % kHistory, std::memory_order_relaxed);
     hits_.fetch_add(1, std::memory_order_release);
+}
 
-    // The last hit's picture, the bass rotated to that hit's best angle.
-    const float c = std::cos(best * (float) kPi / 180.0f), s = std::sin(best * (float) kPi / 180.0f);
-    const int bins = std::min(shapeBin_, kShapeBins);
-    for (int b = 0; b < bins; ++b)
+void PhaseAlign::flushMonitorBin()
+{
+    const float inv = 1.0f / (float) shapeCounter_;
+    do
+    {
+        capKick_[(size_t) shapeBin_] = binKick_ * inv;
+        capBefore_[(size_t) shapeBin_] = binBefore_ * inv;
+        capAfter_[(size_t) shapeBin_] = binAfter_ * inv;
+        ++shapeBin_;
+        shapeProgress_ -= 1.0;
+    }
+    while (shapeProgress_ >= 1.0 && shapeBin_ < kShapeBins);
+    shapeCounter_ = 0;
+    binKick_ = binBefore_ = binAfter_ = 0;
+    if (shapeBin_ < kShapeBins) return;
+    for (int b = 0; b < kShapeBins; ++b)
     {
         shapeKick_[(size_t) b].store(capKick_[(size_t) b], std::memory_order_relaxed);
-        shapeBefore_[(size_t) b].store(capLow_[(size_t) b], std::memory_order_relaxed);
-        shapeAfter_[(size_t) b].store(c * capA_[(size_t) b] - s * capB_[(size_t) b], std::memory_order_relaxed);
+        shapeBefore_[(size_t) b].store(capBefore_[(size_t) b], std::memory_order_relaxed);
+        shapeAfter_[(size_t) b].store(capAfter_[(size_t) b], std::memory_order_relaxed);
     }
-    shapeBins_.store(bins, std::memory_order_relaxed);
+    shapeDivision_.store(captureDivision_, std::memory_order_relaxed);
     shapeSerial_.fetch_add(1, std::memory_order_release);
 }
 
@@ -191,19 +248,41 @@ void PhaseAlign::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
     const float threshold = juce::Decibels::decibelsToGain(value(Threshold));
     const float output = juce::Decibels::decibelsToGain(value(Output));
     windowSamples_ = std::max(16, (int) (value(Window) * 0.001f * (float) sampleRate_));
-    shapeSamplesPerBin_ = std::max(1, windowSamples_ / kShapeBins);
-    const float target = mode == Manual ? value(Angle) : learned_;
+    const int division = monitorDivision();
+    const double binStep = 1000.0 * kShapeBins / (sampleRate_ * monitorMs(division, tempo()));
+    if (division != captureDivision_ || kickL == nullptr) shapeBin_ = kShapeBins;
+    const float manualAngle = value(Angle);
     const float degreesPerSample = 180.0f / std::max(1.0f, value(Speed) * 0.001f * (float) sampleRate_);
     const auto coefficient = [&](double seconds) { return (float) std::exp(-1.0 / (seconds * sampleRate_)); };
     const float fastAttack = coefficient(0.0005), fastRelease = coefficient(0.03);
     const float slowAttack = coefficient(0.03), slowRelease = coefficient(0.3);
     const int refractory = (int) (0.06 * sampleRate_);
+    const int quietGap = (int) (0.015 * sampleRate_);
     const bool bypass = isBypassed();
-    if (mode == Manual) mixTarget_ = 1.0f;
-    if (kickL == nullptr && mode == Auto) mixTarget_ = 0.0f; // no kick: nothing to follow
+    if (mode == Manual)
+    {
+        mixTarget_ = 1.0f;
+        invert_ = previousWorth_ = false;
+    }
+    if (kickL == nullptr)
+    {
+        inHit_ = false;
+        armed_ = true;
+        kickSplit_ = {};
+        quietSamples_ = sinceMonitor_ = 1 << 30;
+        fast_ = slow_ = 0;
+        sinceHit_ = 1 << 30;
+        previousWorth_ = false;
+        if (mode == Auto) mixTarget_ = 0;
+    }
     if (kickL == nullptr) verdict_.store(mode == Manual ? ManualAngle : NoKick, std::memory_order_relaxed);
     else if (hits_.load(std::memory_order_relaxed) == 0 && mode != Manual) verdict_.store(Waiting, std::memory_order_relaxed);
-    const float mixStep = 1.0f - (float) std::exp(-1.0 / (0.15 * sampleRate_));
+    const float mixStep = 1.0f / (float) (0.15 * sampleRate_);
+    const int attackSamples = (int) (0.008 * sampleRate_);
+    const float releaseStep = 1.0f / (float) (0.003 * sampleRate_);
+    const int timeout = (int) sampleRate_;
+    const int maxWait = std::min(2 * windowSamples_, (int) (0.30 * sampleRate_));
+    const int minOverlap = std::min(windowSamples_, (int) (0.06 * sampleRate_));
 
     for (int i = 0; i < n; ++i)
     {
@@ -226,6 +305,7 @@ void PhaseAlign::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
         if (--rotationCounter_ <= 0)
         {
             rotationCounter_ = 16;
+            const float target = mode == Manual ? manualAngle : learned_;
             const float delta = wrapDegrees(target - angle_);
             const float step = degreesPerSample * 16.0f;
             angle_ = std::abs(delta) <= step ? target : wrapDegrees(angle_ + std::copysign(step, delta));
@@ -244,56 +324,115 @@ void PhaseAlign::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
             const float level = std::abs(kickLow);
             fast_ = level > fast_ ? fastAttack * fast_ + (1 - fastAttack) * level : fastRelease * fast_ + (1 - fastRelease) * level;
             slow_ = level > slow_ ? slowAttack * slow_ + (1 - slowAttack) * level : slowRelease * slow_ + (1 - slowRelease) * level;
-            ++sinceHit_;
+            if (sinceHit_ < timeout && ++sinceHit_ == timeout && mode == Auto)
+            {
+                previousWorth_ = false;
+                mixTarget_ = 0;
+                verdict_.store(Waiting, std::memory_order_relaxed);
+            }
             if (! armed_ && fast_ < 1.1f * slow_) armed_ = true;
             if (armed_ && ! inHit_ && sinceHit_ > refractory && fast_ > threshold && fast_ > 1.4f * slow_)
             {
                 armed_ = false;
                 inHit_ = true;
                 sinceHit_ = hitSamples_ = 0;
-                ca_ = cb_ = kk_ = aa_ = bb_ = kl_ = ll_ = hh_ = kh_ = 0;
-                shapeBin_ = shapeCounter_ = 0;
-                binKick_ = binLow_ = binA_ = binB_ = 0;
+                peakEnvelope_ = 0;
+                overlapStart_ = -1;
+                ca_ = cb_ = kk_ = aa_ = bb_ = drySum_ = wetSum_ = invertedSum_ = 0;
+                base_ = ab_ = baseA_ = baseB_ = 0;
             }
+
+            // Line up the grid with the unfiltered attack after a rest. The
+            // low-band detector can fire tens of ms later on a pitch sweep.
+            // Fall back to it for kicks without a quiet gap. Never retrigger
+            // a longer display span just because another kick arrived.
+            const bool loud = std::abs(kickFull) >= threshold;
+            const bool attack = loud && quietSamples_ >= quietGap;
+            quietSamples_ = loud ? 0 : std::min(quietGap, quietSamples_ + 1);
+            if (sinceMonitor_ < refractory) ++sinceMonitor_;
+            if ((attack || sinceHit_ == 0) && sinceMonitor_ >= refractory && shapeBin_ >= kShapeBins - 1)
+            {
+                // Rounding a beat to samples may bring the next onset a sample early.
+                if (shapeBin_ == kShapeBins - 1 && shapeCounter_ > 0) flushMonitorBin();
+                captureDivision_ = division;
+                shapeProgress_ = 0;
+                sinceMonitor_ = shapeBin_ = shapeCounter_ = 0;
+                binKick_ = binBefore_ = binAfter_ = 0;
+            }
+        }
+        mix_ += std::clamp(mixTarget_ - mix_, quickRelease_ ? -releaseStep : -mixStep, mixStep);
+        const float flipTarget = invert_ ? 1.0f : 0.0f;
+        flipMix_ = mix_ <= 0 ? flipTarget : flipMix_ + std::clamp(flipTarget - flipMix_, -mixStep, mixStep);
+        const float amount = bypass ? 0.0f : mix_;
+        const float bassL = std::lerp(inL, std::lerp(rotL + highL, -inL, flipMix_), amount);
+        const float bassR = std::lerp(inR, std::lerp(rotR + highR, -inR, flipMix_), amount);
+        // PLG-21d. Integrate the tempo across blocks, including a tempo change
+        // between the initial kick transient and a delayed bass entry.
+        if (shapeBin_ < kShapeBins)
+        {
+            binKick_ += kickFull;
+            binBefore_ += 0.5f * (inL + inR);
+            binAfter_ += 0.5f * (bassL + bassR);
+            ++shapeCounter_;
+            shapeProgress_ += binStep;
+            if (shapeProgress_ + 1e-9 >= 1.0) flushMonitorBin();
         }
         if (inHit_)
         {
-            const float monoA = 0.5f * (a[0] + a[1]), monoB = 0.5f * (b[0] + b[1]), monoLow = 0.5f * (lowL + lowR);
-            // Against the kick as it sounds (unfiltered): the low-pass would shift its phase. The bass's A/B only hold its
-            // low band, so the kick's click and highs barely count. Coherence is normalised by the kick's low-band energy.
-            const float monoHigh = 0.5f * (highL + highR), monoIn = 0.5f * (inL + inR);
-            ca_ += (double) kickFull * monoA;
-            cb_ += (double) kickFull * monoB;
-            kk_ += (double) kickLow * kickLow;
-            aa_ += (double) monoA * monoA;
-            bb_ += (double) monoB * monoB;
-            kl_ += (double) kickFull * kickFull;                       // kick energy (as heard)
-            ll_ += (double) (kickFull + monoIn) * (kickFull + monoIn); // kick + bass as it came in
-            hh_ += (double) monoHigh * monoHigh;
-            kh_ += (double) kickFull * monoHigh;
-            binKick_ += kickFull;
-            binLow_ += monoLow;
-            binA_ += monoA;
-            binB_ += monoB;
-            if (++shapeCounter_ >= shapeSamplesPerBin_ && shapeBin_ < kShapeBins)
+            // PLG-21c. A rest before the bass carries no phase information. If
+            // the kick is still strong, allow one more window for a late entry.
+            // Keep at least a few cycles for the decision near a window edge.
+            peakEnvelope_ = std::max(peakEnvelope_, fast_);
+            const float monoIn = 0.5f * (inL + inR);
+            if (overlapStart_ < 0 && std::abs(monoIn) > peakEnvelope_ * 0.01f)
+                overlapStart_ = hitSamples_;
+            ++hitSamples_;
+            if (overlapStart_ < 0)
             {
-                const float inv = 1.0f / (float) shapeCounter_;
-                capKick_[(size_t) shapeBin_] = binKick_ * inv; // the kick as it sounds
-                capLow_[(size_t) shapeBin_] = binLow_ * inv;
-                capA_[(size_t) shapeBin_] = binA_ * inv;
-                capB_[(size_t) shapeBin_] = binB_ * inv;
-                ++shapeBin_;
-                shapeCounter_ = 0;
-                binKick_ = binLow_ = binA_ = binB_ = 0;
+                if (hitSamples_ >= windowSamples_ && (hitSamples_ >= maxWait || fast_ < 0.25f * peakEnvelope_))
+                    finishHit();
             }
-            if (++hitSamples_ >= windowSamples_) finishHit();
+            else
+            {
+                const double aMid = 0.5 * (a[0] + a[1]), bMid = 0.5 * (b[0] + b[1]);
+                const double base = kickFull + 0.5 * (highL + highR);
+                const float monoOut = 0.5f * (bassL + bassR);
+                // Use the kick as heard for phase. The detector's low-pass adds delay.
+                ca_ += kickFull * aMid;
+                cb_ += kickFull * bMid;
+                kk_ += (double) kickLow * kickLow;
+                aa_ += aMid * aMid;
+                bb_ += bMid * bMid;
+                ab_ += aMid * bMid;
+                base_ += base * base;
+                baseA_ += base * aMid;
+                baseB_ += base * bMid;
+                drySum_ += (double) (kickFull + monoIn) * (kickFull + monoIn);
+                invertedSum_ += (double) (kickFull - monoIn) * (kickFull - monoIn);
+                wetSum_ += (double) (kickFull + monoOut) * (kickFull + monoOut);
+                // A reversal can make last hit's correction actively destructive.
+                // Compare the same attack interval on consecutive hits. Release
+                // early only on a clear switch from cancellation to addition.
+                const int elapsed = hitSamples_ - overlapStart_;
+                if (mode == Auto && (elapsed == attackSamples || elapsed == 3 * attackSamples))
+                {
+                    // Check again after the allpass chains have settled.
+                    auto& cancelled = previousAttackCancelled_[elapsed == attackSamples ? 0u : 1u];
+                    if (cancelled && drySum_ > 1.25 * invertedSum_ && wetSum_ < 0.63 * drySum_)
+                    {
+                        quickRelease_ = true;
+                        mixTarget_ = 0;
+                        previousWorth_ = false;
+                    }
+                    cancelled = invertedSum_ > 1.25 * drySum_;
+                }
+                const int length = std::max(windowSamples_ - overlapStart_, minOverlap);
+                if (elapsed >= length) finishHit();
+            }
         }
 
-        mix_ += (mixTarget_ - mix_) * mixStep;
         if (bypass) continue;
-        // Transparent until it helps: the untouched bass, or (fading in) the rotated low band with the matched high band.
-        const float procL = rotL + highL, procR = rotR + highR;
-        float outL = (inL + mix_ * (procL - inL)) * output, outR = (inR + mix_ * (procR - inR)) * output;
+        float outL = bassL * output, outR = bassR * output;
         if (listen == ListenOriginalSum) { outL = inL; outR = inR; }
         if (listen != ListenBass && kickL != nullptr)
         {
@@ -303,8 +442,9 @@ void PhaseAlign::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
         left[i] = outL;
         if (right != left) right[i] = outR;
     }
-    angleShown_.store(angle_, std::memory_order_relaxed);
-    target_.store(target, std::memory_order_relaxed);
+    flippedShown_.store(flipMix_ > 0.5f && mix_ > 0, std::memory_order_relaxed);
+    angleShown_.store(flipMix_ > 0.5f ? 180.0f : angle_, std::memory_order_relaxed);
+    target_.store(mode == Manual ? manualAngle : learned_, std::memory_order_relaxed);
     mixShown_.store(mix_, std::memory_order_relaxed);
 }
 
@@ -322,7 +462,8 @@ bool PhaseAlign::takeShape(Shape& out, uint32_t serial) const
 {
     const uint32_t now = shapeSerial_.load(std::memory_order_acquire);
     if (now == serial) return false;
-    out.bins = shapeBins_.load(std::memory_order_relaxed);
+    out.division = shapeDivision_.load(std::memory_order_relaxed);
+    out.bins = out.division < 0 ? 0 : kShapeBins;
     for (int b = 0; b < out.bins; ++b)
     {
         out.kick[(size_t) b] = shapeKick_[(size_t) b].load(std::memory_order_relaxed);
@@ -335,7 +476,7 @@ bool PhaseAlign::takeShape(Shape& out, uint32_t serial) const
 
 std::vector<DeviceProcessor::UiGroup> PhaseAlign::uiGroups() const
 {
-    return {{"Detect", {Threshold, Window, MinCoherence}, 2}, {"Align", {ModeParam, Angle, Speed, Crossover}, 2},
+    return {{"Detect", {Threshold, Window, MinCoherence, Monitor}, 2}, {"Align", {ModeParam, Angle, Speed, Crossover}, 2},
             {"Out", {Listen, Output}, 1}};
 }
 } // namespace sonora::devices

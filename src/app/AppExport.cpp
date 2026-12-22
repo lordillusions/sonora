@@ -14,10 +14,17 @@ void AppController::loadExportSettings()
 {
     auto& p = settings();
     auto& s = ui_.exportSettings;
-    s.format = std::clamp(p.getIntValue("exportFormat", 0), 0, 2);
+    const auto index = p.getIntValue("exportFormat", 0);
+    s.format = index >= 0 && (size_t) index < std::size(engine::exportFormats) ? static_cast<engine::ExportFormat>(index) : engine::ExportFormat::Wav;
+    const auto loadRate = [&p](const char* key, int fallback) {
+        const int rate = p.getIntValue(key, fallback);
+        return engine::bitrateIndex(rate) >= 0 ? rate : fallback;
+    };
+    s.mp3Kbps = loadRate("exportMp3Kbps", s.mp3Kbps);
+    s.oggKbps = loadRate("exportOggKbps", s.oggKbps);
     s.bitDepth = p.getIntValue("exportBitDepth", 24);
     if (s.bitDepth != 16 && s.bitDepth != 24 && s.bitDepth != 32) s.bitDepth = 24;
-    if (s.format != 0 && s.bitDepth == 32) s.bitDepth = 24;
+    if ((s.format == engine::ExportFormat::Aiff || s.format == engine::ExportFormat::Flac) && s.bitDepth == 32) s.bitDepth = 24;
     s.normalize = p.getBoolValue("exportNormalize", false);
     s.mono = p.getBoolValue("exportMono", false);
     s.dither = p.getBoolValue("exportDither", true);
@@ -28,7 +35,9 @@ void AppController::saveExportSettings()
 {
     auto& p = settings();
     const auto& s = ui_.exportSettings;
-    p.setValue("exportFormat", s.format);
+    p.setValue("exportFormat", (int) s.format);
+    p.setValue("exportMp3Kbps", s.mp3Kbps);
+    p.setValue("exportOggKbps", s.oggKbps);
     p.setValue("exportBitDepth", s.bitDepth);
     p.setValue("exportNormalize", s.normalize);
     p.setValue("exportMono", s.mono);
@@ -64,7 +73,8 @@ void AppController::startExport(const ui::ExportSettings& s)
     static const double tails[] = {0.0, 1.0, 2.0, 4.0, 8.0, 0.0};
     o.tailSeconds = tails[std::clamp(s.tail, 0, 5)];
     o.autoTail = s.tail == 5;
-    o.format = s.format == 1 ? engine::ExportFormat::Aiff : s.format == 2 ? engine::ExportFormat::Flac : engine::ExportFormat::Wav;
+    o.format = s.format;
+    o.bitrateKbps = s.format == engine::ExportFormat::Mp3 ? s.mp3Kbps : s.oggKbps;
     o.bitDepth = s.bitDepth;
     o.dither = s.dither;
     o.normalize = s.normalize;
@@ -122,6 +132,7 @@ void AppController::beginExport(engine::ExportOptions options)
     }
     exporting_ = true;
     exportCancel_ = false;
+    exportActivity_.reset();
     exportProgress_ = 0.0f;
     ui_.exportState.phase = ui::ExportState::Phase::Running;
     exportPoller_.startTimerHz(10);
@@ -131,7 +142,10 @@ void AppController::beginExport(engine::ExportOptions options)
     std::weak_ptr<bool> alive = alive_;
     pool_.addJob([this, alive, job = std::move(options)] {
         engine::Exporter exporter(engine_, *song_);
-        auto result = std::make_shared<engine::ExportResult>(exporter.run(job, exportProgress_, exportCancel_));
+        auto result = std::make_shared<engine::ExportResult>();
+        try { *result = exporter.run(job, exportProgress_, exportCancel_, &exportActivity_); }
+        catch (const std::exception& error) { result->error = error.what(); }
+        catch (...) { result->error = "Audio export failed."; }
         juce::MessageManager::callAsync([this, alive, result] {
             if (! alive.expired())
                 finishExport(*result);
@@ -141,7 +155,20 @@ void AppController::beginExport(engine::ExportOptions options)
 
 void AppController::ExportPoller::timerCallback()
 {
-    owner_.ui_.exportState.progress = owner_.exportProgress_.load();
+    auto& state = owner_.ui_.exportState;
+    state.progress = owner_.exportProgress_.load();
+    using Stage = engine::ExportActivity::Stage;
+    switch (owner_.exportActivity_.stage.load())
+    {
+        case Stage::Idle: break;
+        case Stage::Loading: state.detail = "Loading samples"; break;
+        case Stage::Rendering: state.detail = "Rendering audio"; break;
+        case Stage::Tail:
+            state.detail = "Rendering effect tail   " + juce::String(owner_.exportActivity_.tailMs.load() * .001, 1).toStdString() + " s";
+            break;
+        case Stage::Writing: state.detail = "Writing audio"; break;
+        case Stage::Preparing: state.detail = "Preparing clips"; break;
+    }
     if (owner_.ui_.requestRepaint)
         owner_.ui_.requestRepaint();
 }
@@ -189,8 +216,20 @@ void AppController::finishExport(const engine::ExportResult& result)
 
 void AppController::cancelExport()
 {
-    if (exporting_)
-        exportCancel_ = true;
+    if (! exporting_)
+    {
+        // A stale progress panel has no worker to acknowledge cancellation.
+        if (ui_.exportOpen && ui_.exportState.phase == ui::ExportState::Phase::Running)
+        {
+            ui_.closeExportPanel();
+            if (ui_.modelChanged) ui_.modelChanged();
+            if (ui_.requestRepaint) ui_.requestRepaint();
+        }
+        return;
+    }
+    if (exportCancel_.exchange(true)) return;
+    ui_.exportState.cancelling = true;
+    if (ui_.requestRepaint) ui_.requestRepaint();
 }
 
 } // namespace sonora::app

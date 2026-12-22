@@ -70,6 +70,9 @@ public:
     // creates (or reuses) a matrix route drawn as a ring around that control.
     Rect modulationSourceCell(int source) const;
     Rect modulationRingCell(int parameter, int ring = 0) const; // a grab point on the control's ring (editor coordinates)
+    int focusedSource() const { return focusedSource_; }
+    Rect sourceSummaryCell() const;
+    std::vector<int> focusedSlots() const;
     int modulationDragSource() const { return modDragSource_; }
     const devices::WavetableSynth* synth() const { return processor_; }
     int modulationTargetAt(float x, float y) const;            // modulatable control parameter under (x, y), -1 none
@@ -244,6 +247,12 @@ private:
     float envelopeFrozenTotal_ = 0, envelopeFrozenSustaining_ = 0, envelopeDragX_ = 0, envelopeDragY_ = 0, envelopeDragValue_ = 0, envelopeCurveSign_ = 1;
     RingTip ringTip_;
     bool arpView_ = false;
+    int focusedSource_ = -1;
+    TextButton* sourceSummary_ = nullptr;
+    void focusSource(int source);
+    void updateSourceSummary();
+    void showSourceRoutes();
+    std::string routeLabel(int slot) const;
     int modDragSource_ = -1, modDragTarget_ = -1, wheelDrag_ = -1; // wheelDrag_: 0 pitch bend, 1 mod wheel
     float modDragX_ = 0, modDragY_ = 0;
     std::array<TextButton*, 3> oscillatorMore_{};

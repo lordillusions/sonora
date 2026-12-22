@@ -4,6 +4,7 @@
 #include "devices/DeviceFactory.h"
 #include "devices/RackProcessor.h"
 #include "devices/native/FmSynth.h"
+#include "devices/native/AnalogEffects.h"
 #include "devices/native/LfoShaper.h"
 #include "devices/native/MidiVelocity.h"
 #include "devices/native/Simpler.h"
@@ -315,4 +316,103 @@ TEST_CASE("native rack: state capture retains unsupported child identity and nes
     CHECK(again.song->tracks[0].devices[0].chains[0].devices[1].sampleParts[0].rootKey == 49);
     CHECK(! again.song->tracks[0].devices[0].chains[0].devices[1].enabled);
     CHECK_NEAR(again.song->tracks[0].devices[0].chains[0].devices[1].param("Pitch/TransposeKey", 0), 7, 0);
+}
+
+TEST_CASE("analog effects: tape transport aligns bypass and dry, saturation softens transients")
+{
+    using Tape = devices::TapeBus;
+    juce::MidiBuffer midi;
+    for (int rate : {44100, 48000, 96000})
+    {
+        Tape tape;
+        tape.prepare(rate, 512);
+        auto audio = blank(512);
+        for (bool bypass : {true, false})
+        {
+            tape.setBypassed(bypass);
+            tape.setParameter(Tape::Mix, bypass ? 100.f : 0.f);
+            tape.reset();
+            audio.clear();
+            audio.setSample(0, 0, .6f);
+            tape.process(audio, midi);
+            CHECK_NEAR(audio.getSample(0, tape.latencySamples()), .6, .00001);
+            CHECK_NEAR(audio.getMagnitude(1, 0, 512), 0, .00001);
+        }
+        tape.setParameter(Tape::Mix, 100);
+        auto response = [&](float level, int size) {
+            tape.prepare(rate, size);
+            auto tone = blank(rate / 2);
+            for (int i = 0; i < tone.getNumSamples(); ++i)
+                tone.setSample(0, i, level * (float) std::sin(2000 * std::numbers::pi * i / rate));
+            for (int i = 0; i < tone.getNumSamples(); i += size)
+            {
+                juce::AudioBuffer<float> block(tone.getArrayOfWritePointers(), 2, i, std::min(size, tone.getNumSamples() - i));
+                tape.process(block, midi);
+            }
+            finite(tone);
+            return tone.getRMSLevel(0, rate / 4, rate / 4) * std::sqrt(2.f) / level;
+        };
+        CHECK_NEAR(response(.025f, 127), 1, .08);
+        const float loud = response(.8f, 127);
+        CHECK(loud > .25f && loud < .6f);
+        CHECK_NEAR(response(.8f, 512), loud, .00001);
+    }
+}
+
+TEST_CASE("analog effects: chorus delay, stereo spread, feedback and clean reset")
+{
+    using Chorus = devices::AnalogChorus;
+    Chorus chorus;
+    juce::MidiBuffer midi;
+    chorus.setParameter(Chorus::Depth, 0);
+    chorus.setParameter(Chorus::Mix, 100);
+    chorus.setParameter(Chorus::Color, 0);
+    chorus.prepare(48000, 4800);
+    auto audio = blank(4800);
+    audio.setSample(0, 0, 1);
+    chorus.process(audio, midi);
+    CHECK_NEAR(audio.getMagnitude(0, 0, 960), 0, .00001);
+    CHECK(audio.getSample(0, 960) > .5f);
+    CHECK_NEAR(audio.getMagnitude(1, 0, 4800), 0, .00001);
+    chorus.setParameter(Chorus::Spread, 180);
+    chorus.setParameter(Chorus::Depth, 90);
+    chorus.setParameter(Chorus::Feedback, 85);
+    chorus.reset();
+    audio.clear();
+    for (int ch = 0; ch < 2; ++ch) audio.setSample(ch, 1200, 1);
+    chorus.process(audio, midi);
+    CHECK(audio.getMagnitude(0, 2000, 160) > .15f);
+    CHECK(audio.getMagnitude(1, 2160, 160) > .15f);
+    CHECK(audio.getMagnitude(0, 3000, 300) > .01f);
+    chorus.reset();
+    audio.clear();
+    chorus.process(audio, midi);
+    CHECK_NEAR(audio.getMagnitude(0, 4800), 0, .00001);
+}
+
+TEST_CASE("analog effects: native piano chain recalls from a saved set")
+{
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    auto& song = *loaded.song;
+    const auto index = song.tracks[0].devices.size();
+    for (const auto* tag : {"SonoraTapeBus", "SonoraAnalogChorus"})
+    {
+        auto d = devices::nativeDeviceModel(tag);
+        REQUIRE(d.parameters.size() == 8);
+        d.parameters[0].value = 1.2;
+        model::insertDevice(0, d).apply(song);
+    }
+    juce::TemporaryFile set(".als");
+    REQUIRE(io::saveAls(song, set.getFile()).ok);
+    auto saved = io::loadAls(set.getFile());
+    REQUIRE(saved && saved.song->tracks[0].devices.size() == index + 2);
+    for (const auto i : {index, index + 1})
+    {
+        auto& d = saved.song->tracks[0].devices[i];
+        CHECK(d.type == song.tracks[0].devices[i].type);
+        auto effect = devices::createNative(d);
+        REQUIRE(effect);
+        CHECK_NEAR(effect->getParameter(0), 1.2, .001);
+    }
 }

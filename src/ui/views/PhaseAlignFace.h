@@ -31,6 +31,9 @@ public:
     std::function<std::string()> sidechainName;
     std::function<void()> onChooseSidechain;
 
+    std::function<double()> projectTempo;
+    double monitorTempo() const;
+    std::string monitorCaption(int division) const;
     std::string verdictTitle() const;
     std::string verdictDetail() const;
     SkColor verdictColour() const;
@@ -55,5 +58,6 @@ private:
     uint32_t hits_ = 0;
     float angle_ = 0, target_ = 0, mix_ = 0;
     int verdict_ = -1;
+    double lastTempo_ = 0;
 };
 } // namespace sonora::ui

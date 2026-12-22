@@ -16,6 +16,9 @@
 #include "devices/native/Compressor.h"
 #include "devices/native/EqEight.h"
 #include "devices/native/Limiter.h"
+#include "devices/native/AnalogEffects.h"
+#include "devices/native/Mastering.h"
+#include "devices/native/SonoraMaster.h"
 #include "devices/native/Reverb.h"
 #include "devices/native/Redux.h"
 #include "devices/native/ClassicEffects.h"
@@ -249,6 +252,13 @@ std::unique_ptr<DeviceProcessor> createSonoraStandIn(const model::Device& d, Bui
             note(ctx, d.plugin->name + ": the saved settings could not be read (" + error + "), using the defaults");
         dev = std::move(phase);
     }
+    else if (which == SonoraPlugin::Master) // MAS-10
+    {
+        auto master = std::make_unique<SonoraMaster>();
+        if (! body.empty() && ! plugins::decodeParameterState(body.data(), body.size(), *master, "SonoraMaster", "Sonora Master", error))
+            note(ctx, d.plugin->name + ": the saved settings could not be read (" + error + "), using the defaults");
+        dev = std::move(master);
+    }
     else if (which == SonoraPlugin::Correlation) // PLG-24
     {
         auto meter = std::make_unique<Correlation>();
@@ -431,6 +441,22 @@ std::unique_ptr<DeviceProcessor> createNative(const model::Device& d, std::vecto
         }
         dev = std::move(hush);
     }
+    else if (d.type == "SonoraTapeBus")
+        dev = std::make_unique<TapeBus>();
+    else if (d.type == "SonoraAnalogChorus")
+        dev = std::make_unique<AnalogChorus>();
+    else if (d.type == "SonoraMaster")
+        dev = std::make_unique<SonoraMaster>();
+    else if (d.type == "SonoraMasterEq")
+        dev = std::make_unique<MasterEq>();
+    else if (d.type == "SonoraMasterBus")
+        dev = std::make_unique<MasterBus>();
+    else if (d.type == "SonoraClipper")
+        dev = std::make_unique<MasterClipper>();
+    else if (d.type == "SonoraMasterLimiter")
+        dev = std::make_unique<MasterLimiter>();
+    else if (d.type == "SonoraToneGroup")
+        dev = std::make_unique<ToneGroup>();
     else if (d.type == "SonoraKickstract") // PLG-17
         dev = std::make_unique<Kickstract>();
     else if (d.type == "SonoraStutter") // PLG-18
@@ -494,7 +520,7 @@ std::vector<uint8_t> sonoraVst3State(const model::Device& d)
 {
     if (d.type == "SonoraWavetable") return plugins::encodePrismPreset(d);
     if (d.type != "SonoraCurveLfo" && d.type != "SonoraHush" && d.type != "SonoraKickstract" && d.type != "SonoraStutter" && d.type != "SonoraPhaseAlign" && d.type != "SonoraSweep"
-        && d.type != "SonoraCorrelation" && d.type != "SonoraPhrase" && d.type != "SonoraSeraph")
+        && d.type != "SonoraCorrelation" && d.type != "SonoraPhrase" && d.type != "SonoraSeraph" && d.type != "SonoraMaster")
         return {};
     const auto dev = createNative(d);
     if (const auto* lfo = dynamic_cast<const CurveLfo*>(dev.get())) return plugins::encodeCurveLfoState(*lfo);
@@ -503,6 +529,7 @@ std::vector<uint8_t> sonoraVst3State(const model::Device& d)
     if (const auto* stutter = dynamic_cast<const Stutter*>(dev.get())) return plugins::encodeStutterState(*stutter);
     if (const auto* phase = dynamic_cast<const PhaseAlign*>(dev.get())) return plugins::encodeParameterState(*phase, "SonoraPhaseAlign");
     if (const auto* meter = dynamic_cast<const Correlation*>(dev.get())) return plugins::encodeParameterState(*meter, "SonoraCorrelation");
+    if (const auto* master = dynamic_cast<const SonoraMaster*>(dev.get())) return plugins::encodeParameterState(*master, "SonoraMaster");
     if (const auto* seraph = dynamic_cast<const Seraph*>(dev.get()))
         return plugins::encodeParameterState(*seraph, "SonoraSeraph", seraph->stateAttributes());
     if (const auto* sweep = dynamic_cast<const Sweep*>(dev.get()))

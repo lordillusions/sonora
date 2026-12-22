@@ -244,6 +244,7 @@ public:
     bool stepper = false;                      // Serum's UNISON box: the number with ▲▼, label below
     SkColor accent = 0;                        // value-arc colour override (FX modules use their own colour)
     std::string compactLabel;
+    WavetableEditor* editor = nullptr;
     std::function<std::string(float)> valueText; // overrides the parameter's own format (e.g. degrees)
     std::function<void(int slot)> onRingHover;    // slot under the pointer / being dragged, -1 none
     std::function<void(int slot)> onShowInMatrix;
@@ -279,8 +280,14 @@ public:
     static constexpr size_t kRings = 2; // further routes stay listed in the right-click menu and the matrix
     std::vector<devices::wavetable_routing::Route> routes() const
     {
-        if (compact || parameter_ >= W::ParameterCount) return {};
-        return devices::wavetable_routing::routesForParameter(*processor_, parameter_);
+        const int focus = editor ? editor->focusedSource() : -1;
+        if (compact && focus < 0) return {};
+        auto result = devices::wavetable_routing::routesForParameter(*processor_, parameter_);
+        if (focus >= 0 && result.size() > 1)
+            std::stable_partition(result.begin(), result.end(), [&](const auto& r) {
+                return devices::wavetable_routing::usesSource(*processor_, r.slot, focus);
+            });
+        return result;
     }
     // Local grab point on ring `ring` (top of the circle).
     std::pair<float, float> ringPoint(int ring) const
@@ -307,18 +314,31 @@ public:
         auto r = localBounds();
         const float value = source_.get ? source_.get() : source_.defaultValue;
         const std::string caption = compactLabel.empty() ? label_ : compactLabel;
+        const int focus = editor ? editor->focusedSource() : -1;
+        const auto routes = this->routes();
+        const auto matches = [&](const auto& route) {
+            return focus >= 0 && devices::wavetable_routing::usesSource(*processor_, route.slot, focus);
+        };
+        const bool selected = ! routes.empty() && matches(routes.front());
+        const auto tint = [&](SkColor color) {
+            return focus < 0 ? color : selected ? sourceColor(focus) : 0xff828b94;
+        };
+        const auto routeColor = [&](const auto& route) {
+            return focus < 0 ? sourceColor(route.source) : matches(route) ? sourceColor(focus) : 0xff77828e;
+        };
+        if (selected) paint::fillRounded(canvas, r.reduced(1), 4, paint::withAlpha(sourceColor(focus), 46));
         if (compact && inlineField)
         {
-            paint::fillRounded(canvas, r.reduced(1), 2, kBackground);
-            paint::text(canvas, upper(caption), {5, 0, r.w * 0.5f, r.h}, kDim, 8, Align::Left, true);
-            paint::text(canvas, text(value), {r.w * 0.35f, 0, r.w * 0.65f - 5, r.h}, kValue, 9, Align::Right);
+            paint::fillRounded(canvas, r.reduced(1), 2, selected ? paint::withAlpha(sourceColor(focus), 32) : kBackground);
+            paint::text(canvas, upper(caption), {5, 0, r.w * 0.5f, r.h}, tint(kDim), 8, Align::Left, true);
+            paint::text(canvas, text(value), {r.w * 0.35f, 0, r.w * 0.65f - 5, r.h}, tint(kValue), 9, Align::Right);
             return;
         }
         if (compact)
         {
-            paint::fillRounded(canvas, r.reduced(1), 2, kBackground);
-            paint::text(canvas, upper(caption), {2, 1, r.w - 4, 10}, kDim, 8, Align::Centre, true);
-            paint::text(canvas, text(value), {2, 11, r.w - 4, std::max(10.0f, r.h - 11)}, kValue, 9, Align::Centre);
+            paint::fillRounded(canvas, r.reduced(1), 2, selected ? paint::withAlpha(sourceColor(focus), 32) : kBackground);
+            paint::text(canvas, upper(caption), {2, 1, r.w - 4, 10}, tint(kDim), 8, Align::Centre, true);
+            paint::text(canvas, text(value), {2, 11, r.w - 4, std::max(10.0f, r.h - 11)}, tint(kValue), 9, Align::Centre);
             return;
         }
         const auto g = geometry();
@@ -335,7 +355,6 @@ public:
         }
         const float cx = g.cx, cy = g.cy, radius = g.radius;
         SkPaint pen; pen.setAntiAlias(true);
-        const auto routes = this->routes();
         const float bezel = radius + 2.6f;
         pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(2.6f); pen.setColor(0xff0a1017);
         canvas.drawArc(SkRect::MakeXYWH(cx - bezel, cy - bezel, bezel * 2, bezel * 2), 135, 270, false, pen);
@@ -349,7 +368,7 @@ public:
         canvas.drawCircle(cx, cy, radius - 0.5f, pen);
         const float norm = normalized(value);
         const float origin = source_.bipolar ? -source_.minValue / (source_.maxValue - source_.minValue) : 0.0f;
-        pen.setColor(accent != 0 ? accent : kValueArc); pen.setStrokeWidth(2.6f);
+        pen.setColor(tint(accent != 0 ? accent : kValueArc)); pen.setStrokeWidth(2.6f);
         const auto arc = SkRect::MakeXYWH(cx - bezel, cy - bezel, bezel * 2, bezel * 2);
         canvas.drawArc(arc, 135 + std::min(origin, norm) * 270, std::max(0.6f, std::abs(norm - origin) * 270), false, pen);
         const float angle = (135 + norm * 270) * 0.01745329252f;
@@ -366,7 +385,7 @@ public:
             pen.setStrokeWidth(2.2f); pen.setColor(0xff0a1017); canvas.drawArc(oval, 135, 270, false, pen);
             const auto sweep = devices::wavetable_routing::span(*processor_, parameter_, route, norm);
             const float from = sweep.from, to = sweep.to;
-            pen.setColor(sourceColor(route.source));
+            pen.setColor(routeColor(route));
             if (route.slot == ringSlot_ || route.slot == hoverSlot_) pen.setStrokeWidth(3.0f);
             canvas.drawArc(oval, 135 + from * 270, std::max(1.5f, (to - from) * 270), false, pen);
         }
@@ -378,8 +397,19 @@ public:
             {
                 float offset = 0;
                 for (const auto& route : routes) offset += route.amount * live.route[(size_t) route.slot];
+                if (focus >= 0)
+                    for (size_t i = 0; i < std::min(routes.size(), kRings); ++i)
+                    {
+                        const auto& route = routes[i];
+                        const float ring = radius + kRingGap + kRingStep * (float) i;
+                        const float pos = std::clamp(norm + travel * route.amount * live.route[(size_t) route.slot], 0.f, 1.f);
+                        const float phase = (135 + pos * 270) * 0.01745329252f;
+                        pen.setStyle(SkPaint::kFill_Style);
+                        pen.setColor(matches(route) ? kText : routeColor(route));
+                        canvas.drawCircle(cx + std::cos(phase) * ring, cy + std::sin(phase) * ring, 2.f, pen);
+                    }
                 const float at = std::clamp(norm + offset * travel, 0.0f, 1.0f), liveAngle = (135 + at * 270) * 0.01745329252f;
-                pen.setStyle(SkPaint::kFill_Style); pen.setColor(sourceColor(routes.front().source));
+                pen.setStyle(SkPaint::kFill_Style); pen.setColor(routeColor(routes.front()));
                 canvas.drawCircle(cx + std::cos(liveAngle) * bezel, cy + std::sin(liveAngle) * bezel, 3.2f, pen);
                 pen.setColor(kText);
                 canvas.drawCircle(cx + std::cos(liveAngle) * bezel, cy + std::sin(liveAngle) * bezel, 1.6f, pen);
@@ -389,7 +419,7 @@ public:
         const std::string shown = showValue ? text(value) : upper(caption);
         // Shrink to fit narrow cells instead of running into the neighbouring label.
         const float size = std::clamp((g.label.w - 2) / (0.64f * (float) std::max<size_t>(1, shown.size())), 6.0f, 8.0f);
-        paint::text(canvas, shown, g.label, showValue ? kText : kDim, size, Align::Centre, ! showValue);
+        paint::text(canvas, shown, g.label, showValue ? kText : tint(kDim), size, Align::Centre, ! showValue);
     }
     void mouseMove(const MouseEvent& event) override
     {
@@ -522,7 +552,8 @@ public:
     void paint(SkCanvas& canvas, const Theme&) override
     {
         const auto r = localBounds();
-        const bool active = editor_.modulationDragSource() == source_;
+        const bool active = editor_.modulationDragSource() == source_ || editor_.focusedSource() == source_;
+        const SkColor color = active || editor_.focusedSource() < 0 ? sourceColor(source_) : 0xff88929c;
         paint::fillRounded(canvas, r, 2, active ? paint::withAlpha(sourceColor(source_), 90) : 0xff17202a);
         // Activity: the source's current value fills the handle from the bottom while a note sounds (macros always).
         const auto* synth = editor_.synth();
@@ -539,9 +570,8 @@ public:
         else if (source_ == W::Velocity && live.active) level = synth->curveSourceAt(W::VelocityCurve, live.velocity);
         else if (source_ == W::Keytrack && live.active) level = synth->curveSourceAt(W::NoteCurve, (float) live.note / 127);
         level = std::clamp(level, 0.0f, 1.0f);
-        if (level > 0.001f) paint::fillRounded(canvas, {r.x, r.bottom() - r.h * level, r.w, r.h * level}, 2, paint::withAlpha(sourceColor(source_), 70));
+        if (level > 0.001f) paint::fillRounded(canvas, {r.x, r.bottom() - r.h * level, r.w, r.h * level}, 2, paint::withAlpha(color, 70));
         const float cx = r.centreX(), cy = r.centreY(), arm = std::min(r.w, r.h) * 0.32f;
-        const SkColor color = sourceColor(source_);
         paint::line(canvas, cx - arm, cy, cx + arm, cy, color); paint::line(canvas, cx, cy - arm, cx, cy + arm, color);
         ctl::triangle(canvas, cx + arm + 0.5f, cy, 3, 3.5f, ctl::Dir::Right, color); ctl::triangle(canvas, cx - arm - 0.5f, cy, 3, 3.5f, ctl::Dir::Left, color);
         ctl::triangle(canvas, cx, cy - arm - 0.5f, 3.5f, 3, ctl::Dir::Up, color); ctl::triangle(canvas, cx, cy + arm + 0.5f, 3.5f, 3, ctl::Dir::Down, color);
@@ -817,6 +847,7 @@ WavetableEditor::WavetableEditor(W* processor, int track, int device, int chain,
     presetButton_ = button("Init", [this] { if (presetBrowserOpen()) closePresetBrowser(); else openPresetBrowser(); });
     presetButton_->isOn = [this] { return presetBrowserOpen(); };
     presetMore_ = button("...", [this] { presetMenu(); });
+    sourceSummary_ = button("", [this] { showSourceRoutes(); });
     for (size_t i = 0; i < sections_.size(); ++i)
     {
         sections_[i] = button(kSections[i], [this, i] { selectSection((Section) i); });
@@ -839,12 +870,12 @@ WavetableEditor::WavetableEditor(W* processor, int track, int device, int chain,
         filterMore_[i] = button("...", [this, i] { instances_[(size_t) Section::Filters] = (int) i; selectSection(Section::Filters); });
     for (size_t i = 0; i < envelopeButtons_.size(); ++i)
     {
-        envelopeButtons_[i] = button("ENV " + std::to_string(i + 1), [this, i] { instances_[(size_t) Section::Envelopes] = (int) i; layout(); repaint(); });
+        envelopeButtons_[i] = button("ENV " + std::to_string(i + 1), [this, i] { focusSource(W::Env1 + (int) i); });
         envelopeButtons_[i]->isOn = [this, i] { return instances_[(size_t) Section::Envelopes] == (int) i; };
     }
     for (size_t i = 0; i < lfoButtons_.size(); ++i)
     {
-        lfoButtons_[i] = button(std::to_string(i + 1), [this, i] { instances_[(size_t) Section::Lfos] = (int) i; layout(); repaint(); });
+        lfoButtons_[i] = button(std::to_string(i + 1), [this, i] { focusSource(W::Lfo1 + (int) i); });
         lfoButtons_[i]->isOn = [this, i] { return instances_[(size_t) Section::Lfos] == (int) i; };
     }
     envelopeMore_ = button("...", [this] { selectSection(Section::Envelopes); });
@@ -1316,11 +1347,14 @@ void WavetableEditor::importOscillator(int oscillator, bool media)
 void WavetableEditor::tag(Widget* widget, int parameter)
 {
     if (auto* knob = dynamic_cast<PanelKnob*>(widget))
+    {
+        knob->editor = this;
         knob->onShowInMatrix = [this](int slot) {
             ringTip_ = {};
             selectWorkflow(Page::Matrix);
             modulationEditor_->revealSlot(slot);
         };
+    }
     const auto info = processor_->parameters()[(size_t) parameter];
     if (chain_ < 0)
     {
@@ -1857,7 +1891,16 @@ void WavetableEditor::layout()
     for (size_t i = 0; i < workflowButtons_.size(); ++i) workflowButtons_[i]->setBounds(workflowCell((Page) i));
     inspectButton_->setLabel(forcedCompact_ ? "EXPAND" : "CONTROLS");
     inspectButton_->setBounds(inspectorCell()); presetPrevious_->setBounds(presetCell(-1));
-    presetNext_->setBounds(presetCell(1)); presetButton_->setBounds(presetCell(0));
+    presetNext_->setBounds(presetCell(1));
+    auto preset = presetCell(0);
+    sourceSummary_->visible = focusedSource_ >= 0;
+    if (sourceSummary_->visible)
+    {
+        preset.y = 4; preset.h = 21;
+        sourceSummary_->setBounds(sourceSummaryCell());
+        updateSourceSummary();
+    }
+    presetButton_->setBounds(preset);
     presetGroupPrevious_->setBounds(presetGroupCell(-1)); presetGroupNext_->setBounds(presetGroupCell(1)); presetMore_->setBounds(presetMoreCell());
     libraryGroups_ = libraryGroupsAvailable();
     std::string presetName = presetLabel_;
@@ -2692,6 +2735,9 @@ void WavetableEditor::paintFilter(SkCanvas& canvas, int filter, Rect plot)
 }
 void WavetableEditor::paintEnvelope(SkCanvas& canvas, Rect plot)
 {
+    const bool muted = focusedSource_ >= 0 && (focusedSource_ < W::Env1 || focusedSource_ > W::Env4);
+    const SkColor lineTint = muted ? 0xff747f8c : kBlue;
+    const SkColor pointTint = muted ? 0xffa3acb5 : kCyan;
     paint::fill(canvas, plot, kPlot);
     canvas.save(); canvas.clipRect(SkRect::MakeXYWH(plot.x, plot.y, plot.w, plot.h));
     const int envelope = instances_[(size_t) Section::Envelopes];
@@ -2720,16 +2766,16 @@ void WavetableEditor::paintEnvelope(SkCanvas& canvas, Rect plot)
         if (i == 0) line.moveTo(x, y); else line.lineTo(x, y); area.lineTo(x, y);
     }
     area.lineTo(plot.right(), plot.bottom()); area.close();
-    SkPaint pen; pen.setAntiAlias(true); pen.setColor(paint::withAlpha(kBlue, 38)); canvas.drawPath(area.detach(), pen);
-    pen.setColor(kBlue); pen.setStrokeWidth(1.8f); pen.setStyle(SkPaint::kStroke_Style); canvas.drawPath(line.detach(), pen);
+    SkPaint pen; pen.setAntiAlias(true); pen.setColor(paint::withAlpha(lineTint, 38)); canvas.drawPath(area.detach(), pen);
+    pen.setColor(lineTint); pen.setStrokeWidth(1.8f); pen.setStyle(SkPaint::kStroke_Style); canvas.drawPath(line.detach(), pen);
     paint::text(canvas, number("%.2f s", total), {plot.x + 4, plot.bottom() - 13, plot.w - 8, 11}, kDim, 8, Align::Right);
     for (int point = 0; point < 7; ++point)
     {
         const auto cell = envelopePoint(point); if (cell.isEmpty()) continue;
         SkPaint dot; dot.setAntiAlias(true);
         const bool active = point == envelopeDrag_;
-        if (point < 4) { dot.setColor(active ? kText : kCyan); canvas.drawCircle(cell.centreX(), cell.centreY(), active ? 4.0f : 3.0f, dot); }
-        else { dot.setStyle(SkPaint::kStroke_Style); dot.setStrokeWidth(1.2f); dot.setColor(active ? kText : paint::withAlpha(kCyan, 190)); canvas.drawCircle(cell.centreX(), cell.centreY(), 3.2f, dot); }
+        if (point < 4) { dot.setColor(active ? kText : pointTint); canvas.drawCircle(cell.centreX(), cell.centreY(), active ? 4.0f : 3.0f, dot); }
+        else { dot.setStyle(SkPaint::kStroke_Style); dot.setStrokeWidth(1.2f); dot.setColor(active ? kText : paint::withAlpha(pointTint, 190)); canvas.drawCircle(cell.centreX(), cell.centreY(), 3.2f, dot); }
     }
     canvas.restore();
     if (const int stage = live_.envelopeStage[(size_t) envelope]; live_.active && stage > 0)
@@ -2743,8 +2789,8 @@ void WavetableEditor::paintEnvelope(SkCanvas& canvas, Rect plot)
         float level = live_.envelopeLevel[(size_t) envelope];
         if (! imported) level *= level;
         const float x = plot.x + plot.w * std::clamp(time / total, 0.0f, 1.0f), y = plot.bottom() - 2 - level * (plot.h - 7);
-        paint::line(canvas, x, plot.y, x, plot.bottom(), paint::withAlpha(kCyan, 70));
-        pen.setStyle(SkPaint::kFill_Style); pen.setColor(kCyan); canvas.drawCircle(x, y, 4, pen);
+        paint::line(canvas, x, plot.y, x, plot.bottom(), paint::withAlpha(pointTint, 70));
+        pen.setStyle(SkPaint::kFill_Style); pen.setColor(pointTint); canvas.drawCircle(x, y, 4, pen);
         pen.setColor(kText); canvas.drawCircle(x, y, 1.8f, pen);
     }
 }
@@ -2792,6 +2838,10 @@ Rect WavetableEditor::envelopePoint(int point) const
 }
 void WavetableEditor::paintLfo(SkCanvas& canvas, Rect plot)
 {
+    const bool muted = focusedSource_ >= 0 && (focusedSource_ < W::Lfo1 || focusedSource_ > W::Lfo10);
+    const SkColor lineTint = muted ? 0xff747f8c : kBlue;
+    const SkColor pointTint = muted ? 0xffa3acb5 : kCyan;
+    const SkColor liveTint = muted ? 0xffb1bac3 : kLfo;
     paint::fill(canvas, plot, kPlot);
     const int shown = instances_[(size_t) Section::Lfos];
     const int lfoType = (int) std::lround(processor_->getParameter(W::lfoTypeParam(shown)));
@@ -2811,12 +2861,12 @@ void WavetableEditor::paintLfo(SkCanvas& canvas, Rect plot)
             const float x = plot.x + 6 + trajectory[i][0] * (plot.w - 12), y = plot.bottom() - 6 - trajectory[i][1] * (plot.h - 12);
             if (i == 0) orbit.moveTo(x, y); else orbit.lineTo(x, y);
         }
-        SkPaint pen; pen.setAntiAlias(true); pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(0.8f); pen.setColor(paint::withAlpha(kCyan, 110));
+        SkPaint pen; pen.setAntiAlias(true); pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(0.8f); pen.setColor(paint::withAlpha(pointTint, 110));
         canvas.save(); canvas.clipRect(SkRect::MakeXYWH(plot.x, plot.y, plot.w, plot.h)); canvas.drawPath(orbit.detach(), pen); canvas.restore();
         if (const auto point = live_.lfoPoint[(size_t) shown]; running && (point[0] > 0 || point[1] > 0))
         {
             const float x = plot.x + 6 + point[0] * (plot.w - 12), y = plot.bottom() - 6 - point[1] * (plot.h - 12);
-            pen.setStyle(SkPaint::kFill_Style); pen.setColor(kLfo); canvas.drawCircle(x, y, 4.2f, pen); pen.setColor(kText); canvas.drawCircle(x, y, 1.8f, pen);
+            pen.setStyle(SkPaint::kFill_Style); pen.setColor(liveTint); canvas.drawCircle(x, y, 4.2f, pen); pen.setColor(kText); canvas.drawCircle(x, y, 1.8f, pen);
         }
         return;
     }
@@ -2831,12 +2881,12 @@ void WavetableEditor::paintLfo(SkCanvas& canvas, Rect plot)
             if (i == 0) steps.moveTo(x0, y); else steps.lineTo(x0, y);
             steps.lineTo(x1, y);
         }
-        SkPaint pen; pen.setAntiAlias(true); pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(1.8f); pen.setColor(kBlue); canvas.drawPath(steps.detach(), pen);
+        SkPaint pen; pen.setAntiAlias(true); pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(1.8f); pen.setColor(lineTint); canvas.drawPath(steps.detach(), pen);
         if (running)
         {
             const bool bipolar = processor_->getParameter(W::lfoParam(shown, W::Bipolar)) >= 0.5f;
             const float value = std::clamp(bipolar ? (live_.lfoValue[(size_t) shown] + 1) * 0.5f : live_.lfoValue[(size_t) shown], 0.0f, 1.0f);
-            paint::line(canvas, plot.x, plot.bottom() - value * plot.h, plot.right(), plot.bottom() - value * plot.h, paint::withAlpha(kLfo, 180));
+            paint::line(canvas, plot.x, plot.bottom() - value * plot.h, plot.right(), plot.bottom() - value * plot.h, paint::withAlpha(liveTint, 180));
         }
         return;
     }
@@ -2851,9 +2901,9 @@ void WavetableEditor::paintLfo(SkCanvas& canvas, Rect plot)
         if (i == 0) line.moveTo(x, y); else line.lineTo(x, y); area.lineTo(x, y);
     }
     area.lineTo(plot.right(), plot.bottom()); area.close();
-    SkPaint pen; pen.setAntiAlias(true); pen.setColor(paint::withAlpha(kBlue, 35)); canvas.drawPath(area.detach(), pen);
-    pen.setColor(kBlue); pen.setStrokeWidth(1.8f); pen.setStyle(SkPaint::kStroke_Style); canvas.drawPath(line.detach(), pen);
-    pen.setStyle(SkPaint::kFill_Style); pen.setColor(kCyan);
+    SkPaint pen; pen.setAntiAlias(true); pen.setColor(paint::withAlpha(lineTint, 35)); canvas.drawPath(area.detach(), pen);
+    pen.setColor(lineTint); pen.setStrokeWidth(1.8f); pen.setStyle(SkPaint::kStroke_Style); canvas.drawPath(line.detach(), pen);
+    pen.setStyle(SkPaint::kFill_Style); pen.setColor(pointTint);
     for (int i = 0; i < graph.count; ++i) canvas.drawCircle(plot.x + graph.x[i] * plot.w, plot.bottom() - graph.y[i] * plot.h, 2.2f, pen);
     const int lfo = instances_[(size_t) Section::Lfos];
     const bool global = (int) std::lround(processor_->getParameter(W::lfoParam(lfo, W::Mode))) == W::Global;
@@ -2861,10 +2911,10 @@ void WavetableEditor::paintLfo(SkCanvas& canvas, Rect plot)
     {
         const float phase = std::clamp(live_.lfoPhase[(size_t) lfo], 0.0f, 1.0f);
         const float x = plot.x + phase * plot.w, y = plot.bottom() - evaluate(phase) * plot.h;
-        paint::line(canvas, x, plot.y, x, plot.bottom(), paint::withAlpha(kLfo, 90));
-        pen.setColor(kLfo); canvas.drawCircle(x, y, 4.2f, pen);
+        paint::line(canvas, x, plot.y, x, plot.bottom(), paint::withAlpha(liveTint, 90));
+        pen.setColor(liveTint); canvas.drawCircle(x, y, 4.2f, pen);
         pen.setColor(kText); canvas.drawCircle(x, y, 1.8f, pen);
-        pen.setColor(kCyan);
+        pen.setColor(pointTint);
     }
     pen.setStyle(SkPaint::kStroke_Style); pen.setStrokeWidth(1);
     for (int i = 0; i + 1 < graph.count; ++i)
@@ -3348,6 +3398,13 @@ void WavetableEditor::paintKeyboard(SkCanvas& canvas)
 void WavetableEditor::paintOverChildren(SkCanvas& canvas, const Theme&)
 {
     if (presetBrowser_->visible) return; // veils, ring tips and drag lines belong to the dashboard it covers
+    if (! inspector_ && focusedSource_ >= 0)
+    {
+        if (focusedSource_ >= W::Env1 && focusedSource_ <= W::Env4)
+            paint::stroke(canvas, envelopeCell(focusedSource_ - W::Env1).reduced(1), sourceColor(focusedSource_));
+        if (focusedSource_ >= W::Lfo1 && focusedSource_ <= W::Lfo10)
+            paint::stroke(canvas, lfoCell(focusedSource_ - W::Lfo1).reduced(1), sourceColor(focusedSource_));
+    }
     // Turned-off oscillators recede like Serum's: everything but the power switch is dimmed.
     // Every module that is switched off recedes like Serum's (oscillators, Sub, Noise, filters): all but its power switch.
     const auto veil = [&](Rect r, bool on) {
@@ -3436,11 +3493,100 @@ void WavetableEditor::moveModulationDrag(float x, float y)
     if (modDragSource_ < 0) return;
     modDragX_ = x; modDragY_ = y; modDragTarget_ = modulationTargetAt(x, y); repaint();
 }
+Rect WavetableEditor::sourceSummaryCell() const
+{
+    if (focusedSource_ < 0) return {};
+    auto r = presetCell(0);
+    r.y = 26; r.h = 20;
+    return r;
+}
+
+void WavetableEditor::focusSource(int source)
+{
+    focusedSource_ = focusedSource_ == source ? -1 : source;
+    if (source >= W::Env1 && source <= W::Env4) instances_[(size_t) Section::Envelopes] = source - W::Env1;
+    if (source >= W::Lfo1 && source <= W::Lfo10) instances_[(size_t) Section::Lfos] = source - W::Lfo1;
+    ringTip_ = {};
+    layout();
+    repaint();
+}
+
+std::vector<int> WavetableEditor::focusedSlots() const
+{
+    std::vector<int> slots;
+    if (focusedSource_ < 0) return slots;
+    for (int slot = 0; slot < W::kModSlots; ++slot)
+        if (devices::wavetable_routing::usesSource(*processor_, slot, focusedSource_)
+            && processor_->getParameter(W::modParam(slot, W::ModSource)) > 0
+            && processor_->getParameter(W::modParam(slot, W::ModDestination)) > 0
+            && std::abs(processor_->getParameter(W::modParam(slot, W::ModAmount))) > 1e-7f)
+            slots.push_back(slot);
+    return slots;
+}
+
+std::string WavetableEditor::routeLabel(int slot) const
+{
+    const int dest = (int) std::lround(processor_->getParameter(W::modParam(slot, W::ModDestination)));
+    const int parameter = processor_->importedFxParameter(slot);
+    if (dest == W::FxParameter && parameter >= 0 && (size_t) parameter < processor_->parameters().size())
+        return processor_->parameters()[(size_t) parameter].name;
+    return W::destinationName(dest);
+}
+
+void WavetableEditor::updateSourceSummary()
+{
+    const auto slots = focusedSlots();
+    std::string title = W::sourceName(focusedSource_);
+    std::vector<std::string> destinations;
+    if (focusedSource_ == W::Env1) destinations.emplace_back("Voice amplitude");
+    for (const int slot : slots)
+    {
+        auto label = routeLabel(slot);
+        if (std::find(destinations.begin(), destinations.end(), label) == destinations.end())
+            destinations.push_back(std::move(label));
+    }
+    title += destinations.empty() ? "   ·   No matrix routes" : "   →   ";
+    size_t n = 0;
+    for (const auto& label : destinations)
+    {
+        if (n > 0 && (float) (title.size() + label.size() + 10) * 7.f > sourceSummaryCell().w) break;
+        if (n > 0) title += "   ·   ";
+        title += label;
+        ++n;
+    }
+    if (n < destinations.size()) title += "   +" + std::to_string(destinations.size() - n);
+    title += "   ▾";
+    if (title != sourceSummary_->label()) { sourceSummary_->setLabel(title); sourceSummary_->repaint(); }
+}
+
+void WavetableEditor::showSourceRoutes()
+{
+    const auto slots = focusedSlots();
+    std::vector<std::string> labels;
+    for (const int slot : slots)
+    {
+        const auto source = (int) std::lround(processor_->getParameter(W::modParam(slot, W::ModSource)));
+        const auto via = (int) std::lround(processor_->getParameter(W::modParam(slot, W::AuxSource)));
+        std::string label = std::to_string(slot + 1) + "   " + W::sourceName(source);
+        if (via > 0) label += std::string(" via ") + W::sourceName(via);
+        labels.push_back(label + " → " + routeLabel(slot));
+    }
+    labels.push_back("Clear focus");
+    showChoiceMenu(*this, labels, [this, slots](int choice) {
+        if (! Widget::isAlive(this) || choice < 0) return;
+        if ((size_t) choice == slots.size()) { focusSource(focusedSource_); return; }
+        if ((size_t) choice >= slots.size()) return;
+        selectWorkflow(Page::Matrix);
+        modulationEditor_->revealSlot(slots[(size_t) choice]);
+    });
+}
+
 void WavetableEditor::endModulationDrag(float x, float y)
 {
     const int source = modDragSource_;
     modDragSource_ = modDragTarget_ = -1; repaint();
     if (source < 0) return;
+    if (modulationSourceCell(source).contains(x, y)) { focusSource(source); return; }
     const int parameter = modulationTargetAt(x, y);
     if (parameter < 0) return;
     namespace R = devices::wavetable_routing;
@@ -3978,6 +4124,7 @@ void WavetableEditor::paintCurveSource(SkCanvas& canvas)
 }
 void WavetableEditor::tick()
 {
+    if (focusedSource_ >= 0) updateSourceSummary();
     for (int filter = 0; filter < W::kFilters; ++filter)
         if (k35Enabled_[(size_t) filter] != (processor_->getParameter(W::filterK35Param(filter)) >= 0.5f))
         { layout(); break; }

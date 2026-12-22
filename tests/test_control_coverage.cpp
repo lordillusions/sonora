@@ -500,6 +500,22 @@ TEST_CASE("control coverage: export, copy, view, editor and media actions valida
     const int track = r.song->tracks[0].id;
     const auto exportArgs = [&](juce::var destination) { return object({{"destination", destination}, {"target", "main"}, {"startBeat", 0}, {"endBeat", 16}, {"format", "wav"}, {"bitDepth", 24}}); };
     REQUIRE(ok(r.query(s, "project.export_audio", exportArgs(wav)))); CHECK(calls == 1);
+    for (const auto* format : {"mp3", "ogg"})
+    {
+        auto args = exportArgs(temp.getChildFile("mix-" + unique + "." + format).getFullPathName());
+        auto& props = *args.getDynamicObject();
+        props.setProperty("format", format);
+        props.setProperty("bitrateKbps", 256);
+        CHECK(! ok(r.query(s, "project.export_audio", args))); // incompatible bit depth
+        props.removeProperty("bitDepth");
+        REQUIRE(ok(r.query(s, "project.export_audio", args)));
+        CHECK((int) seen["bitrateKbps"] == 256);
+        props.setProperty("bitrateKbps", 135);
+        CHECK(! ok(r.query(s, "project.export_audio", args)));
+        props.removeProperty("bitrateKbps");
+        CHECK(! ok(r.query(s, "project.export_audio", args)));
+    }
+    CHECK(calls == 3);
     const int valid = calls;
     CHECK(code(r.query(s, "project.export_audio", exportArgs(taken.getFullPathName()))) == "destination_exists");
     CHECK(! ok(r.query(s, "project.export_audio", exportArgs("relative.wav"))));

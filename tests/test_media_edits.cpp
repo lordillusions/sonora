@@ -248,6 +248,153 @@ TEST_CASE("media edits: automatic track tails ignore unrelated tracks continuing
     CHECK(exported.seconds > 1.49); CHECK(exported.seconds < 1.6);
 }
 
+namespace
+{
+struct BounceProbe final : devices::DeviceProcessor
+{
+    int calls = 0;
+    std::function<void()> onBlock;
+    std::string name() const override { return "Bounce probe"; }
+    void prepare(double, int) override {}
+    void process(juce::AudioBuffer<float>&, juce::MidiBuffer&) override
+    {
+        ++calls;
+        if (onBlock) onBlock();
+    }
+};
+
+BounceProbe& addProbe(engine::TrackNode& node)
+{
+    auto p = std::make_unique<BounceProbe>();
+    auto& probe = *p;
+    node.devices.push_back(std::move(p));
+    return probe;
+}
+}
+
+TEST_CASE("media edits: group bounce follows children and sidechains without running unrelated instruments or Main")
+{
+    MediaRig rig;
+    model::insertClip(2, rig.audio(), "Audio").apply(*rig.song);
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    audio.loadSong(*rig.song);
+    REQUIRE(audio.sampleCache().waitForLoads(30000));
+    auto& graph = *audio.latestGraph();
+    auto& nodes = graph.nodes;
+    nodes[0].kind = model::TrackKind::Group;
+    nodes[2].outputNode = 0;
+    auto& group = addProbe(nodes[0]);
+    auto& unrelated = addProbe(nodes[1]);
+    auto& child = addProbe(nodes[2]);
+    auto& source = addProbe(nodes[3]);
+    auto& main = addProbe(nodes[(size_t) graph.mainNode]);
+    nodes[2].sidechains.push_back({&child, 3, 1, 1.f});
+    graph.orderSidechainSources();
+    graph.schedule = engine::buildRenderSchedule(graph);
+    REQUIRE(audio.beginOffline());
+    group.calls = unrelated.calls = child.calls = source.calls = main.calls = 0;
+    int blocks = 0;
+    const bool ok = audio.renderOffline(0, {0}, [&](double, double, int max) { return blocks < 8 ? max : 0; },
+        [&](const auto&) { ++blocks; }, true);
+    CHECK(ok);
+    CHECK(blocks == 8);
+    CHECK(group.calls == blocks);
+    CHECK(child.calls == blocks);
+    CHECK(source.calls == blocks);
+    CHECK(unrelated.calls == 0);
+    CHECK(main.calls == 0);
+    audio.endOffline();
+    CHECK(main.calls > 0);
+    CHECK(unrelated.calls > 0);
+}
+
+TEST_CASE("media edits: stopped offline clock fails promptly without overwriting a file and the next bounce succeeds")
+{
+    MediaRig rig;
+    model::insertClip(2, rig.audio(), "Audio").apply(*rig.song);
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    audio.loadSong(*rig.song);
+    REQUIRE(audio.sampleCache().waitForLoads(30000));
+    auto& probe = addProbe(audio.latestGraph()->nodes[2]);
+    std::atomic<float> progress{0};
+    std::atomic<bool> cancel{false};
+    engine::ExportOptions options;
+    options.target = engine::ExportTarget::SingleTrack;
+    options.trackIndex = 2;
+    options.preMixer = true;
+    options.endBeat = 2;
+    options.destination = rig.folder.getChildFile("Keep.wav");
+    REQUIRE(options.destination.replaceWithText("original"));
+    engine::Exporter exporter(audio, *rig.song);
+    REQUIRE(audio.beginOffline());
+    probe.calls = 0;
+    probe.onBlock = [&] {
+        if (probe.calls == 4) audio.transport().stopNow();
+        if (probe.calls > 12) cancel = true; // a regression cannot hang the suite
+    };
+    const auto stopped = exporter.run(options, progress, cancel);
+    probe.onBlock = {};
+    audio.endOffline();
+    CHECK(! stopped.ok && ! stopped.cancelled);
+    CHECK(stopped.error.find("stopped advancing") != std::string::npos);
+    CHECK(options.destination.loadFileAsString() == "original");
+    CHECK(! cancel.load());
+    int hooks = 0;
+    audio.transport().requestHook = [&](auto, double) { ++hooks; return true; };
+    REQUIRE(audio.beginOffline());
+    const auto retry = exporter.run(options, progress, cancel);
+    audio.endOffline();
+    audio.transport().requestHook = {};
+    CHECK(hooks == 0);
+    CHECK(retry.ok);
+    CHECK_NEAR(retry.seconds, 1., .01);
+}
+
+TEST_CASE("media edits: multi-file progress advances during the effect tail and cancellation discards the partial bounce")
+{
+    MediaRig rig;
+    model::insertClip(2, rig.audio(), "Audio").apply(*rig.song);
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    audio.loadSong(*rig.song);
+    REQUIRE(audio.sampleCache().waitForLoads(30000));
+    auto& probe = addProbe(audio.latestGraph()->nodes[2]);
+    engine::ExportOptions options;
+    options.target = engine::ExportTarget::SingleTrack;
+    options.trackIndex = 2;
+    options.autoTail = options.preMixer = true;
+    options.endBeat = 2;
+    options.destination = rig.folder.getChildFile("Cancelled.wav");
+    engine::ExportActivity activity;
+    activity.part = 1;
+    activity.total = 2;
+    std::atomic<float> progress{.5f};
+    std::atomic<bool> cancel{false};
+    bool monotonic = true;
+    float last = .5f, firstTail = 0;
+    REQUIRE(audio.beginOffline());
+    probe.onBlock = [&] {
+        const auto value = progress.load();
+        monotonic = monotonic && value >= last;
+        last = value;
+        if (activity.stage.load() != engine::ExportActivity::Stage::Tail) return;
+        if (firstTail < .5f) firstTail = value;
+        if (activity.tailMs.load() >= 200) cancel = true;
+    };
+    const auto result = engine::Exporter(audio, *rig.song).run(options, progress, cancel, &activity);
+    probe.onBlock = {};
+    audio.endOffline();
+    CHECK(monotonic);
+    CHECK(firstTail > .8f && last > firstTail);
+    CHECK(result.cancelled && ! result.ok);
+    CHECK(! options.destination.exists());
+}
+
 TEST_CASE("media edits: split at cursor and selection edges preserves source clocks history and saved fragments")
 {
     MediaRig rig; model::Clip midi; REQUIRE(model::makeEmptyMidiClip(*rig.song, 8, 8, midi));

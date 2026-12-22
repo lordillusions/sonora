@@ -195,10 +195,165 @@ TEST_CASE("phase align: Listen Sum adds the kick; a hit's picture and history ar
     CHECK(dynamic_cast<P*>(devices::createNative(d).get()) != nullptr);
     P a;
     a.setParameter(P::Crossover, 120.0f);
+    a.setParameter(P::Monitor, 3);
     a.setParameter(P::ModeParam, (float) P::Manual);
     const auto bytes = plugins::encodeParameterState(a, "SonoraPhaseAlign");
     P b;
     std::string error;
     REQUIRE(plugins::decodeParameterState(bytes.data(), bytes.size(), b, "SonoraPhaseAlign", "Sonora Phase Align", error));
     for (int i = 0; i < P::NumParams; ++i) CHECK_NEAR(b.getParameter(i), a.getParameter(i), 1e-6);
+}
+
+TEST_CASE("phase align: 138 BPM psytrance tails, late offbeats and a short kick with no overlap")
+{
+    constexpr int beat = 20870, step = beat / 4;
+    for (const std::string pattern : {"KBBB", "K-BB", "K-B-", "KB=="})
+    {
+        const int first = (int) pattern.find('B') * step;
+        auto m = material(8, 0);
+        const int n = 8 * beat;
+        m.kick.setSize(2, n);
+        m.bass.setSize(2, n);
+        for (int i = 0; i < n; ++i)
+        {
+            const int s = i % beat;
+            const double t = s / kRate;
+            const double phase = 2 * kPi * 48 * t;
+            const float kick = s < first + 3600 ? (float) (0.5 * std::sin(phase - 4 * std::exp(-t / 0.015))) : 0;
+            const int slot = std::min(3, s / step);
+            const bool on = pattern[(size_t) slot] != '-' && s >= first && s < beat - 400;
+            const double note = (pattern == "KB==" ? s - first : s % step) / kRate;
+            const float bass = on ? (float) (-0.4 * std::sin(2 * kPi * 48 * note + 2 * kPi * 48 * first / kRate)
+                                              + 0.09 * std::sin(2 * kPi * 144 * note)) : 0;
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                m.kick.setSample(ch, i, kick);
+                m.bass.setSample(ch, i, bass);
+            }
+        }
+        P p;
+        p.prepare(kRate, 512);
+        const auto out = run(p, m, 127);
+        CHECK(p.hitCount() == 8);
+        CHECK(p.verdict() == P::Aligning);
+        CHECK_NEAR(p.history(7).gainDb, 0.0f, 1e-6);
+        CHECK_NEAR(p.history(6).gainDb, 0.0f, 1e-6);
+        const int at = 7 * beat + first + 900;
+        CHECK(correlation(m.bass, m, at, 2400) < -0.9);
+        CHECK(correlation(out, m, at, 2400) > 0.85);
+        P q;
+        q.prepare(kRate, 512);
+        const auto other = run(q, m, 512);
+        CHECK(std::equal(out.getReadPointer(0), out.getReadPointer(0) + n, other.getReadPointer(0)));
+
+        for (int i = 0; i < n; i += beat)
+            m.kick.clear(i + step - 900, beat - step + 900);
+        p.reset();
+        CHECK(p.hitCount() == 0);
+        const auto dry = run(p, m);
+        CHECK_NEAR(p.processedAmount(), 0.0f, 1e-6);
+        CHECK(std::equal(dry.getReadPointer(0), dry.getReadPointer(0) + n, m.bass.getReadPointer(0)));
+    }
+}
+
+TEST_CASE("phase align: Auto releases stale rotation when the dry sum recovers or the key stops")
+{
+    P p;
+    p.prepare(kRate, 256);
+    auto cancelled = material(6, 180);
+    run(p, cancelled);
+    CHECK(p.processedAmount() > 0.99f);
+    const auto clean = material(3, 0);
+    const auto out = run(p, clean);
+    CHECK(p.history(2).gainDb < 0.0f); // an unexpected attack needs some evidence
+    CHECK(p.history(2).gainDb > -1.5f);
+    // The second guard checks at 24 ms plus detection and a 3 ms release.
+    CHECK(std::equal(out.getReadPointer(0) + 1680, out.getReadPointer(0) + 24000, clean.bass.getReadPointer(0) + 1680));
+    CHECK(correlation(out, clean, 24000 + 480, 4000) > 0.95);
+    CHECK_NEAR(p.processedAmount(), 0.0f, 1e-6);
+    run(p, cancelled);
+    cancelled.kick.clear();
+    run(p, cancelled);
+    CHECK_NEAR(p.processedAmount(), 0.0f, 1e-6);
+}
+
+TEST_CASE("phase align: a short decaying tail can use direct polarity and shows the real learning hit")
+{
+    auto m = material(6, 0);
+    for (int s = 0; s < m.bass.getNumSamples(); ++s)
+    {
+        const double t = (s % 24000) / kRate;
+        const double time = t - 0.217;
+        const float kick = (float) (0.11 * std::sin(2 * kPi * 50 * time) * std::exp(-std::max(0.0, time) / 0.013));
+        const float bass = time >= 0 && time < 0.1 ? (float) (-0.5 * std::sin(2 * kPi * 44 * time)) : 0;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            m.kick.setSample(ch, s, kick);
+            m.bass.setSample(ch, s, bass);
+        }
+    }
+    P p;
+    p.prepare(kRate, 256);
+    const auto out = run(p, m);
+    REQUIRE(p.polarityFlipped());
+    CHECK_NEAR(p.history(5).gainDb, 0, 1e-6);
+    CHECK(p.history(5).potentialDb > 0.25f);
+    CHECK(p.lastGainDb() > 0.25f);
+    CHECK_NEAR(p.lastGainDb(), p.lastPotentialDb(), 1e-5);
+    for (int i = 5 * 24000; i < out.getNumSamples(); i += 47)
+        CHECK_NEAR(out.getSample(0, i), -m.bass.getSample(0, i), 1e-6);
+}
+
+TEST_CASE("phase align: musical monitor integrates live tempo independently of Auto")
+{
+    const auto capture = [](int division, double bpm, int changeAt = -1) {
+        P p;
+        p.setParameter(P::Monitor, (float) division);
+        p.prepare(kRate, 1);
+        devices::HostInfo host;
+        host.tempo = bpm;
+        p.setHostInfo(host);
+        P::Shape shape;
+        p.takeShape(shape, 0); // empty snapshot from prepare
+        juce::AudioBuffer<float> bass(1, 1), kick(1, 1);
+        juce::MidiBuffer midi;
+        p.setSidechain(&kick, 1);
+        for (int i = 0; i < 110000; ++i)
+        {
+            if (i == changeAt)
+            {
+                host.tempo = 240;
+                p.setHostInfo(host);
+            }
+            kick.setSample(0, 0, i < 4000 ? 0.6f : 0.0f);
+            bass.setSample(0, 0, i >= 5100 ? 0.25f : 0.0f);
+            p.process(bass, midi);
+            if (p.takeShape(shape, shape.serial))
+            {
+                CHECK(shape.division == division);
+                CHECK(shape.bins == P::kShapeBins);
+                CHECK(shape.kick.front() > 0.5f);
+                CHECK_NEAR(shape.before.front(), 0, 1e-6);
+                if (division == P::kQuarter) CHECK_NEAR(shape.before.back(), 0.25f, 1e-6);
+                return i + 1;
+            }
+        }
+        return -1;
+    };
+    const int onset = capture(P::kQuarter, 120) - 24000;
+    REQUIRE(onset == 0);
+    for (int i = 0; i < (int) P::kDivisors.size(); ++i)
+    {
+        const double expected = 4.0 * 60.0 * kRate / (138 * P::kDivisors[(size_t) i]);
+        CHECK_NEAR(capture(i, 138) - onset, expected, 1.0);
+    }
+    // Half a beat at 120 followed by half at 240, measured from the detector onset.
+    CHECK_NEAR(capture(P::kQuarter, 120, onset + 12000) - onset, 18000, 1);
+    P a, b;
+    a.prepare(kRate, 256);
+    b.prepare(kRate, 256);
+    b.setParameter(P::Monitor, 0);
+    const auto m = material(6, 180);
+    const auto x = run(a, m), y = run(b, m);
+    CHECK(std::equal(x.getReadPointer(0), x.getReadPointer(0) + x.getNumSamples(), y.getReadPointer(0)));
 }

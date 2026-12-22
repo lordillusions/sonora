@@ -134,9 +134,12 @@ public:
     bool offlineActive() const { return offline_; }
     // Renders from `startBeat` in blocks. `nextBlockSize(positionBeats, samplesPerBeat, maxBlock)` returns how many frames to
     // render next (<= maxBlock, 0 ends the render); `onBlock` receives the audio. `stemNodes` are node indices to capture individually.
-    void renderOffline(double startBeat, const std::vector<int>& stemNodes,
+    // False means the graph or clock failed. A partial render must never be committed.
+    // For pre-mixer bounces only the requested stems are meaningful, Main may be skipped.
+    bool renderOffline(double startBeat, const std::vector<int>& stemNodes,
                        const std::function<int(double positionBeats, double samplesPerBeat, int maxBlock)>& nextBlockSize,
-                       const std::function<void(const OfflineBlock&)>& onBlock, bool preMixer = false, int sessionScene = -1);
+                       const std::function<void(const OfflineBlock&)>& onBlock, bool preMixer = false, int sessionScene = -1,
+                       OfflineMasterRoute* route = nullptr);
 
     RecordingManager& recorder() { return recorder_; }
     juce::String enableRecordingInputs(int requiredChannels = 2); // the remembered input first, else the first one
@@ -144,6 +147,7 @@ public:
 
     Transport& transport() { return transport_; }
     DjMixer& dj() { return dj_; }
+    ReferencePlayer& reference() { return reference_; }
     AudioCapture& audioCapture() { return audioCapture_; } // TRK-4: last minute of the interface inputs
     const AudioCapture& audioCapture() const { return audioCapture_; }
     VoiceTap& voiceTap() { return voiceTap_; } // COL-7: collab voice in/out on the live callback only
@@ -242,7 +246,8 @@ private:
     void emitSend(const BlockContext& b, TrackNode& source, size_t sendIndex, juce::AudioBuffer<float>& target);
     void publishLoad(EngineGraph& graph, int64_t blockTicks, int numSamples, int threads, bool parallel);
     void startWorkers(const juce::AudioWorkgroup& workgroup); // message thread
-    void processNode(TrackNode& node, const TrackControls& ctl, int numSamples, const devices::HostInfo& host);
+    void processNode(TrackNode& node, const TrackControls& ctl, int numSamples, const devices::HostInfo& host,
+                     MasterTap* tap = nullptr);
     void renderClips(TrackNode& node, const BlockSegment* segs, int numSegs, double tempo);
     // Arrangement + session clips of one track, including quantised launches / stops (ENG-6).
     void renderTrackClips(TrackNode& node, TrackControls& ctl, const BlockSegment* segs, int numSegs, double tempo,
@@ -253,6 +258,7 @@ private:
     midi::MidiManager& midi_;
     juce::AudioDeviceManager deviceManager_;
     DjMixer dj_{deviceManager_.getAudioCallbackLock()};
+    ReferencePlayer reference_{deviceManager_.getAudioCallbackLock()};
     juce::String savedInputDevice_, savedInputChannels_; // COM-15: the saved input, opened only when needed
     SampleCache samples_;
     juce::ThreadPool loaderPool_{2}; // declared after samples_: destroyed (jobs drained) first
@@ -323,16 +329,19 @@ private:
     } offlineSaved_;
     struct OfflineNodeState
     {
+        std::vector<bool> bypass;
         float volume = 1, pan = 0;
         bool active = true, solo = false;
         std::array<float, TrackControls::kMaxSends> sends{};
         std::vector<std::vector<float>> parameters;
     };
     std::vector<OfflineNodeState> offlineNodes_;
+    const std::vector<int>* offlineJobs_ = nullptr; // serial dependency order, owned by renderOffline
     bool offlinePreMixer_ = false; // set before worker render, never changed concurrently with audio
-    bool offline_ = false; // message thread
+    std::atomic<bool> offline_{false}; // also read by the monitor tap
     std::vector<int> offlineStemSlotStorage_;
     std::vector<juce::AudioBuffer<float>> offlineStemBuffers_;
+    OfflineMasterRoute* offlineMaster_ = nullptr;
     const std::vector<int>* offlineStemSlot_ = nullptr; // node index -> stem slot or -1; set only while renderOffline runs
 };
 

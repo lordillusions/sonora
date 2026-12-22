@@ -1,5 +1,19 @@
 #include "TestFramework.h"
+#include "ui/MixGain.h"
 
+#include "app/AudioOutputWatch.h"
+#include "engine/AudioEngine.h"
+#include "engine/Exporter.h"
+#include "engine/MasterScan.h"
+#include "midi/MidiManager.h"
+#include "plugins/PluginHost.h"
+#include "engine/MasteringEdit.h"
+#include "engine/MasterMonitor.h"
+#include "ui/views/MasteringFaces.h"
+#include "ui/views/ProFaceWindow.h"
+#include "ui/views/MasteringView.h"
+#include "ui/views/DetailView.h"
+#include "engine/EngineGraph.h"
 #include "engine/Transport.h"
 #include "ui/views/DjView.h"
 #include "gfx/SkiaCanvasComponent.h"
@@ -78,6 +92,13 @@ struct BarRig
     }
 };
 } // namespace
+
+// The separate-device mastering chain these cases were written for (new chains use Sonora Master, MAS-10).
+struct ClassicChain
+{
+    ClassicChain() { sonora::engine::classicMasterChain() = true; }
+    ~ClassicChain() { sonora::engine::classicMasterChain() = false; }
+};
 
 TEST_CASE("arrangement workflow: drag time selection, Cmd+L, Return then Space starts at the loop beginning")
 {
@@ -878,4 +899,940 @@ TEST_CASE("DJ: toolbar, Finder drop, three-song auto mix and studio return leave
     CHECK(mixer.status().decks[0].playing || mixer.status().decks[1].playing);
     rig.ctx.toggleDj();
     folder.getFile().deleteRecursively();
+}
+
+TEST_CASE("mastering: toolbar explanations and switching leave the project intact")
+{
+    BarRig rig;
+    for (const auto& child : rig.bar->children()) CHECK(! child->tooltip.empty());
+    const auto box = rig.bar->timeSignatureBounds();
+    rig.bar->mouseMove(mouseAt(box.centreX(), box.centreY()));
+    CHECK(rig.bar->tooltip.find("Time signature") != std::string::npos);
+    rig.click(rig.bar->children().size() - 1);
+    REQUIRE(rig.ctx.mastering);
+    CHECK(! findWidget<ui::ArrangementView>(*rig.root)->visible);
+    CHECK(! rig.history.canUndo());
+    CHECK(rig.root->dispatchKey({.keyCode = juce::KeyPress::escapeKey}));
+    CHECK(! rig.ctx.mastering);
+    CHECK(findWidget<ui::ArrangementView>(*rig.root)->visible);
+}
+
+TEST_CASE("mastering: link two tracks, drag their shared low shelf and switch to Apple delivery")
+{
+    const ClassicChain classic;
+    BarRig rig;
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    engine::SampleCache cache;
+    std::unique_ptr<engine::EngineGraph> graph;
+    const auto rebuild = [&] {
+        graph = std::move(engine::buildGraph(rig.song, {}, cache).graph);
+        graph->prepare(48000, 512);
+        rig.ctx.graph = graph.get();
+        rig.ctx.controls = graph->controls;
+    };
+    rig.ctx.addMasterDevice = [&](int track, int range, float gain) {
+        auto edit = engine::masteringEdit(rig.song, track, range, gain);
+        REQUIRE(edit.apply);
+        rig.history.perform(rig.song, std::move(edit));
+        rebuild();
+    };
+    rebuild();
+    rig.ctx.toggleMastering();
+    findWidget<ui::MasteringView>(*rig.root)->showPage(ui::MasteringView::Page::Tools);
+    juce::TemporaryFile png(".png");
+    const auto draw = [&] { REQUIRE(gfx::renderToPng(*rig.root, 900, 560, 1, png.getFile().getFullPathName().toStdString())); };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    click(274, 60); // EQ Links
+    click(310, 287);
+    click(310, 320);
+    rig.root->dispatchMouseDown(mouseAt(310, 190));
+    rig.root->dispatchMouseDrag(mouseAt(310, 140));
+    rig.root->dispatchMouseUp(mouseAt(310, 140));
+    for (size_t i = 0; i < 2; ++i)
+    {
+        auto& device = graph->nodes[i].processorForModelDevice;
+        REQUIRE(! device.empty() && device.back());
+        CHECK(device.back()->name() == "Sonora Tone Group");
+        CHECK_NEAR(device.back()->getParameter(1), 4, .001);
+    }
+    click(390, 60);
+    click(770, 210);
+    REQUIRE(rig.song.main.devices.size() == 4);
+    auto& mainDevices = graph->nodes.back().processorForModelDevice;
+    REQUIRE(mainDevices.size() == 4);
+    mainDevices[1]->setBypassed(true);
+    click(110, 419);
+    for (auto* d : mainDevices) CHECK(d->isBypassed());
+    click(110, 419);
+    for (size_t i = 0; i < 4; ++i) CHECK(mainDevices[i]->isBypassed() == (i == 1));
+    rig.ctx.showChoices = [](const auto&, const auto&, auto pick) { pick(2); };
+    click(798, 305);
+    CHECK_NEAR(mainDevices[2]->getParameter(4), 55, .001);
+    click(774, 170);
+    click(842, 60);
+    CHECK(rig.ctx.exportOpen && rig.ctx.exportSettings.bitDepth == 24);
+    CHECK(! rig.ctx.exportSettings.normalize && rig.ctx.exportSettings.target == 0);
+    rig.root.reset();
+}
+
+TEST_CASE("mastering: six audible seconds suggest links and measured settings without editing until requested")
+{
+    BarRig rig;
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    engine::SampleCache cache;
+    auto graph = std::move(engine::buildGraph(rig.song, {}, cache).graph);
+    graph->prepare(48000, 512);
+    rig.ctx.graph = graph.get();
+    rig.ctx.controls = graph->controls;
+    engine::MasterMonitor monitor;
+    monitor.prepare(48000);
+    rig.ctx.monitor = &monitor;
+    rig.ctx.toggleMastering();
+    findWidget<ui::MasteringView>(*rig.root)->showPage(ui::MasteringView::Page::Tools);
+    rig.root->tickTree();
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] { REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString())); };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    rig.ctx.showChoices = [](const auto&, const auto&, auto pick) { pick(3); };
+    click(115, 198);
+    click(85, 401);
+    rig.transport.play();
+    rig.transport.beginBlock();
+    std::array<float, 4800> signal{};
+    for (size_t i = 0; i < signal.size(); ++i) signal[i] = .3f * (float) std::sin(2 * M_PI * 60 * (double) i / 48000.);
+    for (int n = 0; n < 64; ++n)
+    {
+        (*graph->controls)[0].bandMeter.push(signal.data(), signal.data(), 4800, 48000);
+        monitor.push(signal.data(), signal.data(), 4800);
+        monitor.drainNow();
+        rig.root->tickTree();
+    }
+    draw();
+    CHECK(! rig.history.canUndo());
+    bool linked = false, applied = false;
+    rig.ctx.distributeTones = [&](const auto& bands, const auto&) {
+        REQUIRE(bands.size() == 2);
+        CHECK(bands[0] == 0);
+        CHECK(bands[1] < 0);
+        linked = true;
+    };
+    click(350, 60);
+    click(1120, 113);
+    click(470, 60);
+    CHECK(linked);
+    rig.ctx.applyMasterPlan = [&](const auto& plan) {
+        CHECK_NEAR(plan.bus[2], 35, .001);
+        CHECK(plan.eq[0] < 0);
+        applied = true;
+    };
+    click(85, 473);
+    CHECK(applied);
+    rig.root.reset();
+    monitor.setEnabled(false);
+}
+
+TEST_CASE("mastering: review eight EQ links, switch to broad bands and edit the eighth group")
+{
+    BarRig rig;
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    engine::SampleCache cache;
+    std::unique_ptr<engine::EngineGraph> graph;
+    const auto rebuild = [&] {
+        graph = std::move(engine::buildGraph(rig.song, {}, cache).graph);
+        graph->prepare(48000, 512);
+        rig.ctx.graph = graph.get();
+        rig.ctx.controls = graph->controls;
+    };
+    int scans = 0;
+    rig.ctx.scanMaster = [&](const auto& request, auto done) {
+        CHECK(request.mixCheck && ! request.match);
+        ++scans;
+        engine::MasterScanResult report;
+        report.mix.tracks.resize((size_t) rig.ctx.numControlTracks() - 1);
+        report.mix.tracks[0].peak = report.mix.tracks[1].peak = -3;
+        report.mix.tracks[0].eqPower[0] = .87f;
+        report.mix.tracks[1].eqPower[7] = .95f;
+        done(report);
+    };
+    rig.ctx.distributeTones = [&](const auto& links, const auto& gains) {
+        REQUIRE(links.size() == 2);
+        CHECK(links[0] == 3 && links[1] == 10);
+        rig.history.perform(rig.song, engine::distributeTones(rig.song, links, gains));
+        rebuild();
+    };
+    rig.ctx.masterVersion = [&] { return rig.history.version(); };
+    rebuild();
+    rig.ctx.toggleMastering();
+    findWidget<ui::MasteringView>(*rig.root)->showPage(ui::MasteringView::Page::Tools);
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] {
+        rig.root->tickTree();
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    click(350, 60);
+    click(1340, 113);
+    CHECK(! rig.history.canUndo());
+    click(190, 113); // Switching to broad bands only changes the proposals.
+    CHECK(! rig.history.canUndo());
+    click(300, 113);
+    CHECK(scans == 1);
+    auto* view = findWidget<ui::MasteringView>(*rig.root);
+    REQUIRE(view);
+    rig.root->dispatchMouseMove(mouseAt(1338, 320));
+    CHECK(view->tooltip.find("11500 Hz") != std::string::npos);
+    CHECK(view->tooltip.find("95%") != std::string::npos);
+    click(1320, 113);
+    REQUIRE(rig.history.canUndo());
+    auto& devices = graph->nodes[1].processorForModelDevice;
+    REQUIRE(! devices.empty() && devices.back());
+    CHECK_NEAR(devices.back()->getParameter(20), 1, .001);
+    rig.root->dispatchMouseDown(mouseAt(1340, 200));
+    rig.root->dispatchMouseDrag(mouseAt(1340, 150));
+    rig.root->dispatchMouseUp(mouseAt(1340, 150));
+    CHECK_NEAR(devices.back()->getParameter(21), 4, .001);
+    CHECK_NEAR(devices.back()->getParameter(5), 0, .001);
+    bool approved = false;
+    rig.ctx.askChoice = [&](const auto&, const auto&, auto, int, int, auto done) { done(approved ? 1 : 0); };
+    click(1340, 113);
+    REQUIRE(! rig.song.tracks[1].devices.empty());
+    approved = true;
+    click(1340, 113);
+    CHECK(rig.song.tracks[1].devices.empty());
+    rig.history.undo(rig.song);
+    REQUIRE(! rig.song.tracks[1].devices.empty());
+    rig.history.undo(rig.song);
+    CHECK(rig.song.tracks[1].devices.empty());
+    CHECK(! rig.history.canUndo());
+    rig.root.reset();
+}
+
+TEST_CASE("mastering: hidden device overview releases Main before chain insertion, undo and redo")
+{
+    const ClassicChain classic;
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    BarRig rig;
+    auto& x = rig.ctx;
+    auto& chain = rig.song.main.devices;
+    chain.clear();
+    auto existing = devices::nativeDeviceModel("StereoGain");
+    existing.displayName = "Existing Main processor before mastering";
+    existing.id = 401;
+    chain.push_back(std::move(existing));
+    audio.loadSong(rig.song);
+    x.graph = audio.latestGraph();
+    x.controls = audio.controls();
+    x.referencePlayer = &audio.reference();
+    const int main = x.graph->mainNode;
+    x.selectedTrack = main;
+    x.detailTab = ui::DetailTab::Devices;
+    x.detailVisible = true;
+    x.modelChanged = [&] { rig.root->layout(); };
+    x.modelChanged();
+    auto* detail = findWidget<ui::DetailView>(*rig.root);
+    REQUIRE(detail && detail->visible && detail->children().size() == 1);
+    x.toggleMastering();
+    REQUIRE(! detail->visible);
+    auto& node = x.graph->nodes[(size_t) main];
+    REQUIRE(node.processorForModelDevice[0]);
+    node.processorForModelDevice[0]->setBypassed(true);
+    chain[0].enabled = false; // live state captured by AppController before an edit
+    auto ref = std::make_unique<engine::MasterReference>();
+    ref->name = "Master reference";
+    ref->rate = 48000;
+    ref->audio.setSize(2, 4800);
+    ref->audio.clear();
+    audio.reference().install(std::move(ref));
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] {
+        rig.root->tickTree();
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    draw();
+    const auto change = [&](auto action, size_t expected) {
+        // beginDeviceEdit drops the song before mutating its vectors. Both song and
+        // graph have the SAME addresses after updateTrackDevices, even across undo.
+        x.song = nullptr;
+        x.modelChanged();
+        REQUIRE(detail->children().empty());
+        action();
+        audio.updateTrackDevices(main, rig.song);
+        x.song = &rig.song;
+        x.modelChanged();
+        draw();
+        CHECK(chain.size() == expected);
+        CHECK(node.processorForModelDevice[0]->isBypassed());
+        CHECK(audio.reference().file() != nullptr);
+        CHECK(! detail->visible);
+        CHECK(detail->children().size() == expected);
+    };
+    x.addMasterDevice = [&](int track, int range, float gain) {
+        REQUIRE(track == main && range == -1);
+        change([&] { rig.history.perform(rig.song, engine::masteringEdit(rig.song, track, range, gain)); }, 5);
+    };
+    x.addMasterDevice(main, -1, 0);
+    change([&] { REQUIRE(rig.history.undo(rig.song)); }, 1);
+    change([&] { REQUIRE(rig.history.redo(rig.song)); }, 5);
+    x.toggleMastering();
+    draw();
+    CHECK(detail->visible && detail->children().size() == 5);
+}
+
+TEST_CASE("mastering: other Main processors switch individually and raw recall preserves prior bypass")
+{
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    BarRig rig;
+    rig.song.main.devices.clear();
+    for (int i = 0; i < 2; ++i)
+    {
+        auto device = devices::nativeDeviceModel("StereoGain");
+        device.id = 100 + i;
+        device.displayName = i ? "Monitor calibration" : "Existing mix processing";
+        rig.song.main.devices.push_back(std::move(device));
+    }
+    audio.loadSong(rig.song);
+    rig.ctx.graph = audio.latestGraph();
+    rig.ctx.controls = audio.controls();
+    const auto& inputs = rig.ctx.graph->nodes[(size_t) rig.ctx.graph->mainNode].processorForModelDevice;
+    REQUIRE(inputs.size() == 2 && inputs[0] && inputs[1]);
+    rig.ctx.toggleMastering();
+    findWidget<ui::MasteringView>(*rig.root)->showPage(ui::MasteringView::Page::Tools);
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] {
+        rig.root->tickTree();
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    const auto press = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    press(280, 692);
+    CHECK(! inputs[0]->isBypassed());
+    CHECK(inputs[1]->isBypassed());
+    press(150, 727);
+    CHECK(inputs[0]->isBypassed());
+    CHECK(inputs[1]->isBypassed());
+    press(150, 727);
+    CHECK(! inputs[0]->isBypassed());
+    CHECK(inputs[1]->isBypassed());
+    CHECK(rig.ctx.masterBypassIds.empty());
+}
+
+TEST_CASE("mastering: Full track, Free reference match and level-matched A/B from the Mastering view")
+{
+    const ClassicChain classic;
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine audio(host, midi);
+    BarRig rig;
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    audio.loadSong(rig.song);
+    rig.ctx.graph = audio.latestGraph();
+    rig.ctx.controls = audio.controls();
+    rig.ctx.monitor = &audio.monitor();
+    rig.ctx.referencePlayer = &audio.reference();
+    rig.ctx.masterVersion = [&] { return rig.history.version(); };
+    engine::MasterScanResult last;
+    int scans = 0;
+    float target = 0;
+    rig.ctx.scanMaster = [&](const engine::MasterScanRequest& request, auto done) {
+        if (request.match)
+        {
+            CHECK_NEAR(request.ceiling, 0, .001);
+            CHECK_NEAR(request.targetLufs, target, .001);
+        }
+        std::atomic<bool> cancel{false};
+        std::atomic<float> progress{0};
+        REQUIRE(audio.beginOffline());
+        last = engine::scanArrangement(audio, rig.song, request, progress, cancel);
+        audio.endOffline();
+        REQUIRE(last.error.empty());
+        ++scans;
+        done(last);
+    };
+    rig.ctx.applyMasterPlan = [&](const auto& plan) {
+        CHECK(plan.match);
+        const int main = rig.ctx.numControlTracks() - 1;
+        rig.history.perform(rig.song, engine::masteringEdit(rig.song, main, -1, 0, &plan));
+        audio.updateTrackDevices(main, rig.song);
+    };
+    rig.ctx.toggleMastering();
+    findWidget<ui::MasteringView>(*rig.root)->showPage(ui::MasteringView::Page::Tools);
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] {
+        rig.root->tickTree();
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    click(230, 401);
+    REQUIRE(scans == 1);
+    CHECK(! rig.history.canUndo());
+    // A real file with the same spectrum and a much louder integrated level.
+    juce::TemporaryFile wav(".wav");
+    engine::ExportOptions opts;
+    opts.endBeat = engine::Exporter::arrangementEndBeat(rig.song);
+    opts.destination = wav.getFile();
+    opts.normalize = true;
+    opts.bitDepth = 32;
+    std::atomic<float> fileProgress{0};
+    std::atomic<bool> fileCancel{false};
+    REQUIRE(audio.beginOffline());
+    auto exported = engine::Exporter(audio, rig.song).run(opts, fileProgress, fileCancel);
+    audio.endOffline();
+    REQUIRE(exported.ok);
+    auto ref = engine::MasterReference::read(opts.destination, fileCancel);
+    REQUIRE(ref);
+    target = ref->lufs;
+    CHECK(target > last.output.integratedLufs + 6);
+    ref->name = "Reference";
+    audio.reference().install(std::move(ref));
+    draw();
+    CHECK(audio.reference().trimDb.load() < -6);
+    click(1373, 181);
+    click(160, 480);
+    REQUIRE(scans == 2);
+    REQUIRE(last.plan.match);
+    CHECK_NEAR(last.output.integratedLufs, target, .3);
+    CHECK(last.output.truePeakDb <= 0);
+    REQUIRE(rig.song.main.devices.size() == 4);
+    CHECK(! rig.ctx.exportOpen);
+    CHECK(rig.ctx.exportState.files.empty());
+    CHECK(! rig.transport.isPlaying());
+    if (const auto* path = std::getenv("SONORA_MASTER_PREVIEW"))
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, path));
+    const auto level = [&] {
+        juce::AudioBuffer<float> dry(2, 1024), wet(2, 1024);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            juce::FloatVectorOperations::fill(dry.getWritePointer(ch), .2f, 1024);
+            juce::FloatVectorOperations::fill(wet.getWritePointer(ch), .4f, 1024);
+        }
+        audio.monitor().comparison.render(wet.getArrayOfWritePointers(), 2, dry, 1024, 48000);
+        return wet.getSample(0, 1023);
+    };
+    const auto monitor = [&](int index) {
+        rig.ctx.showChoices = [index](const auto& labels, const auto&, auto pick) {
+            REQUIRE(labels.size() == 4);
+            pick(index);
+        };
+        click(1150, 60);
+    };
+    monitor(3);
+    CHECK(audio.reference().selected.load());
+    monitor(0);
+    click(85, 777);
+    rig.transport.beginBlock();
+    draw();
+    CHECK(rig.transport.isPlaying());
+    CHECK(! audio.reference().selected.load());
+    CHECK_NEAR(level(), .4, .001);
+    CHECK(! rig.ctx.exportOpen);
+    CHECK(scans == 2);
+    click(85, 777);
+    rig.transport.beginBlock();
+    draw();
+    CHECK(! rig.transport.isPlaying());
+    monitor(3);
+    CHECK(audio.reference().selected.load());
+    monitor(1);
+    CHECK(! audio.reference().selected.load());
+    CHECK_NEAR(level(), .2, .001);
+    monitor(2);
+    CHECK_NEAR(level(), .4 * std::pow(10., (last.output.beforeLufs - last.output.integratedLufs) / 20.), .001);
+    // Render with B selected and verify the original processed level reaches the file.
+    juce::TemporaryFile mastered(".wav");
+    opts.destination = mastered.getFile();
+    opts.normalize = false;
+    REQUIRE(audio.beginOffline());
+    const auto finalRender = engine::Exporter(audio, rig.song).run(opts, fileProgress, fileCancel);
+    audio.endOffline();
+    REQUIRE(finalRender.ok);
+    auto readback = engine::MasterReference::read(opts.destination, fileCancel);
+    REQUIRE(readback);
+    CHECK_NEAR(readback->lufs, last.output.integratedLufs, .05);
+    CHECK(readback->peak <= 0);
+    monitor(0);
+    CHECK_NEAR(level(), .4, .001);
+    monitor(1);
+    CHECK_NEAR(level(), .2, .001);
+    click(1080, 97); // bypass the EQ and invalidate the measured report and trims
+    CHECK_NEAR(level(), .4, .001);
+    rig.history.undo(rig.song);
+    CHECK(rig.song.main.devices.empty());
+    CHECK(! rig.history.canUndo());
+    rig.ctx.toggleMastering();
+}
+
+TEST_CASE("audio output: stable new endpoints prompt once, busy work defers, unplug and reconnect rearm")
+{
+    app::AudioOutputWatch watch;
+    watch.observe("CoreAudio", {"Built-in", "AirPlay"});
+    CHECK(watch.next("Built-in", false).empty());
+    watch.observe("CoreAudio", {"AirPlay", "Built-in", "USB"});
+    CHECK(watch.next("Built-in", false).empty());
+    watch.observe("CoreAudio", {"AirPlay", "Built-in", "USB"});
+    CHECK(watch.next("Built-in", true).empty());
+    CHECK(watch.next("Built-in", false) == "USB");
+    CHECK(watch.next("Built-in", false).empty());
+    watch.observe("CoreAudio", {"Built-in"});
+    CHECK(! watch.available("CoreAudio", "USB"));
+    watch.observe("CoreAudio", {"Built-in", "USB"});
+    watch.observe("CoreAudio", {"Built-in", "USB"});
+    CHECK(watch.next("Built-in", false) == "USB");
+    watch.observe("ASIO", {"A", "B"});
+    CHECK(watch.next("A", false).empty());
+    watch.observe("ASIO", {"A", "B", "C"});
+    watch.observe("ASIO", {"A", "B", "C"});
+    CHECK(watch.next("C", false).empty());
+}
+
+TEST_CASE("mastering: rack opens an independent EQ window for the right track and band")
+{
+    BarRig rig;
+    auto edit = engine::masteringEdit(rig.song, 0, -2);
+    REQUIRE(edit.apply);
+    edit.apply(rig.song);
+    engine::SampleCache cache;
+    auto graph = std::move(engine::buildGraph(rig.song, {}, cache).graph);
+    graph->prepare(48000, 512);
+    rig.ctx.graph = graph.get();
+    rig.ctx.controls = graph->controls;
+    const int device = (int) rig.song.tracks[0].devices.size() - 1;
+    auto key = rig.ctx.wavetableKey(0, device);
+    REQUIRE(key);
+    auto* eq = dynamic_cast<devices::MasterEq*>(graph->nodes[0].processorForModelDevice[(size_t) device]);
+    REQUIRE(eq);
+    bool opened = false;
+    ui::RootWidget rack(rig.ctx);
+    rack.setBounds({0, 0, 598, 239});
+    auto* face = ui::addMasteringFace(rack, eq, {}, [&] { opened = true; });
+    REQUIRE(face != nullptr);
+    face->setBounds(rack.localBounds());
+    face->layout();
+    rack.dispatchMouseDown(mouseAt(539, 20));
+    rack.dispatchMouseUp(mouseAt(539, 20));
+    CHECK(opened);
+    ui::ProFaceWindowView window(rig.ctx, *key);
+    window.setBounds({0, 0, 1180, 630});
+    window.sync();
+    auto* view = findWidget<ui::MasteringView>(window);
+    REQUIRE(view);
+    juce::TemporaryFile image(".png");
+    auto draw = [&] {
+        window.tickTree();
+        REQUIRE(gfx::renderToPng(window, 1180, 630, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    draw();
+    auto event = mouseAt(468, 211);
+    event.clicks = 2;
+    window.dispatchMouseDown(event);
+    window.dispatchMouseUp(event);
+    draw();
+    constexpr int k = devices::MasterEq::Stride * 3;
+    CHECK(eq->getParameter(k) > .5f);
+    CHECK(eq->getParameter(k + devices::MasterEq::Gain) > 2);
+    // Find and click the card's X in its actual above/below placement.
+    bool closed = false;
+    for (int y : {143, 247})
+    {
+        const auto close = mouseAt(568, (float) y);
+        window.dispatchMouseMove(close);
+        if (! view->tooltip.starts_with("Hide controls")) continue;
+        window.dispatchMouseDown(close);
+        window.dispatchMouseUp(close);
+        draw();
+        window.dispatchMouseMove(close);
+        CHECK(! view->tooltip.starts_with("Hide controls"));
+        closed = true;
+        break;
+    }
+    REQUIRE(closed);
+    CHECK(eq->getParameter(k) > .5f);
+    window.dispatchMouseDown(mouseAt(468, 211));
+    window.dispatchMouseUp(mouseAt(468, 211));
+    draw();
+    const float q = eq->getParameter(k + devices::MasterEq::Q);
+    event.wheelDeltaY = 1;
+    window.dispatchMouseWheel(event);
+    CHECK(eq->getParameter(k + devices::MasterEq::Q) > q);
+    using E = devices::MasterEq;
+    auto wheel = event;
+    wheel.alt = true;
+    window.dispatchMouseWheel(wheel);
+    CHECK_NEAR(eq->getParameter(k + E::Range), .5, .001);
+    const float boost = eq->getParameter(k + E::Gain);
+    auto context = mouseAt(468, 211);
+    context.right = true;
+    rig.ctx.showChoices = [](const auto&, const auto&, auto pick) { pick(2); };
+    window.dispatchMouseDown(context);
+    window.dispatchMouseUp(context);
+    CHECK_NEAR(eq->getParameter(k + E::Gain), -boost, .001);
+    CHECK_NEAR(eq->getParameter(k + E::Range), -.5, .001);
+    eq->setParameter(k + E::Gain, boost);
+    eq->setParameter(E::Gain, 3.5f);
+    eq->setParameter(E::Stride + E::Gain, -5);
+    eq->setParameter(2 * E::Stride + E::Gain, 2.5f);
+    draw();
+    const auto preview = juce::SystemStats::getEnvironmentVariable("SONORA_EQ_PREVIEW", "");
+    if (preview.isNotEmpty()) REQUIRE(image.getFile().copyFileTo(juce::File(preview)));
+    auto icon = mouseAt(620, 25);
+    window.dispatchMouseDown(icon);
+    window.dispatchMouseUp(icon);
+    CHECK_NEAR(eq->getParameter(k + E::Shape), E::LowCut, .01);
+    draw();
+    window.dispatchMouseWheel(wheel);
+    CHECK_NEAR(eq->getParameter(E::Slope + 3), 1, .01);
+    eq->setParameter(k + E::Shape, E::Bell);
+    draw();
+    rig.ctx.showChoices = [](const auto&, const auto&, auto pick) { pick(5); };
+    window.dispatchMouseDown(context);
+    window.dispatchMouseUp(context);
+    CHECK_NEAR(eq->getParameter(k + E::Channel), 1, .001);
+    CHECK_NEAR(eq->getParameter(k + E::Stride + E::Channel), 2, .001);
+    CHECK_NEAR(eq->getParameter(k + E::Stride + E::Range), -.5, .001);
+    draw();
+    window.dispatchMouseDown(mouseAt(180, 552));
+    window.dispatchMouseUp(mouseAt(180, 552));
+    draw();
+    window.dispatchMouseDown(event);
+    window.dispatchMouseUp(event);
+    CHECK(eq->getParameter(k + E::Stride) > .5f);
+    CHECK(eq->getParameter(k) > .5f); // double-clicking an existing point never removes it
+    draw();
+    auto typed = mouseAt(300, 587);
+    typed.clicks = 2;
+    window.dispatchMouseDown(typed);
+    window.dispatchMouseUp(typed);
+    REQUIRE(rig.ctx.valueEntry.active());
+    rig.ctx.valueEntry.edit.text = "1.75 kHz";
+    ui::commitValueEntry(rig.ctx);
+    CHECK_NEAR(eq->getParameter(k + E::Frequency), 1750, .01);
+    CHECK(! rig.ctx.mastering);
+    bool gone = false;
+    window.onGone = [&] { gone = true; };
+    rig.song.tracks[0].devices.pop_back();
+    window.setKey({key->trackId, key->deviceId + 1000, -1, -1});
+    window.sync();
+    CHECK(gone);
+}
+
+TEST_CASE("mix check: report requires explicit acceptance, appends an editable Utility and survives history changes")
+{
+    BarRig rig;
+    engine::SampleCache cache;
+    auto graph = engine::buildGraph(rig.song, {}, cache);
+    graph.graph->prepare(48000, 512);
+    rig.ctx.graph = graph.graph.get();
+    rig.ctx.controls = graph.graph->controls;
+    rig.ctx.masterVersion = [&] { return rig.history.version(); };
+    const auto count = rig.song.tracks.front().devices.size();
+    int scans = 0;
+    rig.ctx.scanMaster = [&](const engine::MasterScanRequest& request, auto done) {
+        CHECK(request.mixCheck && ! request.match && ! request.assisted);
+        ++scans;
+        engine::MasterScanResult report;
+        report.mix.tracks.resize((size_t) rig.ctx.numControlTracks() - 1);
+        auto& track = report.mix.tracks[0];
+        track.id = rig.song.tracks[0].id;
+        track.lufs = -9;
+        track.peak = .5f;
+        track.trim = -2;
+        report.mix.main = track;
+        done(report);
+    };
+    rig.ctx.applyMixAdjustments = [&](const auto& batch) {
+        REQUIRE(batch.size() == 1);
+        CHECK(batch.front().track == 0 && ! batch.front().duck);
+        CHECK_NEAR(batch.front().db, -1.9, .001);
+        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+    };
+    rig.ctx.toggleMastering();
+    juce::TemporaryFile image(".png");
+    const auto draw = [&] {
+        REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, image.getFile().getFullPathName().toStdString()));
+    };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    click(84, 60);
+    CHECK(scans == 0);
+    click(1350, 60);
+    CHECK(scans == 1);
+    CHECK(! rig.history.canUndo());
+    rig.history.markExternalChange();
+    rig.ctx.controls.reset();
+    draw();
+    click(1359, 341); // Skip
+    CHECK(rig.song.tracks.front().devices.size() == count);
+    click(1359, 341); // Restore
+    click(1241, 341); // +0.1 dB
+    click(1270, 341);
+    REQUIRE(rig.song.tracks.front().devices.size() == count + 1);
+    click(1270, 341);
+    REQUIRE(rig.song.tracks.front().devices.size() == count + 1);
+    juce::TemporaryFile file(".als");
+    REQUIRE(io::saveAls(rig.song, file.getFile()).ok);
+    auto loaded = io::loadAls(file.getFile());
+    REQUIRE(loaded && loaded.song->tracks.front().devices.size() == count + 1);
+    const auto& trim = loaded.song->tracks.front().devices.back();
+    CHECK(trim.type == "StereoGain");
+    CHECK(trim.displayName == "Mix Check • Trim");
+    CHECK(engine::mixUtility(trim));
+    click(1350, 60); // rescan should keep the prior trim visible
+    click(1270, 341);
+    CHECK(scans == 2);
+    CHECK(rig.song.tracks.front().devices.size() == count + 1);
+    rig.ctx.askChoice = [](const auto&, const auto&, auto, int, int, auto done) { done(1); };
+    click(1180, 60);
+    CHECK(rig.song.tracks.front().devices.size() == count);
+    rig.history.undo(rig.song);
+    CHECK(rig.song.tracks.front().devices.size() == count + 1);
+    rig.history.undo(rig.song);
+    CHECK(rig.song.tracks.front().devices.size() == count);
+}
+
+TEST_CASE("mastering: Main opens the actual processor face and preserves it between pages")
+{
+    BarRig rig;
+    engine::SampleCache cache;
+    auto graph = engine::buildGraph(rig.song, {}, cache);
+    const auto update = [&] {
+        rig.ctx.song = nullptr;
+        rig.root->layout();
+        graph = engine::buildGraph(rig.song, {}, cache);
+        graph.graph->prepare(48000, 512);
+        rig.ctx.song = &rig.song;
+        rig.ctx.graph = graph.graph.get();
+        rig.ctx.controls = graph.graph->controls;
+        rig.root->layout();
+    };
+    update();
+    rig.ctx.addMasterDevice = [&](int track, int range, float gain) {
+        REQUIRE(range == -3);
+        rig.history.perform(rig.song, engine::masteringEdit(rig.song, track, range, gain));
+        update();
+    };
+    rig.ctx.toggleMastering();
+    juce::TemporaryFile png(".png");
+    const auto draw = [&] { REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, png.getFile().getFullPathName().toStdString())); };
+    auto* screen = findWidget<ui::MasteringView>(*rig.root);
+    REQUIRE(screen);
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    CHECK(! rig.history.canUndo());
+    click(934, 563);
+    REQUIRE(rig.song.main.devices.size() == 1);
+    REQUIRE(rig.song.main.devices.front().type == "SonoraMaster");
+    auto* face = findWidget<ui::SonoraMasterFace>(*screen);
+    REQUIRE(face && face->visible && face->layoutMode() == ui::ProFace::Layout::Full);
+    CHECK(&face->device() == graph.graph->nodes.back().processorForModelDevice.front());
+    face->choose(devices::SonoraMaster::Img);
+    click(788, 809);
+    rig.transport.beginBlock();
+    CHECK(rig.ctx.masterCue > 0);
+    CHECK_NEAR(rig.transport.positionBeats(), rig.ctx.masterCue, .001);
+    click(85, 778);
+    rig.transport.beginBlock();
+    CHECK(rig.transport.isPlaying());
+    click(80, 60);
+    CHECK(! face->visible);
+    click(233, 60);
+    CHECK(face->visible && face->module() == devices::SonoraMaster::Img);
+    rig.history.undo(rig.song);
+    update();
+    draw();
+    CHECK(screen->children().empty());
+    rig.root.reset();
+}
+
+TEST_CASE("mix check: passage cues and applies one local lift only on request")
+{
+    BarRig rig;
+    engine::SampleCache cache;
+    auto graph = engine::buildGraph(rig.song, {}, cache);
+    graph.graph->prepare(48000, 512);
+    rig.ctx.graph = graph.graph.get();
+    rig.ctx.controls = graph.graph->controls;
+    auto& source = rig.song.tracks[0];
+    const auto count = source.devices.size();
+    int edits = 0;
+    rig.ctx.applyMixAdjustments = [&](const auto& batch) {
+        ++edits;
+        REQUIRE(batch.size() == 1);
+        const auto& a = batch.front();
+        CHECK(a.track == 0 && a.id == source.id);
+        CHECK_NEAR(a.db, 1.4, .001);
+        CHECK_NEAR(a.start, 64, .001);
+        CHECK_NEAR(a.end, 128, .001);
+        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+    };
+    rig.ctx.toggleMastering();
+    engine::MasterScanResult report;
+    report.mix.tracks.resize((size_t) rig.ctx.numControlTracks() - 1);
+    report.mix.tracks[0].id = source.id;
+    report.mix.sections.resize(2);
+    report.mix.loud = 0;
+    report.mix.quiet = 1;
+    report.mix.sections.front().lufs = -14;
+    auto& part = report.mix.sections.back();
+    part.beat = 64;
+    part.end = 128;
+    part.lufs = -29;
+    part.channels.push_back({0, -32, -13, 1.4f});
+    findWidget<ui::MasteringView>(*rig.root)->showMixCheck(report);
+    juce::TemporaryFile png(".png");
+    const auto draw = [&] { REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, png.getFile().getFullPathName().toStdString())); };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    draw();
+    click(360, 150);
+    rig.transport.beginBlock();
+    CHECK_NEAR(rig.transport.positionBeats(), 64, .001);
+    CHECK(edits == 0);
+    click(1360, 431);
+    click(1360, 431);
+    CHECK(edits == 1);
+    CHECK(source.devices.size() == count + 1);
+    rig.history.undo(rig.song);
+    draw();
+    CHECK(source.devices.size() == count);
+    click(1360, 431);
+    CHECK(edits == 2);
+    rig.root.reset();
+}
+
+TEST_CASE("mix check: sub review offers local cuts with editable amounts and one batch undo")
+{
+    BarRig rig;
+    auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    engine::SampleCache cache;
+    auto graph = engine::buildGraph(rig.song, {}, cache);
+    graph.graph->prepare(48000, 512);
+    rig.ctx.graph = graph.graph.get();
+    rig.ctx.controls = graph.graph->controls;
+    rig.ctx.toggleMastering();
+    engine::MasterScanResult report;
+    report.mix.tracks.resize((size_t) rig.ctx.numControlTracks() - 1);
+    for (int i = 0; i < 2; ++i) report.mix.tracks[(size_t) i].id = rig.song.tracks[(size_t) i].id;
+    report.mix.sections.resize(1);
+    report.mix.heavy = report.mix.loud = report.mix.quiet = 0;
+    auto& part = report.mix.sections.front();
+    part.end = 64;
+    part.lufs = -14;
+    part.subVsMid = 13.8f;
+    part.channels.push_back({0, -21, -9, 0, .3f, -1.2f});
+    part.channels.push_back({1, -23, -7, 0, .7f, -2.f});
+    int edits = 0;
+    rig.ctx.applyMixAdjustments = [&](const auto& batch) {
+        REQUIRE(batch.size() == 2);
+        CHECK_NEAR(batch[0].db, -1.2f, .001);
+        CHECK_NEAR(batch[1].db, -1.5f, .001);
+        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+        ++edits;
+    };
+    findWidget<ui::MasteringView>(*rig.root)->showMixCheck(report);
+    juce::TemporaryFile png(".png");
+    const auto draw = [&] { REQUIRE(gfx::renderToPng(*rig.root, 1440, 900, 1, png.getFile().getFullPathName().toStdString())); };
+    const auto click = [&](float x, float y) {
+        rig.root->dispatchMouseDown(mouseAt(x, y));
+        rig.root->dispatchMouseUp(mouseAt(x, y));
+        draw();
+    };
+    const auto size = rig.song.tracks[0].devices.size();
+    draw();
+    click(1250, 341);
+    click(1230, 430);
+    REQUIRE(rig.ctx.valueEntry.active());
+    rig.ctx.valueEntry.edit.insert("-1.5");
+    ui::commitValueEntry(rig.ctx);
+    draw();
+    CHECK(edits == 0);
+    click(1320, 334);
+    click(1320, 334);
+    REQUIRE(edits == 1);
+    CHECK(rig.song.tracks[0].devices.size() == size + 1);
+    CHECK(rig.song.tracks[1].devices.back().displayName == "Mix Check • Cut at bar 1");
+    rig.history.undo(rig.song);
+    CHECK(rig.song.tracks[0].devices.size() == size);
+    CHECK(rig.song.tracks[1].devices.empty());
+    rig.root.reset();
+}
+
+TEST_CASE("mix check: saved automation shows its amount away from the passage and plays from full gain")
+{
+    BarRig rig;
+    auto& track = rig.song.tracks[0];
+    const int slot = (int) track.devices.size();
+    rig.history.perform(rig.song, engine::mixSectionGain(rig.song, 0, track.id, 2.7f, 448, 512));
+    juce::TemporaryFile file(".als");
+    REQUIRE(io::saveAls(rig.song, file.getFile()).ok);
+    auto loaded = io::loadAls(file.getFile());
+    REQUIRE(loaded);
+    rig.song = *loaded.song;
+    engine::SampleCache cache;
+    auto graph = engine::buildGraph(rig.song, {}, cache);
+    graph.graph->prepare(48000, 512);
+    rig.ctx.graph = graph.graph.get();
+    rig.ctx.controls = graph.graph->controls;
+    const auto saved = ui::mixGain(rig.ctx, 0, slot);
+    REQUIRE(saved.online && saved.envelope);
+    CHECK_NEAR(saved.current, 1.f, .0001);
+    CHECK_NEAR(saved.target, std::pow(10., .135), .0001);
+    CHECK(saved.scope() == "Bars 113–128");
+    CHECK(saved.action() == "Play bar 114");
+    saved.audition(rig.ctx, 0);
+    rig.transport.beginBlock();
+    CHECK(rig.transport.isPlaying());
+    CHECK_NEAR(rig.transport.positionBeats(), 452., .001);
+    engine::setAutomationOverridden((*rig.ctx.controls)[0], saved.key, true);
+    CHECK(ui::mixGain(rig.ctx, 0, slot).action() == "Re-enable");
+    graph.graph->nodes[0].processorForModelDevice[(size_t) slot]->setBypassed(true);
+    CHECK(ui::mixGain(rig.ctx, 0, slot).status() == "Bypassed");
+    rig.root.reset();
 }

@@ -5,10 +5,13 @@
 #include <map>
 #include <optional>
 #include <set>
+#include "devices/NativeDevice.h"
 #include "devices/RackProcessor.h"
 #include "plugins/PluginDevice.h"
 
 #include "engine/ClipLauncher.h"
+#include "engine/MixCheck.h"
+#include "devices/native/Utility.h"
 
 #include "core/TimeUtils.h"
 #include "core/Edit.h"
@@ -510,6 +513,13 @@ std::vector<std::string> AudioEngine::updateTrackDevices(int trackIndex, const m
             if (inserted[i]) inserted[i]->prepare(sampleRate_, blockSize_);
             reused = inserted[i].get();
         }
+        else if (device.type == "SonoraMaster" || device.type == "SonoraMasterEq" || device.type == "SonoraMasterBus"
+                 || device.type == "SonoraClipper" || device.type == "SonoraMasterLimiter")
+        {
+            // MAS-2. Preset edits keep device ids and automation targets. Apply
+            // their values to the reused instance on apply, undo and redo.
+            if (auto* native = dynamic_cast<devices::NativeDevice*>(reused)) native->loadFromModel(device);
+        }
         pointers.push_back(reused);
     }
     stopAudio();
@@ -569,7 +579,24 @@ std::vector<std::string> AudioEngine::updateTrackDevices(int trackIndex, const m
     auto set = buildClipSet(*track, node, song, samples_, log);
     node.sessionAvailability = set->hasSessionClip;
     node.clipSwap->pending.store(set.release());
-    applyPendingClips(node, (*latest_->controls)[(size_t) node.controlIndex]);
+    auto& controls = (*latest_->controls)[(size_t) node.controlIndex];
+    applyPendingClips(node, controls);
+    // A newly inserted Mix Check gain must follow the current beat even when stopped.
+    // Never inherit a removed processor's hand override or last written value at the same slot.
+    for (const auto& binding : node.automation)
+    {
+        if (binding.kind != AutomationBinding::Kind::DeviceParam || binding.index != devices::Utility::Gain ||
+            (size_t) binding.deviceSlot >= track->devices.size() || binding.lane.empty()) continue;
+        const auto& device = track->devices[(size_t) binding.deviceSlot];
+        if (! mixUtility(device) || reusedIndex(device) >= 0) continue;
+        if (binding.deviceSlot < 16)
+        {
+            const int key = automationOverrideKey(binding.kind, binding.index, binding.deviceSlot);
+            setAutomationOverridden(controls, key, false);
+            controls.automationWrote.reset((size_t) key);
+        }
+        applyBindingValue(binding, controls, binding.lane.valueAt(transport_.positionBeats()));
+    }
     node.clipsEdited = clipsChanged; // inserting an effect keeps currently sounding instrument voices
     delete node.clipSwap->retired.exchange(nullptr);
     latest_->computeDelayCompensation();
@@ -1162,14 +1189,15 @@ void AudioEngine::feedSidechains(EngineGraph& g, TrackNode& node, int numSamples
     }
 }
 
-void AudioEngine::processNode(TrackNode& node, const TrackControls& ctl, int n, const devices::HostInfo& host)
+void AudioEngine::processNode(TrackNode& node, const TrackControls& ctl, int n, const devices::HostInfo& host, MasterTap* tap)
 {
     // The node buffer is allocated for the largest block; devices must only see (and process) the
     // `n` samples of this callback. Handing them the whole buffer made every device run its filters
     // over uninitialised samples whenever the audio device used a smaller buffer than that.
     juce::AudioBuffer<float> view(node.buffer.getArrayOfWritePointers(), 2, n);
-    for (auto& d : node.devices)
-    {
+    if (tap && ! tap->first) tap->capture(view, n);
+    const auto process = [&](devices::DeviceProcessor* d) {
+        if (tap && d == tap->first) tap->capture(view, n);
         d->setHostInfo(host);
         const float inMag = debugCheckDevices ? std::max(view.getMagnitude(0, 0, n), view.getMagnitude(1, 0, n)) : 0.0f;
         d->process(view, node.midi);
@@ -1184,7 +1212,11 @@ void AudioEngine::processNode(TrackNode& node, const TrackControls& ctl, int n, 
                 view.clear();
             }
         }
-    }
+    };
+    if (tap && offlineMaster_)
+        for (auto* d : offlineMaster_->processors) process(d);
+    else
+        for (auto& d : node.devices) process(d.get());
 
     if (offlinePreMixer_ && offlineStemSlot_)
     {
@@ -1193,6 +1225,8 @@ void AudioEngine::processNode(TrackNode& node, const TrackControls& ctl, int n, 
     }
     if (node.needTap[1]) // sidechain tap: post-FX, before the mixer
         copyTap(node.tap[1], node.buffer, n);
+
+    if (tap && offlineMaster_ && offlineMaster_->preFader) return;
 
     // Pan: balance-style law, the far channel is attenuated and the near one stays at unity
     // (matches Live for stereo tracks; TODO(ENG-4b): confirm against Live-rendered audio).
@@ -1203,6 +1237,11 @@ void AudioEngine::processNode(TrackNode& node, const TrackControls& ctl, int n, 
         node.lastGainL = gainL, node.lastGainR = gainR;
     node.buffer.applyGainRamp(0, 0, n, node.lastGainL, gainL);
     node.buffer.applyGainRamp(1, 0, n, node.lastGainR, gainR);
+    if (tap)
+    {
+        tap->before.applyGainRamp(0, 0, n, node.lastGainL, gainL);
+        tap->before.applyGainRamp(1, 0, n, node.lastGainR, gainR);
+    }
     node.lastGainL = gainL;
     node.lastGainR = gainR;
 }
@@ -1399,6 +1438,8 @@ void AudioEngine::renderTrackJob(const BlockContext& b, int job)
     // Decided here, as the serial render did: a group's own automation (its activator) has not run yet this block.
     node.blockAudible = isTrackAudible(g, ctl, node, b.anySolo);
     node.blockEmitStem = node.blockAudible && node.outputEnabled;
+    if (b.bs.playing && node.blockEmitStem && ! offline_)
+        c.bandMeter.push(node.buffer.getReadPointer(0), node.buffer.getReadPointer(1), numSamples, sampleRate_);
     node.blockEmit = (node.blockAudible || feedsParentWhileSilenced(g, ctl, node, b.anySolo)) && node.outputEnabled;
     if (entry.lateParent >= 0) // a routing loop (always rendered serially): the group already ran, add to it as before
         emitOutput(b, node, g.nodes[(size_t) entry.lateParent].buffer, idx);
@@ -1432,7 +1473,9 @@ void AudioEngine::renderMain(const BlockContext& b)
             emitOutput(b, g.nodes[(size_t) job.node], main.buffer, job.node);
     auto& mc = (*b.controls)[(size_t) main.controlIndex];
     automate(b, main);
-    processNode(main, mc, b.numSamples, b.host);
+    auto* tap = offlineMaster_ ? &offlineMaster_->tap : ! offline_ && monitor_.enabled() ? &g.mastering : nullptr;
+    if (tap && b.releaseAll) tap->delay.reset();
+    processNode(main, mc, b.numSamples, b.host, tap);
     mc.peakL.store(main.buffer.getMagnitude(0, 0, b.numSamples), std::memory_order_relaxed);
     mc.peakR.store(main.buffer.getMagnitude(1, 0, b.numSamples), std::memory_order_relaxed);
     main.blockTicks = juce::Time::getHighResolutionTicks() - start;
@@ -1529,6 +1572,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputs, i
         if (const int index = inputPhysicalChannels_[(size_t) channel]; index >= 0 && inputs)
             physical[(size_t) index] = inputs[channel];
     renderBlock(outputs, numOutputs, numSamples, physical.data(), numPhysicalInputs_);
+    reference_.render(outputs, numOutputs, numSamples, sampleRate_, transport_.isPlaying());
     dj_.render(outputs, numOutputs, numSamples, sampleRate_);
     audioCapture_.write(physical.data(), numPhysicalInputs_, numSamples); // live device input only, never offline renders
     voiceTap_.process(physical.data(), numPhysicalInputs_, outputs, numOutputs, numSamples, sampleRate_); // after Main: never exported
@@ -1672,7 +1716,7 @@ void AudioEngine::renderBlock(float* const* outputs, int numOutputs, int numSamp
     auto& schedule = g->schedule;
     const int numJobs = (int) schedule.jobs.size();
     int helpers = 0;
-    if (multiCore_.load(std::memory_order_relaxed) && workers_.count() > 0 && schedule.parallelSafe && schedule.width >= 2
+    if (! offlineJobs_ && multiCore_.load(std::memory_order_relaxed) && workers_.count() > 0 && schedule.parallelSafe && schedule.width >= 2
         && ! debugCheckDevices && ! recorder_.hasPreviewBank())
     {
         // Waking helpers costs a few microseconds: light blocks stay on this thread (the output is the same either way).
@@ -1686,6 +1730,14 @@ void AudioEngine::renderBlock(float* const* outputs, int numOutputs, int numSamp
         if (parallelNow_) helpers = std::min({workers_.count(), schedule.width - 1, byWork});
     }
     int threads = 1;
+    if (offlineJobs_)
+    {
+        for (int j : *offlineJobs_) runJob(&block, j);
+        // The requested pre-mixer buffers have been captured. Neither Main
+        // nor the live preview, metronome or recorder feed this bounce.
+        if (bs.playing) transport_.advanceTo(endPos);
+        return;
+    }
     if (helpers > 0)
     {
         recorder_.freezePreviewBanks(); // no overdub preview bank exchange from a track's job
@@ -1707,7 +1759,14 @@ void AudioEngine::renderBlock(float* const* outputs, int numOutputs, int numSamp
     for (int ch = 0; ch < juce::jmin(2, numOutputs); ++ch)
         if (outputs[ch] != nullptr)
             juce::FloatVectorOperations::copy(outputs[ch], main.buffer.getReadPointer(ch), numSamples);
-    monitor_.push(main.buffer.getReadPointer(0), main.buffer.getReadPointer(1), numSamples); // Monitor view: Main, before click and preview
+    if (! offline_ && monitor_.enabled())
+    {
+        const auto& before = g->mastering.before;
+        monitor_.push(main.buffer.getReadPointer(0), main.buffer.getReadPointer(1), numSamples,
+                      before.getReadPointer(0), before.getReadPointer(1));
+        monitor_.comparison.render(outputs, numOutputs, before, numSamples, sampleRate_);
+    }
+    else if (! offline_) monitor_.comparison.reset();
 
     // Metronome: after the main bus, only while the transport runs.
     if ((bs.countInSamples > 0 || (bs.playing && transport_.metronomeOn())) && numOutputs >= 2 && outputs[0] != nullptr && outputs[1] != nullptr)
@@ -1760,6 +1819,7 @@ bool AudioEngine::beginOffline()
                 std::vector<float> values;
                 for (int i = 0; i < (int) device->parameters().size(); ++i) values.push_back(device->getParameter(i));
                 state.parameters.push_back(std::move(values));
+                state.bypass.push_back(device->isBypassed());
             }
             offlineNodes_.push_back(std::move(state));
         }
@@ -1772,7 +1832,7 @@ bool AudioEngine::beginOffline()
     transport_.setLoopEnabled(false);
     transport_.setMetronome(false);
     // Consume a pending Stop / seek now, or the first rendered block would swallow the Play request.
-    transport_.stop();
+    transport_.stopNow();
     std::array<float, 16> l{}, r{};
     float* out[2] = {l.data(), r.data()};
     renderBlock(out, 2, (int) l.size());
@@ -1785,8 +1845,8 @@ void AudioEngine::endOffline()
         return;
     offlineStemSlot_ = nullptr;
     offlineStemBuffers_.clear();
-    transport_.stop();
-    transport_.setPosition(offlineSaved_.position);
+    transport_.stopNow();
+    transport_.seekNow(offlineSaved_.position);
     transport_.setTempo(offlineSaved_.tempo);
     transport_.setLoop(offlineSaved_.loopOn, offlineSaved_.loopStart, offlineSaved_.loopLength);
     transport_.setMetronome(offlineSaved_.metronome);
@@ -1803,8 +1863,16 @@ void AudioEngine::endOffline()
             control.active.store(state.active); control.solo.store(state.solo);
             for (size_t send = 0; send < state.sends.size(); ++send) control.sends[send].store(state.sends[send]);
             for (size_t device = 0; device < node.devices.size() && device < state.parameters.size(); ++device)
+            {
+                auto& processor = *node.devices[device];
+                if (processor.isBypassed() != state.bypass[device]) processor.setBypassed(state.bypass[device]);
                 for (size_t param = 0; param < state.parameters[device].size(); ++param)
-                    node.devices[device]->setParameter((int) param, state.parameters[device][param]);
+                {
+                    const auto saved = state.parameters[device][param];
+                    if (! juce::exactlyEqual(processor.getParameter((int) param), saved))
+                        processor.setParameter((int) param, saved);
+                }
+            }
         }
     offlineNodes_.clear();
     offline_ = false;
@@ -1819,15 +1887,51 @@ void AudioEngine::endOffline()
     }
 }
 
-void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNodes,
-                                const std::function<int(double, double, int)>& nextBlockSize,
-                                const std::function<void(const OfflineBlock&)>& onBlock, bool preMixer, int sessionScene)
+namespace
 {
-    if (! offline_ || current_ == nullptr)
-        return;
+// EXP-1b. Work backwards from the pre-mixer taps. A group needs its children,
+// and an effect can read a sidechain anywhere in the graph. Keep the normal
+// serial order even for feedback via a previous block's sidechain tap.
+std::vector<int> bounceJobs(const EngineGraph& graph, const std::vector<int>& stems)
+{
+    if (! graph.schedule.parallelSafe) return {}; // late-parent routes need the full render
+    const auto& jobs = graph.schedule.jobs;
+    std::vector<int> byNode(graph.nodes.size(), -1), pending = stems, selected;
+    std::vector<bool> needed(jobs.size());
+    for (size_t i = 0; i < jobs.size(); ++i) byNode[(size_t) jobs[i].node] = (int) i;
+    while (! pending.empty())
+    {
+        const int node = pending.back();
+        pending.pop_back();
+        if ((size_t) node >= byNode.size() || byNode[(size_t) node] < 0) return {}; // includes Main
+        const auto job = (size_t) byNode[(size_t) node];
+        if (needed[job]) continue;
+        needed[job] = true;
+        const auto& sources = jobs[job].sources;
+        pending.insert(pending.end(), sources.begin(), sources.end());
+        for (const auto& link : graph.nodes[(size_t) node].sidechains)
+            pending.push_back(link.sourceNode);
+    }
+    for (size_t j = 0; j < jobs.size(); ++j)
+        if (needed[j]) selected.push_back((int) j);
+    return selected;
+}
+} // namespace
+
+bool AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNodes,
+                                const std::function<int(double, double, int)>& nextBlockSize,
+                                const std::function<void(const OfflineBlock&)>& onBlock, bool preMixer, int sessionScene,
+                                OfflineMasterRoute* route)
+{
+    if (! offline_ || current_ == nullptr || current_->nodes.empty() || ! std::isfinite(startBeat))
+        return false;
+    const auto jobs = preMixer && ! route ? bounceJobs(*current_, stemNodes) : std::vector<int>{};
+    const juce::ScopedValueSetter<const std::vector<int>*> scopedJobs(offlineJobs_, jobs.empty() ? nullptr : &jobs);
+    const juce::ScopedValueSetter<OfflineMasterRoute*> scopedRoute(offlineMaster_, route);
     const int maxBlock = std::min(blockSize_, current_->nodes.front().buffer.getNumSamples());
 
-    offlinePreMixer_ = preMixer;
+    if (maxBlock <= 0) return false;
+    const juce::ScopedValueSetter<bool> scopedPreMixer(offlinePreMixer_, preMixer);
     offlineStemSlotStorage_.assign(current_->nodes.size(), -1);
     offlineStemBuffers_.clear();
     offlineStemBuffers_.reserve(stemNodes.size());
@@ -1843,19 +1947,25 @@ void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNo
     for (size_t i = 0; i < offlineStemBuffers_.size(); ++i)
         stemPointers[i] = {offlineStemBuffers_[i].getReadPointer(0), offlineStemBuffers_[i].getReadPointer(1)};
 
+    if (stemPointers.size() != stemNodes.size()) return false;
     // Each render starts from a deterministic stopped graph, including Session passes.
-    for (auto& node : current_->nodes)
-    {
+    const auto resetNode = [this](TrackNode& node) {
         node.audioState.reset(); node.outDelay.reset(); node.trackDelay.reset();
         for (auto& delay : node.sendDelays) delay.reset();
         for (auto& device : node.devices) device->reset();
         node.lastGainL = node.lastGainR = -1;
         (*current_->controls)[(size_t) node.controlIndex].generatorPlayback.store(true, std::memory_order_relaxed);
+    };
+    if (offlineJobs_)
+    {
+        for (int j : jobs) resetNode(current_->nodes[(size_t) current_->schedule.jobs[(size_t) j].node]);
     }
+    else
+        for (auto& node : current_->nodes) resetNode(node);
     // Session clips must not leak into the arrangement render.
     backToArrangement(*current_);
 
-    transport_.setPosition(startBeat);
+    transport_.seekNow(startBeat);
     // Offline owns the clock. Publish the starting beat before the exporter's first size/warp
     // query, while retaining the pending seek so renderBlock still resets notes and automation.
     transport_.advanceTo(startBeat);
@@ -1874,8 +1984,8 @@ void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNo
                     }
                 }
         }
-    transport_.play();
-    offlineStemSlot_ = offlineStemSlotStorage_.empty() ? nullptr : &offlineStemSlotStorage_;
+    transport_.playNow();
+    const juce::ScopedValueSetter<const std::vector<int>*> scopedStems(offlineStemSlot_, &offlineStemSlotStorage_);
 
     std::vector<float> left((size_t) maxBlock), right((size_t) maxBlock);
     float* out[2] = {left.data(), right.data()};
@@ -1883,10 +1993,16 @@ void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNo
     {
         const double tempo = transport_.tempo();
         const double samplesPerBeat = sampleRate_ * 60.0 / tempo;
-        const int n = std::min(maxBlock, nextBlockSize(transport_.positionBeats(), samplesPerBeat, maxBlock));
+        const auto position = transport_.positionBeats();
+        if (! std::isfinite(samplesPerBeat) || samplesPerBeat <= 0) return false;
+        const int n = std::min(maxBlock, nextBlockSize(position, samplesPerBeat, maxBlock));
         if (n <= 0)
             break;
         renderBlock(out, 2, n);
+        // A stray Stop, seek or loop must not render the same block forever
+        // and fill the scratch disk. Never publish partial output on failure.
+        const double next = transport_.positionBeats();
+        if (! std::isfinite(next) || next <= position) return false;
         OfflineBlock block;
         block.numFrames = n;
         block.mainL = left.data();
@@ -1894,8 +2010,7 @@ void AudioEngine::renderOffline(double startBeat, const std::vector<int>& stemNo
         block.stems = &stemPointers;
         onBlock(block);
     }
-    offlineStemSlot_ = nullptr;
-    offlinePreMixer_ = false;
+    return true;
 }
 
 } // namespace sonora::engine

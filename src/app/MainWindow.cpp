@@ -957,7 +957,7 @@ void MainWindow::menuItemSelected(int itemId, int)
         case ExportMidiClip: app_.exportMidiClip(); break;
         case CollectAllAndSave: app_.collectAllAndSave(); break;
         case MissingMediaFiles: ui.missingMediaOpen = true; if (ui.requestRepaint) ui.requestRepaint(); break;
-        case ExportAudio: if (ui.song != nullptr) ui.exportOpen = true; break;
+        case ExportAudio: if (ui.song != nullptr) ui.openExportPanel(); break;
         case ShareSession: ui.collabOpen = ! ui.collabOpen; if (ui.requestRepaint) ui.requestRepaint(); break;
         case JoinSession: app_.joinSessionDialog(); break;
         case LeaveSession: app_.leaveSession(); break;

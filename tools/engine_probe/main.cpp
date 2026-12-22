@@ -1,6 +1,6 @@
 // engine_probe — headless engine check: load a set, time the build, render audio offline.
 //
-//   engine_probe <set.als> [--export file.wav|--stems folder] [--to <beat>] [--tail <s>] [--normalize] [--render <seconds>] [--from <beat>] [--out file.wav] [--no-plugins] [--check-finite] [--stress] [--bypass NAME]... [--editor-query-at <s>] [--launch TRACK:SCENE]... [--profile] [--block N]
+//   engine_probe <set.als> [--export mix.wav|mix.mp3|mix.ogg|--stems folder] [--bitrate kbps] [--to <beat>] [--tail <s>] [--normalize] [--render <seconds>] [--mix-gains] [--from <beat>] [--out file.wav] [--no-plugins] [--check-finite] [--stress] [--bypass NAME]... [--editor-query-at <s>] [--launch TRACK:SCENE]... [--profile] [--block N]
 //                [--threads N] [--parallel-always] [--hash] [--realtime] [--structure-edit [full]]
 //
 // Prints: model load time, graph build time (UI-blocking part), background sample load time,
@@ -17,6 +17,8 @@
 // keeping the running devices); "full" also times the old full rebuild that created every device again.
 
 #include "devices/DeviceFactory.h"
+#include "devices/native/Utility.h"
+#include "engine/MixCheck.h"
 #include "devices/RackProcessor.h"
 #include "engine/AudioEngine.h"
 #include "engine/ClipLauncher.h"
@@ -94,12 +96,14 @@ int main(int argc, char** argv)
     bool plugins = true, checkFinite = false, stress = false, exportNormalize = false, profile = false;
     int blockSize = 256;
     std::string exportFile, stemsFolder;
+    int exportBitrate = 192;
     double exportTo = 0.0, exportTail = 0.0;
     std::vector<std::string> launches;
     std::vector<std::string> bypassNames; // devices to bypass by name (bisecting problems)
     int engineThreads = -1;      // ENG-14e: --threads N (1 = serial), default: the app's automatic choice
     bool parallelAlways = false; // ENG-14e: --parallel-always: no "too little work" serial blocks
     bool hashOutput = false;
+    bool mixGains = false; // --mix-gains shows the actual Utility control values during playback
     bool realtime = false;       // ENG-14e: --realtime paces blocks at the buffer rate on a time-constraint thread, like CoreAudio     // ENG-14e: --hash prints a hash of the rendered float output (serial vs parallel A/B)
     bool structureEdit = false, structureFull = false;
     double editorQueryAt = -1.0; // PLG-13: ask every device hasEditor() at this render time, like the device title does
@@ -126,6 +130,8 @@ int main(int argc, char** argv)
             editorQueryAt = std::atof(argv[++i]);
         else if (a == "--export" && i + 1 < argc)
             exportFile = argv[++i];
+        else if (a == "--bitrate" && i + 1 < argc)
+            exportBitrate = std::atoi(argv[++i]);
         else if (a == "--stems" && i + 1 < argc)
             stemsFolder = argv[++i];
         else if (a == "--to" && i + 1 < argc)
@@ -134,6 +140,8 @@ int main(int argc, char** argv)
             exportTail = std::atof(argv[++i]);
         else if (a == "--normalize")
             exportNormalize = true;
+        else if (a == "--mix-gains")
+            mixGains = true;
         else if (a == "--profile")
             profile = true;
         else if (a == "--block" && i + 1 < argc)
@@ -382,6 +390,18 @@ int main(int argc, char** argv)
         options.tailSeconds = exportTail;
         options.normalize = exportNormalize;
         options.destination = juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(stemsFolder.empty() ? exportFile : stemsFolder));
+        if (stemsFolder.empty())
+        {
+            const auto ext = options.destination.getFileExtension().substring(1).toLowerCase();
+            const auto format = engine::exportFormatFor(ext == "aif" ? "aiff" : ext.toStdString());
+            if (! format && ext.isNotEmpty())
+            {
+                std::fprintf(stderr, "Unsupported export extension: %s\n", ext.toRawUTF8());
+                return 2;
+            }
+            options.format = format.value_or(engine::ExportFormat::Wav);
+            options.bitrateKbps = exportBitrate;
+        }
         options.baseName = juce::File(juce::String(argv[1])).getFileNameWithoutExtension().toStdString();
         engine::Exporter exporter(engine, *r.song);
         std::atomic<float> progress{0.0f};
@@ -390,7 +410,10 @@ int main(int argc, char** argv)
         const auto result = exporter.run(options, progress, cancel);
         engine.endOffline();
         if (! result.ok)
+        {
             std::printf("export failed: %s\n", result.error.c_str());
+            return 1;
+        }
         else
         {
             std::printf("exported %zu file(s), %.1f s each, in %.2f s (%.1fx realtime)\n", result.files.size(), result.seconds,
@@ -550,6 +573,18 @@ int main(int argc, char** argv)
                 std::printf("t=%3ds beat=%8.2f  peak %6.1f dBFS  rms %6.1f dBFS\n", ++second, engine.transport().positionBeats(),
                             20.0 * std::log10(std::max(1e-9f, peak)),
                             10.0 * std::log10(std::max(1e-18, sumSq / (2.0 * (double) samplesInSecond))));
+                if (mixGains)
+                    for (size_t ti = 0; ti < r.song->tracks.size(); ++ti)
+                    {
+                        const auto& track = r.song->tracks[ti];
+                        const auto& processors = engine.latestGraph()->nodes[ti].processorForModelDevice;
+                        for (size_t di = 0; di < track.devices.size() && di < processors.size(); ++di)
+                            if (engine::mixUtility(track.devices[di]) && processors[di])
+                                std::printf("  Mix gain  %s  %s  %+.2f dB%s\n", track.name.c_str(),
+                                    track.devices[di].displayName.c_str(),
+                                    20. * std::log10(std::max(1.e-9f, processors[di]->getParameter(devices::Utility::Gain))),
+                                    processors[di]->isBypassed() ? "  bypassed" : "");
+                    }
                 if (profile)
                 {
                     std::printf("        cpu avg %5.1f %%  worst %6.2f ms (%5.0f %% of %.2f ms) at beat %7.2f  over budget %d/%d  [%s]\n",

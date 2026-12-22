@@ -282,6 +282,16 @@ TEST_CASE("Serum effects import: numeric errors unsupported fields and native bo
     CHECK(warning(result, "kLinFold has no measured native shaper")); validGraph(result);
 }
 
+TEST_CASE("Serum effects import: high-pass filters retain polarity and slope")
+{
+    const auto result = parse({{"FXRack0", rack({effect(8, "FXFilter", object({
+        {"kParamType", text("H24")}, {"kParamFreq", number(0.01)}}))})}});
+    REQUIRE(result.configuration.buses[0].size() == 1);
+    const auto& filter = result.configuration.buses[0][0];
+    CHECK_NEAR(value(filter, "Mode"), 1, 0);
+    CHECK_NEAR(value(filter, "Slope"), 1, 0);
+}
+
 TEST_CASE("Serum effects import: FXDistortion maps measured mode, drive and filter section")
 {
     const auto tube = effect(0, "FXDistortion", object({{"kParamDrive", number(52)}, {"kParamPrePost", number(2)}, {"kParamFreq", number(0.7)},

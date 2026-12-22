@@ -7,6 +7,8 @@
 #include "app/PromptWindow.h"
 #include "platform/FolderList.h"
 #include "engine/TempoAnalysis.h"
+#include "engine/MasteringEdit.h"
+#include "engine/MasterScan.h"
 #include "app/SaveChanges.h"
 
 #include <set>
@@ -156,6 +158,53 @@ AppController::AppController() : engine_(host_, midi_)
 {
     ui_.transport = &engine_.transport();
     ui_.dj = &engine_.dj();
+    ui_.referencePlayer = &engine_.reference();
+    ui_.addMasterDevice = [this](int track, int range, float db) {
+        if (! song_ || editingDevices_ || syncingModel_ || exporting_ || ui_.recording || ui_.recordingRequested) return;
+        const auto generation = documentGeneration_;
+        syncModelFromEngine();
+        if (generation != documentGeneration_ || ! song_) return;
+        auto edit = engine::masteringEdit(*song_, track, range, db);
+        if (edit.apply) applyEdit(std::move(edit));
+    };
+    ui_.masterVersion = [this] { return history_.version(); };
+    ui_.scanMaster = [this](const engine::MasterScanRequest& request, auto done) {
+        runMediaEdit(request.mixCheck ? "Scanning " + std::to_string(ui_.numControlTracks() - 1) + " channels before Main" :
+            request.match ? "Matching tone and loudness" : request.assisted ? "Mastering the full Arrangement" : "Analyzing the full Arrangement", true,
+            [this, request, complete = std::move(done)](const model::Song& song) {
+                auto scan = std::make_shared<engine::MasterScanResult>(
+                    engine::scanArrangement(engine_, song, request, exportProgress_, exportCancel_));
+                MediaEditResult result;
+                result.error = scan->error;
+                if (result.error.empty()) result.offer = [scan, complete] { complete(*scan); };
+                return result;
+            }, true);
+        if (ui_.exportOpen && ui_.exportState.masterScan) ui_.exportState.mixCheck = request.mixCheck;
+    };
+    ui_.applyMixAdjustments = [this](const std::vector<engine::MixAdjustment>& batch) {
+        if (! song_ || editingDevices_ || syncingModel_ || exporting_ || ui_.recording || ui_.recordingRequested) return;
+        const auto generation = documentGeneration_;
+        syncModelFromEngine();
+        if (generation != documentGeneration_ || ! song_) return;
+        auto edit = engine::applyMixAdjustments(*song_, batch);
+        if (edit.apply) applyEdit(std::move(edit));
+    };
+    ui_.applyMasterPlan = [this](const engine::MasterPlan& plan) {
+        if (! song_ || editingDevices_ || syncingModel_ || exporting_ || ui_.recording || ui_.recordingRequested) return;
+        const auto generation = documentGeneration_;
+        syncModelFromEngine();
+        if (generation != documentGeneration_ || ! song_) return;
+        auto edit = engine::masteringEdit(*song_, ui_.numControlTracks() - 1, -1, 0, &plan);
+        if (edit.apply) applyEdit(std::move(edit));
+    };
+    ui_.distributeTones = [this](const std::vector<int>& bands, const model::ToneGains& gains) {
+        if (! song_ || editingDevices_ || syncingModel_ || exporting_ || ui_.recording || ui_.recordingRequested) return;
+        const auto generation = documentGeneration_;
+        syncModelFromEngine();
+        if (generation != documentGeneration_ || ! song_) return;
+        auto edit = engine::distributeTones(*song_, bands, gains);
+        if (edit.apply) applyEdit(std::move(edit));
+    };
     ui_.monitor = &engine_.monitor();
     ui_.midi = &midi_;
     ui_.openFileDialog = [this] { openFileDialog(); };
@@ -442,6 +491,7 @@ AppController::AppController() : engine_(host_, midi_)
     std::unique_ptr<juce::XmlElement> audioState = settings().getXmlValue("audioDevice");
     engine_.setMultiCore(settings().getBoolValue("multiCoreProcessing", true)); // ENG-14e, before the device starts
     const auto error = engine_.initialiseAudio(audioState.get());
+    pollAudioOutputs(true);
     logf("audio: %s", error.isEmpty() ? engine_.deviceManager().getCurrentAudioDeviceType().toRawUTF8() : error.toRawUTF8());
     ui_.statusText = error.isEmpty() ? "Audio: " + engine_.deviceManager().getCurrentAudioDeviceType().toStdString()
                                      : "Audio error: " + error.toStdString();
@@ -642,10 +692,44 @@ void AppController::clearRecentSets(bool unavailableOnly)
     settings().saveIfNeeded();
 }
 
+void AppController::pollAudioOutputs(bool init)
+{
+    auto& manager = engine_.deviceManager();
+    auto* type = manager.getCurrentDeviceTypeObject();
+    if (! type) return;
+    const auto driver = manager.getCurrentAudioDeviceType().toStdString();
+    AudioOutputWatch::Names devices;
+    for (const auto& name : type->getDeviceNames(false)) devices.push_back(name.toStdString());
+    outputs_.observe(driver, std::move(devices));
+    if (init || ! ui_.askChoice) return;
+    const auto current = manager.getAudioDeviceSetup().outputDeviceName.toStdString();
+    const bool busy = exporting_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_
+                   || PromptWindow::isShowing() || juce::Component::getCurrentlyModalComponent() != nullptr;
+    const auto target = outputs_.next(current, busy);
+    if (target.empty()) return;
+    std::weak_ptr<bool> alive = alive_;
+    ui_.askChoice("New audio output", "Switch Sonora to “" + target + "”?"
+        + (current.empty() ? std::string() : " Current output is “" + current + "”."),
+        {"Keep current", "Switch"}, 1, 0, [this, alive, driver, current, target](int choice) {
+            if (alive.expired() || choice != 1) return;
+            auto& audio = engine_.deviceManager();
+            auto* backend = audio.getCurrentDeviceTypeObject();
+            if (! backend || ! outputs_.available(driver, target) || audio.getCurrentAudioDeviceType().toStdString() != driver
+                || ! backend->getDeviceNames(false).contains(juce::String::fromUTF8(target.c_str()))
+                || audio.getAudioDeviceSetup().outputDeviceName.toStdString() != current)
+            {
+                ui_.statusText = "Audio outputs changed. Check Audio Settings.";
+                return;
+            }
+            if (ui_.setAudioSetting) ui_.setAudioSetting(ui::UiContext::AudioSetting::Output, target);
+        });
+}
+
 void AppController::timerCallback()
 {
     if (freezeRecorder_) freezeRecorder_->beat(); // UI-111
     finishRecording();
+    if (++outputPoll_ >= 5) { outputPoll_ = 0; pollAudioOutputs(false); }
     watchHandEdits(); // UI-92b, before the autosave looks at the edited state
     autosaveTick();
     if (ui_.recordingRequested && ! inputPermissionPending_) ensureAudioInputs();
@@ -930,6 +1014,9 @@ void AppController::installSong(std::unique_ptr<model::Song> song)
         endCollabDocument();
     }
     if (ui_.djVisible && ui_.toggleDj) ui_.toggleDj();
+    if (ui_.mastering && ui_.toggleMastering) ui_.toggleMastering();
+    ui_.masterBypassIds.clear();
+    engine_.reference().install({});
     ++documentGeneration_;
     ui_.trackRename = {}; // track ids belong to the previous document
     ui_.valueEntry = {};
@@ -1111,7 +1198,8 @@ void AppController::wirePreferences()
     ui_.setAudioSetting = [this](ui::UiContext::AudioSetting field, const std::string& value) {
         if (ui_.recording || ui_.recordingRequested || exporting_ || editingDevices_ || syncingModel_)
         { ui_.statusText = "Finish recording, export or device changes before changing audio settings"; return; }
-        auto setup = engine_.deviceManager().getAudioDeviceSetup();
+        const auto previous = engine_.deviceManager().getAudioDeviceSetup();
+        auto setup = previous;
         const auto text = juce::String::fromUTF8(value.c_str());
         if (field == ui::UiContext::AudioSetting::Output) setup.outputDeviceName = text;
         else if (field == ui::UiContext::AudioSetting::SampleRate) setup.sampleRate = text.getDoubleValue();
@@ -1119,6 +1207,11 @@ void AppController::wirePreferences()
         const auto error = engine_.deviceManager().setAudioDeviceSetup(setup, true);
         ui_.statusText = error.isEmpty() ? "Audio settings updated" : "Audio settings: " + error.toStdString();
         if (error.isEmpty()) saveSettings();
+        else if (field == ui::UiContext::AudioSetting::Output)
+        {
+            const auto restored = engine_.deviceManager().setAudioDeviceSetup(previous, true);
+            if (restored.isNotEmpty()) ui_.statusText += "  Restore failed: " + restored.toStdString();
+        }
         if (ui_.requestRepaint) ui_.requestRepaint();
     };
 
@@ -1173,7 +1266,7 @@ void AppController::wirePreferences()
 
 // ------------------------------------------------------------------------- editing
 
-control::ApplyResult AppController::applyEdit(model::EditCommand cmd)
+control::ApplyResult AppController::applyEdit(model::EditCommand cmd, bool modelAlreadyCaptured)
 {
     if (! song_ || editingDevices_ || syncingModel_ || exporting_)
         return control::ApplyResult::failure("busy", "No editable document, or a device/export operation is active");
@@ -1208,7 +1301,13 @@ control::ApplyResult AppController::applyEdit(model::EditCommand cmd)
     if (devicesChanged && ui_.recording) { ui_.statusText = "Finish recording before inserting devices"; return control::ApplyResult::failure("recording_conflict", ui_.statusText); }
     if (cmd.structureChanged && ui_.recording) { ui_.statusText = "Finish recording before grouping tracks"; return control::ApplyResult::failure("recording_conflict", ui_.statusText); }
     const bool structure = cmd.structureChanged;
-    if (structure) { syncModelFromEngine(); snapshotTrackUi(); } // before the track list changes
+    if (structure)
+    {
+        // A modal bounce has captured every plug-in before detaching the
+        // callback. Reading large plug-in states again here stalls the UI.
+        if (! modelAlreadyCaptured) syncModelFromEngine();
+        snapshotTrackUi();
+    }
     if (devicesChanged) { beginDeviceEdit(); editingDevicesWhat_ = "edit: " + label; }
     // An exception here used to leave editingDevices_ on for good: every later save, autosave and device edit was then
     // refused in silence (reported on 0.1.34). It is caught, written to Diagnostics.log and shown; the engine is rebuilt from

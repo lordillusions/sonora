@@ -1299,6 +1299,7 @@ void ArrangementView::paint(SkCanvas& c, const Theme& t)
     Rect ruler{0, 0, area.w, rulerHeight()};
     paint::fill(c, ruler, t.color("SurfaceBackground"));
     paintOverview(c, t, overviewRect());
+    paint::fill(c, {0, playRowTop(), area.w, kPlayHeight}, paint::withAlpha(t.color("ArrangementRulerMarkings"), 18));
     if (x.transport != nullptr || x.song != nullptr)
     {
         const double ls = x.transport ? x.transport->loopStart() : x.song->loopStart;
@@ -1420,12 +1421,12 @@ Rect ArrangementView::locatorBounds(const model::Locator& locator) const
 int ArrangementView::locatorAt(float x, float y) const
 {
     const auto* song = ctx().song;
-    if (! song || ! hasLocatorRow() || x >= timelineArea().w || y < locatorRowTop() - 1 || y >= braceRowTop()) return -1;
+    if (! song || ! hasLocatorRow() || x >= timelineArea().w || y < locatorRowTop() - 1 || y >= playRowTop()) return -1;
     // Later locators draw on top, so they win the hit test.
     for (auto it = song->locators.rbegin(); it != song->locators.rend(); ++it)
     {
         const auto bounds = locatorBounds(*it);
-        if (Rect{bounds.x - 2, locatorRowTop() - 1, bounds.w + 2, braceRowTop() - locatorRowTop() + 1}.contains(x, y))
+        if (Rect{bounds.x - 2, locatorRowTop() - 1, bounds.w + 2, kLocatorRowHeight + 1}.contains(x, y))
             return it->id;
     }
     return -1;
@@ -1549,7 +1550,7 @@ void ArrangementView::paintOverChildren(SkCanvas& c, const Theme& t)
     if (px >= 0 && px <= area.w)
         paint::line(c, px, 0, px, height(), x.transport && x.transport->isPlaying() ? t.color("ControlForeground")
                                                                                      : t.color("ChosenDefault"));
-    if (! x.arrangementSelection.active && ! x.sessionTrackSelection && x.arrangementCursor >= 0)
+    if ((! x.arrangementSelection.active || x.arrangementSelection.wholeClip) && ! x.sessionTrackSelection && x.arrangementCursor >= 0)
     {
         const float cursor = beatToX(x.arrangementCursor);
         if (cursor >= 0 && cursor < area.w)
@@ -1918,15 +1919,16 @@ ui::DragMode ArrangementView::clipEdgeAt(const Lane* lane, float x, float y, flo
 
 Cursor ArrangementView::cursorAt(float x, float y) const
 {
+    if (draggingRuler_) return Cursor::Scrub;
     if (locatorDrag_.id >= 0 || locatorAt(x, y) >= 0) return Cursor::Default; // UI-3b: locators are picked, not scrubbed
-    // The loop brace (its own row above the locators): the resize cursor over all of it (owner request, 2026-11-06);
+    // The loop brace (its own row below the play strip): the resize cursor over all of it (owner request, 2026-11-06);
     // its ends still resize it and its body still moves it.
     if (const auto zone = loopDrag_ != LoopDrag::None ? loopDrag_ : loopZoneAt(x, y); zone != LoopDrag::None)
         return Cursor::ResizeHorizontal;
     // UI-62: the bar-number row is the beat-time ruler: a magnifying glass (drag zooms and scrolls).
     if ((rulerZoom_.active && ! draggingOverview_) || (! draggingRuler_ && inBeatRuler(x, y))) return Cursor::Zoom;
     // UI-52: the rest of the ruler is the scrub area (click plays from there): Live's speaker cursor.
-    if (draggingRuler_ || (y < rulerHeight() && x < timelineArea().w && ! overviewRect().reduced(-1).contains(x, y)))
+    if (y < rulerHeight() && x < timelineArea().w && ! overviewRect().reduced(-1).contains(x, y))
         return Cursor::Scrub;
     model::ClipLocation location;
     float x0 = 0, x1 = 0;
@@ -1951,7 +1953,7 @@ bool ArrangementView::inTimeSelection(float x, float y) const
     const auto& range = ctx().arrangementSelection;
     const auto* lane = laneAt(y);
     return timelineArea().contains(x, y) && lane && lane->takeLaneId < 0 && lane->controlIndex < ctx().numTracks()
-        && range.active && range.end > range.start && range.firstTrack >= 0 && range.lastTrack < ctx().numTracks()
+        && range.active && ! range.wholeClip && range.end > range.start && range.firstTrack >= 0 && range.lastTrack < ctx().numTracks()
         && lane->controlIndex >= range.firstTrack && lane->controlIndex <= range.lastTrack && xToBeat(x) >= range.start && xToBeat(x) < range.end;
 }
 
@@ -2212,11 +2214,14 @@ void ArrangementView::mouseDown(const MouseEvent& e)
         const bool gain = gainGesture(e, *clip, location, x0, x1); // UI-87
         const bool stretch = ! gain && edge != ui::DragMode::Move && (e.shift || e.alt) && clip->kind == model::Clip::Kind::Audio
                              && location.kind != model::ClipLocation::Kind::Take;
+        if (location.kind == model::ClipLocation::Kind::Arrangement && ! e.shift && ! e.alt && ! fadeHandle && ! gain)
+            x.arrangementSelection = {true, clip->currentStart, clip->currentEnd, track, track, true};
         if (hitLane && hitLane->takeLaneId < 0 && e.clicks < 2 && ! e.alt && ! fadeHandle && ! stretch && ! gain
             && (e.shift || e.y >= hitLane->y + 13))
         {
             selectionGrab_ = std::max(0.0, ui::snapToGrid(xToBeat(e.x), snapUnit(e)));
             selectionTrack_ = hitLane->controlIndex;
+            selectionDownX_ = e.x;
             selectingTime_ = true;
             repaint(); return;
         }
@@ -2250,6 +2255,7 @@ void ArrangementView::mouseDown(const MouseEvent& e)
         {
             selectionGrab_ = std::max(0.0, ui::snapToGrid(xToBeat(e.x), snapUnit(e)));
             selectionTrack_ = hitLane->controlIndex;
+            selectionDownX_ = e.x;
             selectingTime_ = true;
         }
 
@@ -2435,7 +2441,7 @@ void ArrangementView::showContextMenu(const MouseEvent& e)
     }
     const auto& range = x.arrangementSelection;
     const int lane = laneTrackAt(e.y);
-    const bool inRange = range.active && range.end > range.start && lane >= range.firstTrack && lane <= range.lastTrack
+    const bool inRange = range.active && ! range.wholeClip && range.end > range.start && lane >= range.firstTrack && lane <= range.lastTrack
                          && xToBeat(e.x) >= range.start && xToBeat(e.x) < range.end;
     model::ClipLocation location; float x0 = 0, x1 = 0;
     if (! inRange && x.song)
@@ -2443,7 +2449,10 @@ void ArrangementView::showContextMenu(const MouseEvent& e)
         {
             x.selectedTrack = location.track; x.selectedClipTrack = location.track; x.selectedClipUid = clip->uid;
             x.selectedClipScene = location.scene; x.selectedTakeLane = location.laneId;
-            x.arrangementSelection = {}; x.arrangementCursor = std::max(0.0, ui::snapToGrid(xToBeat(e.x), snapUnit(e)));
+            x.arrangementSelection = {};
+            if (location.kind == model::ClipLocation::Kind::Arrangement)
+                x.arrangementSelection = {true, clip->currentStart, clip->currentEnd, location.track, location.track, true};
+            x.arrangementCursor = std::max(0.0, ui::snapToGrid(xToBeat(e.x), snapUnit(e)));
             showClipContextMenu(x, location); repaint(); return;
         }
     ui::showGridMenu(x.arrangementGrid, beatsPerBar(), [this] {
@@ -2533,6 +2542,7 @@ void ArrangementView::mouseDrag(const MouseEvent& e)
     }
     if (selectingTime_)
     {
+        if (x.arrangementSelection.wholeClip && std::abs(e.x - selectionDownX_) <= 3) return;
         const double beat = std::max(0.0, ui::snapToGrid(xToBeat(e.x), snapUnit(e)));
         const auto* lane = laneAt(e.y);
         const int lastTrack = x.numTracks() - 1;
@@ -2578,6 +2588,7 @@ void ArrangementView::mouseDrag(const MouseEvent& e)
         drag_.moved = true;
     if (! drag_.moved)
         return;
+    if (x.arrangementSelection.wholeClip) x.arrangementSelection = {};
     if (drag_.mode == ui::DragMode::Gain)
     {
         // UI-87: up is louder; Shift switches to fine steps from where the pointer is (no jump).
@@ -2941,7 +2952,7 @@ bool ArrangementView::keyPressed(const KeyEvent& k)
     const bool hasSelection = x.selectedClipScene < 0 && x.selectedClip() != nullptr;
 
     if (k.cmd && ! k.shift && ! k.alt && (k.textChar == 'd' || k.textChar == 'D')
-        && x.arrangementSelection.active && x.arrangementSelection.end > x.arrangementSelection.start)
+        && x.arrangementSelection.active && ! x.arrangementSelection.wholeClip && x.arrangementSelection.end > x.arrangementSelection.start)
     {
         auto& range = x.arrangementSelection;
         const double span = range.end - range.start;
@@ -2953,7 +2964,7 @@ bool ArrangementView::keyPressed(const KeyEvent& k)
     }
 
     const auto& range = x.arrangementSelection;
-    if (range.active && range.end > range.start && x.selectedTakeLane < 0
+    if (range.active && ! range.wholeClip && range.end > range.start && x.selectedTakeLane < 0
         && ! k.cmd && ! k.alt && ! k.ctrl && ! k.shift && (k.keyCode == juce::KeyPress::deleteKey || k.keyCode == juce::KeyPress::backspaceKey))
     {
         // A time selection (dragged, or Shift-clicked across clips and tracks) deletes everything it covers, cutting the clips
@@ -2971,6 +2982,7 @@ bool ArrangementView::keyPressed(const KeyEvent& k)
     if (hasSelection && ! k.cmd && ! k.alt && ! k.ctrl && ! k.shift && (k.keyCode == juce::KeyPress::deleteKey || k.keyCode == juce::KeyPress::backspaceKey))
     {
         x.applyEdit(model::deleteClip(*x.song, x.selectedClipLocation()));
+        if (x.arrangementSelection.wholeClip) x.arrangementSelection = {};
         return true;
     }
     if (hasSelection && k.cmd && (k.textChar == 'd' || k.textChar == 'D') && x.selectedTakeLane < 0)

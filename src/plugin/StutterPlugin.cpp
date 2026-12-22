@@ -66,38 +66,17 @@ void StutterPlugin::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     sampleRate_ = sampleRate;
     device_.prepare(sampleRate, samplesPerBlock);
-    stereo_.setSize(2, std::max(1, samplesPerBlock));
     setLatencySamples(0);
 }
 
 void StutterPlugin::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    const int n = buffer.getNumSamples();
-    if (n > stereo_.getNumSamples()) // larger than prepared: run in chunks
-    {
-        for (int start = 0; start < n; start += stereo_.getNumSamples())
-        {
-            const int len = std::min(stereo_.getNumSamples(), n - start);
-            juce::AudioBuffer<float> view(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, len);
-            processBlock(view, midi);
-        }
-        return;
-    }
-    const int channels = std::max(1, std::min(buffer.getNumChannels(), getMainBusNumInputChannels()));
-    for (int ch = 0; ch < 2; ++ch) stereo_.copyFrom(ch, 0, buffer, std::min(ch, channels - 1), 0, n);
-    juce::AudioBuffer<float> io(stereo_.getArrayOfWritePointers(), 2, 0, n);
+    // Stutter handles mono (summed wet signal) and stereo in place at any block size.
+    // Keep the host PPQ and MIDI offsets on the same clock even in large offline blocks.
     device_.setHostInfo(hostInfo(getPlayHead(), sampleRate_));
-    device_.process(io, midi);
-    midi.clear(); // the notes only trigger the stutter
-    if (buffer.getNumChannels() == 1)
-    {
-        buffer.copyFrom(0, 0, io, 0, 0, n);
-        buffer.addFrom(0, 0, io, 1, 0, n);
-        buffer.applyGain(0, 0, n, 0.5f);
-    }
-    else
-        for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.copyFrom(ch, 0, io, std::min(ch, 1), 0, n);
+    device_.process(buffer, midi);
+    midi.clear();
 }
 
 juce::AudioProcessorEditor* StutterPlugin::createEditor()

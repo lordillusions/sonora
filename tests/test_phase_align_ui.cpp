@@ -2,6 +2,7 @@
 // where it names the kick's track and says what it does.
 #include "ProFaceTestKit.h"
 #include "devices/native/PhaseAlign.h"
+#include "engine/Transport.h"
 #include "plugin/PhaseAlignPlugin.h"
 #include "plugin/PhaseAlignPluginEditor.h"
 #include "ui/views/PhaseAlignFace.h"
@@ -16,6 +17,18 @@ using P = devices::PhaseAlign;
 constexpr double kRate = 48000.0;
 constexpr double kPi = 3.14159265358979323846;
 
+struct TempoHead final : juce::AudioPlayHead
+{
+    double bpm = 138;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo pos;
+        pos.setBpm(bpm);
+        pos.setIsPlaying(true);
+        return pos;
+    }
+};
+
 float kickAt(int s)
 {
     const double t = (double) s / kRate, tk = (double) (s % 24000) / kRate;
@@ -27,7 +40,9 @@ float bassAt(int s) { return (float) (0.4 * std::sin(2 * kPi * 55.0 * (double) s
 TEST_CASE("phase align plugin: sidechain bus, the verdict and the last kick in the full face, modes by click, state")
 {
     juce::ScopedJuceInitialiser_GUI init;
+    TempoHead head;
     plugin::PhaseAlignPlugin p;
+    p.setPlayHead(&head);
     CHECK(p.getParameters().size() == P::NumParams);
     CHECK(p.getBusCount(true) == 2);
     p.prepareToPlay(kRate, 512);
@@ -61,10 +76,20 @@ TEST_CASE("phase align plugin: sidechain bus, the verdict and the last kick in t
     view.tickTree();
     CHECK(p.device().hitCount() >= 5u);
     CHECK(p.device().verdict() == P::Aligning);
-    CHECK(face.verdictTitle().find("more low end on every kick") != std::string::npos);
+    CHECK(face.verdictTitle().find("Last overlap") != std::string::npos);
     CHECK(face.shape().bins > 100);
     CHECK(gfx::renderToPng(view, (int) size.w, (int) size.h, 2.0f, testFile("sonora_phase_align_plugin.png").getFullPathName().toStdString()));
 
+    CHECK(face.monitorCaption(P::kQuarter) == "434.78 ms");
+    REQUIRE(click(view, face, "1/8"));
+    CHECK(p.device().monitorDivision() == P::kQuarter - 1);
+    CHECK(face.monitorCaption(p.device().monitorDivision()) == "217.39 ms");
+    head.bpm = 150;
+    block.clear();
+    p.processBlock(block, midi);
+    view.tickTree();
+    CHECK(face.monitorCaption(p.device().monitorDivision()) == "200.00 ms");
+    CHECK_NEAR(p.device().getParameter(P::Window), 150, 1e-6);
     REQUIRE(click(view, face, "Manual"));
     CHECK(std::lround(p.device().getParameter(P::ModeParam)) == P::Manual);
     REQUIRE(click(view, face, "Kick + Bass"));
@@ -77,7 +102,11 @@ TEST_CASE("phase align plugin: sidechain bus, the verdict and the last kick in t
     plugin::PhaseAlignPlugin restored;
     restored.setStateInformation(state.getData(), (int) state.getSize());
     CHECK(restored.buildLog.empty());
+    CHECK(restored.device().monitorDivision() == P::kQuarter - 1);
     CHECK_NEAR(restored.device().getParameter(P::Crossover), p.device().getParameter(P::Crossover), 1e-3);
+    p.reset();
+    CHECK(p.device().hitCount() == 0u);
+    CHECK(! p.device().sidechainPresent());
     p.editorBeingDeleted(editor.get());
     editor.reset();
 }
@@ -101,7 +130,10 @@ TEST_CASE("phase align: the compact face in the app's chain names the kick track
     devices::BuildContext build;
     auto graph = engine::buildGraph(song, build, samples);
     graph.graph->prepare(kRate, 512);
+    engine::Transport transport;
+    transport.setTempo(138);
     ui::UiContext context;
+    context.transport = &transport;
     context.song = &song;
     context.graph = graph.graph.get();
     context.controls = graph.graph->controls;
@@ -118,6 +150,7 @@ TEST_CASE("phase align: the compact face in the app's chain names the kick track
     CHECK(face.layoutMode() == ui::ProFace::Layout::Compact);
     auto* phase = dynamic_cast<P*>(graph.graph->nodes[1].processorForModelDevice[0]);
     REQUIRE(phase != nullptr);
+    phase->setHostInfo({138, 0, true, kRate});
     juce::AudioBuffer<float> bass(2, 512), kick(2, 512);
     juce::MidiBuffer midi;
     for (int start = 0, i = 0; start < 5 * 24000; start += 512, ++i)
@@ -143,4 +176,13 @@ TEST_CASE("phase align: the compact face in the app's chain names the kick track
     REQUIRE(window.face() != nullptr);
     CHECK(window.face()->layoutMode() == ui::ProFace::Layout::Full);
     CHECK(window.title() == "Sonora Phase Align/Bass");
+    auto* full = dynamic_cast<ui::PhaseAlignFace*>(window.face());
+    REQUIRE(full != nullptr);
+    CHECK(face.monitorCaption(P::kQuarter) == "434.78 ms");
+    CHECK(full->monitorCaption(P::kQuarter) == "434.78 ms");
+    transport.setTempo(125);
+    root.tickTree();
+    window.tickTree();
+    CHECK(face.monitorCaption(P::kQuarter) == "480.00 ms");
+    CHECK(full->monitorCaption(P::kQuarter) == "480.00 ms");
 }

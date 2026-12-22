@@ -14,6 +14,8 @@
 #include "engine/Automation.h"
 #include "engine/ClipPlayers.h"
 #include "engine/DelayLine.h"
+#include "engine/MasteringMeters.h"
+#include "engine/MasterComparison.h"
 #include "engine/RenderSchedule.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -33,6 +35,7 @@ class SampleCache;
 // Per-track values the UI may change or read while audio runs.
 struct TrackControls
 {
+    TrackBandMeter bandMeter;
     std::atomic<float> volume{1.0f};
     std::atomic<float> pan{0.0f};
     std::atomic<bool> active{true}; // "track activator" (unmuted)
@@ -217,6 +220,7 @@ struct EngineGraph
     void orderSidechainSources();
     std::vector<int> returnNodes;
     int mainNode = -1;
+    MasterTap mastering;
     std::shared_ptr<ControlBank> controls;
     RenderSchedule schedule; // ENG-14e: rebuilt by prepare() (message thread)
     // ENG-17: devices carried over from the previous graph, prepared at this rate and block size already: the next

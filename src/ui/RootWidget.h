@@ -74,6 +74,7 @@ private:
     Widget* captured_ = nullptr;
     Widget* keyboardFocus_ = nullptr;
     Widget* hovered_ = nullptr;
+    float hoverX_ = 0, hoverY_ = 0;
     int hoverTicks_ = 0;
     Rect capturedOrigin_;
     bool capturedRight_ = false;

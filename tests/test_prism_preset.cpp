@@ -140,6 +140,25 @@ TEST_CASE("prism preset: Serum 1 FXP embeds its table and preserves controls and
     CHECK(audio.getMagnitude(0, 256) > .001f);
 }
 
+TEST_CASE("prism preset: FXP high pass, compressor threshold and end-of-cycle ramp survive import")
+{
+    for (bool modern : {false, true})
+    {
+        auto imported = plugins::importSerumPatch(test::serum1Fixture(true, modern));
+        REQUIRE(imported);
+        auto processor = devices::createNative(imported.device);
+        auto* synth = dynamic_cast<W*>(processor.get());
+        REQUIRE(synth);
+        const auto ramp = synth->lfoCurve(0);
+        CHECK_NEAR(ramp.eval(.25f), .25, .001);
+        CHECK_NEAR(ramp.eval(.99f), .99, .001);
+        const int mode = synth->fxParameterIndex(9, 2), threshold = synth->fxParameterIndex(6, 2);
+        REQUIRE(mode >= 0 && threshold >= 0);
+        CHECK_NEAR(synth->getParameter(mode), 1, 0);
+        CHECK_NEAR(synth->getParameter(threshold), -4, .05);
+    }
+}
+
 TEST_CASE("prism preset: reject unrelated FXPs, bad length, corrupt compressed state and truncation")
 {
     const auto bytes = test::serum1Fixture();

@@ -217,6 +217,14 @@ std::array<uint32_t, 4> sonoraVst3Uid(std::string_view tag)
     else if (tag == "SonoraEcho") code = fourCC("SnEc");
     else if (tag == "SonoraLfo") code = fourCC("SnLf");
     else if (tag == "SonoraVelocity") code = fourCC("SnVl");
+    else if (tag == "SonoraTapeBus") code = fourCC("SnTb");
+    else if (tag == "SonoraAnalogChorus") code = fourCC("SnAc");
+    else if (tag == "SonoraMaster") code = fourCC("SnMs");
+    else if (tag == "SonoraMasterEq") code = fourCC("SnMq");
+    else if (tag == "SonoraMasterBus") code = fourCC("SnMb");
+    else if (tag == "SonoraClipper") code = fourCC("SnCp");
+    else if (tag == "SonoraMasterLimiter") code = fourCC("SnMl");
+    else if (tag == "SonoraToneGroup") code = fourCC("SnTg");
     return {0xABCDEF01u, 0x9182FAEBu, fourCC("Snra"), code};
 }
 

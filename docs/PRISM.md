@@ -1,6 +1,22 @@
 # Sonora Prism
 
-The native instrument and VST3 share the preset reader, browser and synthesis engine. The instructions below apply to the 0.1.63 local macOS candidate.
+The native instrument and VST3 share the preset reader, browser and synthesis engine. The instructions below apply to the 0.1.83 local macOS candidate.
+
+## Trace modulation
+
+Click an ENV or LFO tab or click a source drag handle. Its destinations light up while other modulation
+indicators keep moving in grey. The strip under the preset name lists destinations, including the built-in
+ENV 1 amplitude envelope. Open the strip for individual matrix routes and click one to jump to its slot.
+This also finds auxiliary sources and the Y output of the selected LFO. Click the same source again
+or choose **Clear focus** to return. Focus changes the display only.
+
+## Reopening an imported sound
+
+Reduce the track level before opening the original preset again. Older saved conversions retain their settings.
+The updated importer distinguishes high-pass and low-pass FX filters and skips unsupported shapes. It
+approximates some filter orders. FXP imports also retain the end of a one-way LFO ramp and use corrected
+compressor threshold mapping. On this Mac 1,978 one-note instrument renders completed. The number
+below −45 dBFS peak fell from 22 to 8. Some presets exceed 0 dBFS. No per-preset normalization is applied.
 
 ## Find installed sounds
 

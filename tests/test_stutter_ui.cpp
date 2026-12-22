@@ -31,6 +31,35 @@ juce::AudioBuffer<float> voice(int samples)
 }
 } // namespace
 
+TEST_CASE("stutter plugin: host reset and large render blocks keep MIDI sample offsets and mono summing")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    plugin::StutterPlugin p;
+    p.prepareToPlay(kRate, 128);
+    const auto input = voice(24000);
+    auto render = [&](int channels) {
+        juce::AudioBuffer<float> audio(channels, input.getNumSamples());
+        for (int ch = 0; ch < channels; ++ch)
+            audio.copyFrom(ch, 0, input, ch, 0, input.getNumSamples());
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 64, 1.0f), 12000);
+        p.processBlock(audio, midi);
+        CHECK(midi.isEmpty());
+        S::View view;
+        p.device().readView(view);
+        CHECK(view.anchor == 12001);
+        CHECK(view.engaged && view.mode == S::Shatter);
+        return audio;
+    };
+    const auto stereo = render(2);
+    p.reset();
+    const auto mono = render(1);
+    bool matches = true;
+    for (int i = 0; i < mono.getNumSamples(); ++i)
+        matches &= std::abs(mono.getSample(0, i) - 0.5f * (stereo.getSample(0, i) + stereo.getSample(1, i))) < 1e-7f;
+    CHECK(matches);
+}
+
 TEST_CASE("stutter plugin: the full face; modes, Motion and the hold pad with real clicks; Macro hands over to the knobs")
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -127,7 +156,11 @@ TEST_CASE("stutter plugin: the full face; modes, Motion and the hold pad with re
             juce::MidiBuffer none;
             p.processBlock(part, none);
             view.tickTree();
-            nextShown = nextShown || face.autoLine().find("next: 1/16 in") != std::string::npos;
+            if (! nextShown && face.autoLine().find("next: 1/16 in") != std::string::npos)
+            {
+                nextShown = true;
+                CHECK(gfx::renderToPng(view, (int) size.w, (int) size.h, 1.0f, testFile("sonora_stutter_countdown.png").getFullPathName().toStdString()));
+            }
             if (face.view().autoEngaged && ++autoBlocks == 14)
             {
                 CHECK(face.autoLine().find("1/16") != std::string::npos);

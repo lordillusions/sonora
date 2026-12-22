@@ -8,9 +8,9 @@
 
 namespace sonora::test
 {
-inline std::vector<uint8_t> serum1Fixture()
+inline std::vector<uint8_t> serum1Fixture(bool filterPatch = false, bool modern = false)
 {
-    std::vector<uint8_t> state(20704), table(8192);
+    std::vector<uint8_t> state(modern ? 172736 : 20704), table(8192);
     const auto write = [](std::vector<uint8_t>& bytes, size_t at, uint32_t value) {
         for (size_t i = 0; i < 4; ++i) bytes[at + i] = static_cast<uint8_t>(value >> (8 * i));
     };
@@ -20,6 +20,21 @@ inline std::vector<uint8_t> serum1Fixture()
     state[20] = 3; state[26] = 11; state[33] = 0x80; state[35] = 0xff;
     write(state, 4, std::bit_cast<uint32_t>(-.25f)); write(state, 8, std::bit_cast<uint32_t>(1.f));
     write(state, 0x4968, 8192);
+    if (filterPatch)
+    {
+        param(159, 1); param(135, .142f); param(136, .75f);
+        param(162, 1); param(141, 1); param(142, 9.f / 95);
+        const size_t start = modern ? 0x84d8 + 8 : 0x280, stride = modern ? 480 * 8 : 4 * 520;
+        state[modern ? 0x84d8 + 0x2d10 : 0x1ae0] = 2;
+        const auto point = [&](size_t offset, double value) {
+            const auto data = std::bit_cast<uint64_t>(value);
+            write(state, offset, (uint32_t) data);
+            write(state, offset + 4, (uint32_t) (data >> 32));
+        };
+        point(start, .5);
+        point(start + stride + 8, 1.);
+        point(start + 2 * stride, 1.);
+    }
     for (size_t i = 0; i < 2048; ++i)
         write(table, i * 4, std::bit_cast<uint32_t>(std::sin(6.2831853f * static_cast<float>(i) / 2048)));
     std::vector<uint8_t> result(60);
