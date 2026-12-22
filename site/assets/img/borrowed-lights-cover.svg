@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" fill="none">
+  <defs>
+    <linearGradient id="sky" x2=".28" y2="1">
+      <stop stop-color="#0b142c"/><stop offset=".32" stop-color="#103256"/>
+      <stop offset=".57" stop-color="#5189a2"/><stop offset=".64" stop-color="#ffaf82"/>
+      <stop offset=".65" stop-color="#274353"/><stop offset="1" stop-color="#070f20"/>
+    </linearGradient>
+    <linearGradient id="veil" x1="0" x2="1" y1="0" y2=".3">
+      <stop stop-color="#81f6cb"/><stop offset=".55" stop-color="#69e4ff"/><stop offset="1" stop-color="#b7f36b"/>
+    </linearGradient>
+    <radialGradient id="sun"><stop stop-color="#ffefad"/><stop offset=".3" stop-color="#ffbd9a" stop-opacity=".8"/><stop offset="1" stop-color="#fc5b6c" stop-opacity="0"/></radialGradient>
+    <filter id="blur" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="grain"><feTurbulence baseFrequency=".78" numOctaves="3" stitchTiles="stitch"/></filter>
+    <path id="light" d="M-40 155 Q20 70 118 114 T259 82 Q279 51 350 46"/>
+    <path id="crest" d="m-2 218 38-49 15 6 22-13 21 24 14-2 53 35 27-8 15-21 15-6 29-21 12 5 40-44 28 19v82H-2Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h320v320H0z"/>
+  <g fill="#f2fffd"><circle cx="44" cy="46" r="1.4"/><circle cx="228" cy="52" r="1.7"/><circle cx="78" cy="90" r="1"/><circle cx="180" cy="37" r="1"/><circle cx="293" cy="92" r="1"/><circle cx="205" cy="93" r="1"/><circle cx="109" cy="23" r=".8"/></g>
+  <g stroke="url(#veil)">
+    <use href="#light" transform="translate(0 -26)" stroke-width="56" opacity=".45" filter="url(#blur)"/>
+    <use href="#light" stroke-width="22" opacity=".85" filter="url(#blur)"/>
+    <use href="#light" stroke-width="2"/>
+    <use href="#light" transform="translate(0 8)" opacity=".4"/>
+    <use href="#light" transform="translate(0 -8)" opacity=".6"/>
+  </g>
+  <circle cx="158" cy="184" r="95" fill="url(#sun)"/>
+  <circle cx="158" cy="184" r="25" fill="#fff1ca"/>
+  <use href="#crest" fill="#192542" opacity=".7"/>
+  <path fill="#17263b" d="M0 203h320v117H0z"/>
+  <path fill="#081329" d="m0 132 30 37 16 7 39 37 49 5-59 8-53 51L0 289zm320 28-78 44-49 12 57 9 70 38z"/>
+  <g stroke-linecap="round" stroke="#ffc38c"><path stroke-width="2" d="M114 205h89m-69 5h44m-39 5h51m-60 8h37m-25 7h39m-31 11h22m-29 9h16"/><path d="M119 235h52m-23 24h31m-44 18h24m-10 15h41"/></g>
+  <path stroke="#73e0cf" stroke-width="1.5" opacity=".65" d="M77 240h46m56 7h69M44 270h76m61-3h96M69 291h62m99 9h63"/>
+  <path filter="url(#grain)" opacity=".17" d="M0 0h320v320H0z"/>
+</svg>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sonora DAW | Free, open-source music studio</title>
-<meta name="description" content="Record, arrange and mix music on macOS, Windows and Linux. Watch a psytrance session in Sonora DAW and hear Sonora plug-ins on real musical examples.">
+<meta name="description" content="Hear Borrowed Lights by Shaviz, produced, mixed and mastered in Sonora DAW. Watch the 61-channel session and download the free studio for macOS, Windows and Linux.">
 <link rel="canonical" href="https://sonoradaw.com/">
 <meta name="theme-color" content="#0b0b0c">
 <meta name="color-scheme" content="dark">
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="Sonora DAW">
 <meta property="og:url" content="https://sonoradaw.com/">
 <meta property="og:title" content="Sonora DAW | Free, open-source music studio">
-<meta property="og:description" content="Record, arrange and mix music on macOS, Windows and Linux. Watch a psytrance session in Sonora DAW and hear Sonora plug-ins on real musical examples.">
+<meta property="og:description" content="Hear Borrowed Lights by Shaviz, produced, mixed and mastered in Sonora DAW. Watch the 61-channel session and download the free studio for macOS, Windows and Linux.">
 <meta property="og:image" content="https://sonoradaw.com/assets/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -21,6 +21,7 @@
 <link rel="icon" href="assets/brand/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/session.css">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -63,6 +64,13 @@
    "keywords": "free DAW, open-source DAW, Ableton Live alternative, music production software, VST3 host, Mac DAW"
   },
   {
+   "@type": "MusicRecording",
+   "name": "Borrowed Lights",
+   "byArtist": { "@type": "MusicGroup", "name": "Shaviz" },
+   "url": "https://sonoradaw.com/#borrowed-lights",
+   "audio": { "@type": "AudioObject", "encodingFormat": "audio/mpeg", "contentUrl": "https://sonoradaw.com/assets/borrowed-lights/full.mp3" }
+  },
+  {
    "@type": "SoftwareSourceCode",
    "name": "Sonora",
    "codeRepository": "https://github.com/lordillusions/sonora",
@@ -102,37 +110,77 @@
 
 <main id="main">
 
-<section class="hero no-mark studio-hero">
-  <div class="wrap studio-grid">
-    <div class="studio-intro">
-      <span class="eyebrow">Open-source music studio</span>
-      <h1>Sonora <span>DAW</span></h1>
-      <p class="lede">Record a take, write a bassline and turn it into a full arrangement. Make music on Mac, Windows or Linux.</p>
-      <div class="btn-row"><a class="btn btn-primary" href="download.html" data-os-label="Download for">Download Sonora</a><a class="btn btn-ghost" href="download.html#plugins">Explore the plug-ins</a></div>
-      <p class="studio-platforms">Free download · AGPL-3.0</p>
-    </div>
-    <figure class="studio-player" id="studio-demo">
-      <video id="film-daw" class="product-demo" controls playsinline preload="metadata" width="1280" height="720" poster="assets/img/demo-daw.webp" aria-label="Psytrance session in Sonora DAW, 20 seconds">
-        <source src="assets/demos/daw.mp4" type="video/mp4">
-        <track kind="captions" src="assets/demos/daw.vtt" srclang="en" label="English">
-        <a href="assets/demos/daw.mp4">Download the video</a>
-      </video>
-      <div class="film-language" data-film="film-daw" role="group" aria-label="Sonora DAW video language">
-        <a href="assets/demos/daw.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-daw" aria-current="true">English</a>
-        <a href="assets/demos/pt/daw.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-daw">Português</a>
+<section class="hero no-mark studio-hero session">
+  <div class="wrap">
+    <div class="studio-grid">
+      <div class="studio-intro">
+        <span class="eyebrow">Free &amp; open-source music studio</span>
+        <h1>Sonora <span>DAW</span></h1>
+        <p class="lede">An evolution of the Ableton Live workflow. Produce, mix and master in a lightweight studio optimized for Apple silicon.</p>
+        <div class="btn-row">
+          <a class="btn btn-primary" href="download.html" data-os-label="Download for">Download Sonora</a>
+          <a class="btn btn-ghost" href="download.html#plugins">Explore plug-ins</a>
+        </div>
+        <p class="studio-platforms">macOS · Windows · Linux</p>
       </div>
-      <figcaption><strong>Inside the prog psytrance session</strong><span>138 BPM · 20 seconds · Sound on</span></figcaption>
-    </figure>
+      <figure class="studio-player" id="studio-demo">
+        <div class="tour-screen">
+          <video id="tour" class="product-demo" controls playsinline preload="none" width="1600" height="900" poster="assets/img/borrowed-lights.webp" aria-label="Inside Borrowed Lights in Sonora DAW">
+            <source src="https://sonoradaw.com/assets/borrowed-lights/tour.mp4?v=cc7a8d1106b5" type="video/mp4">
+            <track kind="captions" src="assets/demos/borrowed-lights.vtt" srclang="en" label="English">
+            <track kind="captions" src="assets/demos/pt/borrowed-lights.vtt" srclang="pt-BR" label="Português">
+          </video>
+          <button class="tour-start" type="button" aria-label="Watch the 32-second studio tour" hidden>
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M7 4v16l13-8z"/></svg>
+          </button>
+        </div>
+        <figcaption><strong>Inside Borrowed Lights</strong><span>61 channels · Apple M3 Max · 0:32</span></figcaption>
+      </figure>
+    </div>
+
+    <div class="record" id="borrowed-lights" role="region" aria-label="Listen to the full track">
+      <img class="sleeve" src="assets/img/borrowed-lights-cover.svg" alt="" width="138" height="138">
+      <div class="record-body">
+        <div class="song-header">
+          <div>
+            <p class="artist">Shaviz</p>
+            <h2>Borrowed Lights</h2>
+          </div>
+          <span class="track-meta">Full track <span>· 138 BPM</span></span>
+        </div>
+        <audio id="full-song" controls preload="none" aria-label="Borrowed Lights by Shaviz" src="https://sonoradaw.com/assets/borrowed-lights/full.mp3?v=cc7a8d1106b5"></audio>
+        <div class="wave-player" hidden>
+          <button class="song-play" type="button" aria-label="Play Borrowed Lights" aria-controls="full-song">
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+              <path class="start" d="M7 4v16l13-8z"/><path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
+            </svg>
+          </button>
+          <time id="bl-clock">0:00</time>
+          <div class="wave">
+            <canvas data-peaks="5,7,6,5,6,5,8,8,8,7,7,11,26,23,20,22,8,10,9,9,10,8,7,20,33,13,7,8,9,28,34,24,19,13,13,17,10,11,10,7,10,10,12,14,10,10,10,9,8,9,10,10,12,11,11,11,10,11,13,15,14,15,13,13,11,9,12,14,15,12,20,11,12,12,8,10,13,21,10,16,12,12,11,10,11,13,26,22,16,17,18,19,22,21,23,31,25,22,25,26,24,35,32,34,33,59,62,62,62,60,65,68,69,71,71,74,75,77,76,76,78,85,82,84,81,81,85,85,84,85,91,84,86,89,88,87,89,87,91,84,78,90,89,90,91,91,91,89,90,91,90,92,89,88,88,89,93,89,90,89,90,91,91,90,88,91,92,93,90,89,88,90,83,44,32,73,88,89,91,90,90,87,90,92,91,93,89,89,89,90,89,90,71,82,91,92,91,91,90,90,93,92,90,91,92,91,90,92,91,89,91,90,91,90,87,89,89,91,92,90,90,89,92,89,89,88,87,80,82,92,90,87,89,90,93,90,89,89,92,92,94,92,84,54,23,27,26,24,26,29,29,29,33,48,58,48,50,59,62,65,61,66,75,68,72,72,75,79,80,73,73,75,81,33,34,32,44,35,38,30,20,85,86,89,92,90,89,90,92,90,92,89,89,89,90,90,89,88,88,91,91,93,89,89,91,91,92,93,91,89,92,90,88,90,88,55,82,92,92,90,90,91,91,92,89,90,89,92,92,92,89,87,87,88,92,91,90,87,91,92,94,93,89,91,92,93,92,91,45,46,36,79,90,90,90,90,90,90,90,89,89,91,92,93,89,86,88,88,88,91,88,89,91,90,93,90,91,91,93,93,92,92,92,88,89,81,79,89,90,90,89,89,88,89,91,92,93,91,90,88,89,90,92,89,84,91,90,95,91,91,88,89,89,90,92,89,87,89,80,26,16,46,31,22,21,17,21,21,20,18,27,23,24,21,21,26,27,25,20,32,21,26,23,23,27,21,28,26,38,21,26,21,32,18,22,21,22,29,44,36,31,37,31,26,25,38,24,21,22,33,33,37,24,20,28,19,24,29,31,24,27,26,27,40,25,24,22,31,23,28,23,20,17,15,18,16,15,13,19,14,18,17,19,18,19,17,17,20,17,24,18,21,19,20,22,23,20,25,34,23,28,22,26,26,33,27,19,36,27,26,29,32,29,35,29,36,37,30,35,33,31,37,33,23,24,14,17,17,9,16,20,23,24,32,31,32,31,28,37,41,43,27,100,83,64,54,4,4,5,5,5,11,8,8,13,27,27,34,28,26,41,30,41,36,41,43,44,51,50,55,51,52,63,66,58,67,52,78,85,86,85,89,88,86,87,89,91,89,89,87,88,86,88,89,87,88,91,90,92,91,89,91,88,93,89,93,85,94,90,92,94,82,78,92,93,93,93,92,93,96,94,94,94,95,93,95,94,94,95,93,94,94,93,92,91,92,91,94,93,92,92,93,94,94,86,52,28,66,90,88,88,85,88,89,88,87,86,85,85,86,86,84,84,84,84,91,92,93,93,91,94,93,94,90,93,93,94,92,93,94,92,93,18,88,86,87,89,91,89,87,85,86,84,86,87,86,83,86,86,87,86,87,87,87,88,89,85,87,88,90,90,90,88,87,86,43,36,11,14,13,15,12,7,43,30,33,33,15,16,16,13,12,13,15,13,18,15,19,25,17,24,21,26,25,32,28,31,35,44,38,39,25,19,81,88,90,90,88,89,88,91,91,89,90,86,93,91,92,91,91,90,89,89,89,87,87,83,86,88,85,89,90,91,91,89,88,90,80,79,91,90,88,88,91,89,91,87,90,90,92,93,89,91,88,91,89,90,88,88,87,87,89,86,86,86,91,91,92,90,90,79,61,36,78,88,87,89,89,90,89,87,91,91,93,88,90,90,89,90,92,89,91,85,86,88,88,87,84,87,89,90,88,88,89,89,91,89,84,72,91,90,89,89,89,88,89,92,89,88,90,89,89,94,90,90,88,89,89,90,92,93,90,89,92,92,91,87,90,90,90,80,16,16,21,18,16,15,11,9,9,9,17,13,7,7,9,8,9,10,10,12,7,8,9,7,6,6,8,9,7,4,6,3,2,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0" aria-hidden="true"></canvas>
+            <input type="range" id="bl-seek" min="0" max="380" step="0.1" value="0" aria-label="Seek in Borrowed Lights">
+            <output for="bl-seek" hidden></output>
+          </div>
+          <time id="bl-duration">6:20</time>
+        </div>
+        <p class="credit" role="status">Produced, mixed and mastered entirely in Sonora DAW.</p>
+      </div>
+    </div>
   </div>
 </section>
 
 <section id="what" class="studio-breakdown">
   <div class="wrap">
-    <div class="section-head"><span class="eyebrow">Inside the project</span><h2>How the groove comes together</h2></div>
+    <div class="section-head">
+      <span class="eyebrow">Under the hood</span>
+      <h2>Track CPU use as you play.</h2>
+      <p class="lede">Sonora spreads audio work across the performance cores of Apple M-series chips. Open the CPU meter to see how much processing time each channel needs.</p>
+      <p class="muted">During the CPU view in this offline capture, the meter averaged 12–13% of the time available per audio buffer on an Apple M3 Max (44.1 kHz, 512 samples).</p>
+    </div>
     <div class="grid">
-      <div class="card"><h3>Program the bass</h3><p>Three short bass notes follow each kick. The piano roll shows the spacing that makes the low end roll.</p><a href="download.html#phase-align">Hear Phase Align on this bass</a> · <a href="download.html#curve-lfo">Hear Curve LFO duck the bass</a></div>
-      <div class="card"><h3>Build the arrangement</h3><p>Follow the eight-track project from Straight Drop to Triplet Climax. The arpeggio and a sustained atmosphere join the rhythm section.</p><a href="assets/img/hero-arrangement.webp">Open the full arrangement</a></div>
-      <div class="card"><h3>Shape a transition</h3><p>Add a rising sweep or turn a sung phrase into a rhythmic fill before the next downbeat.</p><a href="download.html#stutter">Hear Stutter on a vocal</a></div>
+      <div class="card"><h3>Build the sound</h3><p>Hear the pluck answer the melody in Borrowed Lights. Open Prism to see how its wavetables and envelopes shape each note.</p><a href="download.html#prism">Explore Sonora Prism</a></div>
+      <div class="card"><h3>Make room for the kick</h3><p>Check where the kick and bass overlap in Phase Align. Shape the bass pulse in Curve LFO and tame resonances with Hush.</p><a href="download.html#phase-align">Explore Phase Align</a></div>
+      <div class="card"><h3>Keep the drop powerful</h3><p>Compare the level of each section in Mix Check. Decide how much contrast to keep before setting the final ceiling in Sonora Master.</p><a href="download.html#master">Explore Sonora Master</a></div>
     </div>
   </div>
 </section>
@@ -237,6 +285,29 @@
   </div>
 </section>
 
+<section id="groove" class="studio-breakdown">
+  <div class="wrap">
+    <div class="section-head"><span class="eyebrow">Another session · 8 tracks</span><h2>How the groove comes together</h2></div>
+    <figure class="studio-player" id="groove-demo">
+      <video id="film-daw" class="product-demo" controls playsinline preload="metadata" width="1280" height="720" poster="assets/img/demo-daw.webp" aria-label="Psytrance session in Sonora DAW, 20 seconds">
+        <source src="assets/demos/daw.mp4" type="video/mp4">
+        <track kind="captions" src="assets/demos/daw.vtt" srclang="en" label="English">
+        <a href="assets/demos/daw.mp4">Download the video</a>
+      </video>
+      <div class="film-language" data-film="film-daw" role="group" aria-label="Sonora DAW video language">
+        <a href="assets/demos/daw.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-daw" aria-current="true">English</a>
+        <a href="assets/demos/pt/daw.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-daw">Português</a>
+      </div>
+      <figcaption><strong>Inside the prog psytrance session</strong><span>138 BPM · 20 seconds · Sound on</span></figcaption>
+    </figure>
+    <div class="grid">
+      <div class="card"><h3>Program the bass</h3><p>Three short bass notes follow each kick. The piano roll shows the spacing that makes the low end roll.</p><a href="download.html#phase-align">Hear Phase Align on this bass</a> · <a href="download.html#curve-lfo">Hear Curve LFO duck the bass</a></div>
+      <div class="card"><h3>Build the arrangement</h3><p>Follow the eight-track project from Straight Drop to Triplet Climax. The arpeggio and a sustained atmosphere join the rhythm section.</p><a href="assets/img/hero-arrangement.webp">Open the full arrangement</a></div>
+      <div class="card"><h3>Shape a transition</h3><p>Add a rising sweep or turn a sung phrase into a rhythmic fill before the next downbeat.</p><a href="download.html#stutter">Hear Stutter on a vocal</a></div>
+    </div>
+  </div>
+</section>
+
 <section id="updates">
   <div class="wrap">
     <div class="feature">
@@ -308,5 +379,6 @@
 
 <script data-goatcounter="https://sonoradaw.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script src="assets/site.js" defer></script>
+<script src="assets/session.js" defer></script>
 </body>
 </html>

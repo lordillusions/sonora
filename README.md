@@ -17,9 +17,9 @@ Latest version: **0.1.96**
 
 ## Hear Sonora in a real session
 
-[![Watch an eight-track psytrance arrangement playing in Sonora DAW](site/assets/img/demo-daw.webp)](https://sonoradaw.com/#studio-demo)
+[![See the Borrowed Lights arrangement in Sonora DAW](site/assets/img/borrowed-lights.webp)](https://sonoradaw.com/#studio-demo)
 
-One kick and three short bass notes make the rolling pattern. Follow the notes in the piano roll and hear the eight-track Sonora DAW Demo Prog Psytrance project move from Straight Drop to Triplet Climax at 138 BPM. [Watch in English](https://sonoradaw.com/?lang=en#studio-demo) · [Assistir em português](https://sonoradaw.com/?lang=pt#studio-demo).
+Shaviz produced, mixed and mastered **Borrowed Lights** entirely in Sonora DAW. [Play the full track](https://sonoradaw.com/#borrowed-lights) or [watch the 32-second studio tour](https://sonoradaw.com/#studio-demo) from the CPU meter and Prism to Mix Check and Sonora Master. The [eight-track psytrance session](https://sonoradaw.com/#groove-demo) is also available in English and Brazilian Portuguese.
 
 ## Free instruments and effects
 

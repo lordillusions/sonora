@@ -73,7 +73,10 @@ struct BarRig
         ctx.transport = &transport;
         ctx.browserVisible = ctx.detailVisible = false;
         ctx.applyEdit = [this](model::EditCommand c) {
-            history.perform(song, std::move(c));
+            if (c.devicesChanged)
+                changeDevices([&] { history.perform(song, std::move(c)); });
+            else
+                history.perform(song, std::move(c));
             transport.setLoop(song.loopOn, song.loopStart, song.loopLength);
         };
         root = std::make_unique<ui::MainLayout>(ctx);
@@ -84,6 +87,17 @@ struct BarRig
         bar = findWidget<ui::TopBar>(*root);
         REQUIRE(bar != nullptr);
     }
+    void changeDevices(auto change)
+    {
+        // Match AppController::beginDeviceEdit. Even when Detail is hidden, the
+        // status bar paints its device overview and must release old addresses.
+        ctx.song = nullptr;
+        root->layout();
+        change();
+        ctx.song = &song;
+        root->layout();
+    }
+
     void click(size_t child)
     {
         const auto b = bar->children()[child]->boundsInRoot();
@@ -1578,7 +1592,7 @@ TEST_CASE("mix check: report requires explicit acceptance, appends an editable U
         REQUIRE(batch.size() == 1);
         CHECK(batch.front().track == 0 && ! batch.front().duck);
         CHECK_NEAR(batch.front().db, -1.9, .001);
-        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+        rig.ctx.applyEdit(engine::applyMixAdjustments(rig.song, batch));
     };
     rig.ctx.toggleMastering();
     juce::TemporaryFile image(".png");
@@ -1622,9 +1636,9 @@ TEST_CASE("mix check: report requires explicit acceptance, appends an editable U
     rig.ctx.askChoice = [](const auto&, const auto&, auto, int, int, auto done) { done(1); };
     click(1180, 60);
     CHECK(rig.song.tracks.front().devices.size() == count);
-    rig.history.undo(rig.song);
+    rig.changeDevices([&] { REQUIRE(rig.history.undo(rig.song)); });
     CHECK(rig.song.tracks.front().devices.size() == count + 1);
-    rig.history.undo(rig.song);
+    rig.changeDevices([&] { REQUIRE(rig.history.undo(rig.song)); });
     CHECK(rig.song.tracks.front().devices.size() == count);
 }
 
@@ -1705,7 +1719,7 @@ TEST_CASE("mix check: passage cues and applies one local lift only on request")
         CHECK_NEAR(a.db, 1.4, .001);
         CHECK_NEAR(a.start, 64, .001);
         CHECK_NEAR(a.end, 128, .001);
-        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+        rig.ctx.applyEdit(engine::applyMixAdjustments(rig.song, batch));
     };
     rig.ctx.toggleMastering();
     engine::MasterScanResult report;
@@ -1737,7 +1751,7 @@ TEST_CASE("mix check: passage cues and applies one local lift only on request")
     click(1360, 431);
     CHECK(edits == 1);
     CHECK(source.devices.size() == count + 1);
-    rig.history.undo(rig.song);
+    rig.changeDevices([&] { REQUIRE(rig.history.undo(rig.song)); });
     draw();
     CHECK(source.devices.size() == count);
     click(1360, 431);
@@ -1750,7 +1764,7 @@ TEST_CASE("mix check: sub review offers local cuts with editable amounts and one
     BarRig rig;
     auto loaded = io::loadAls(juce::File(SONORA_TEST_FIXTURES).getChildFile("two_tracks.xml"));
     REQUIRE(loaded);
-    rig.song = *loaded.song;
+    rig.changeDevices([&] { rig.song = *loaded.song; });
     engine::SampleCache cache;
     auto graph = engine::buildGraph(rig.song, {}, cache);
     graph.graph->prepare(48000, 512);
@@ -1773,7 +1787,7 @@ TEST_CASE("mix check: sub review offers local cuts with editable amounts and one
         REQUIRE(batch.size() == 2);
         CHECK_NEAR(batch[0].db, -1.2f, .001);
         CHECK_NEAR(batch[1].db, -1.5f, .001);
-        rig.history.perform(rig.song, engine::applyMixAdjustments(rig.song, batch));
+        rig.ctx.applyEdit(engine::applyMixAdjustments(rig.song, batch));
         ++edits;
     };
     findWidget<ui::MasteringView>(*rig.root)->showMixCheck(report);
@@ -1798,7 +1812,7 @@ TEST_CASE("mix check: sub review offers local cuts with editable amounts and one
     REQUIRE(edits == 1);
     CHECK(rig.song.tracks[0].devices.size() == size + 1);
     CHECK(rig.song.tracks[1].devices.back().displayName == "Mix Check • Cut at bar 1");
-    rig.history.undo(rig.song);
+    rig.changeDevices([&] { REQUIRE(rig.history.undo(rig.song)); });
     CHECK(rig.song.tracks[0].devices.size() == size);
     CHECK(rig.song.tracks[1].devices.empty());
     rig.root.reset();
