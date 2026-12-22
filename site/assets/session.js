@@ -92,6 +92,7 @@
         button.setAttribute("aria-label", (playing ? "Pause" : "Play") + " Borrowed Lights");
     }
     function fallback() {
+        player.before(song);
         player.hidden = true;
         song.hidden = false;
         song.controls = true;
@@ -142,7 +143,9 @@
     seek.addEventListener("pointercancel", clearHint);
     ["play", "pause", "ended"].forEach(name => song.addEventListener(name, toggle));
     ["timeupdate", "seeked", "ended"].forEach(name => song.addEventListener(name, sync));
+    // The recording must stay connected when the page content changes.
     song.hidden = true;
+    document.body.append(song);
     player.hidden = false;
     sync();
 })();

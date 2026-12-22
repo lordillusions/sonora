@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Features · Sonora, the free open-source DAW</title>
-<meta name="description" content="What Sonora can do today: real-time collaboration, a built-in assistant and MCP control, Sonora Prism and Sonora Resynth, recording, editing, mixing, plug-ins and controllers.">
+<meta name="description" content="What Sonora can do today: real-time collaboration, a built-in assistant and MCP control, Sonora Prism, Resynth, DJ View with Auto Mix, recording, editing, mixing, plug-ins and controllers.">
 <link rel="canonical" href="https://sonoradaw.com/features.html">
 <meta name="theme-color" content="#0b0b0c">
 <meta name="color-scheme" content="dark">
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="Sonora DAW">
 <meta property="og:url" content="https://sonoradaw.com/features.html">
 <meta property="og:title" content="Features · Sonora, the free open-source DAW">
-<meta property="og:description" content="What Sonora can do today: real-time collaboration, a built-in assistant and MCP control, Sonora Prism and Sonora Resynth, recording, editing, mixing, plug-ins and controllers.">
+<meta property="og:description" content="What Sonora can do today: real-time collaboration, a built-in assistant and MCP control, Sonora Prism, Resynth, DJ View with Auto Mix, recording, editing, mixing, plug-ins and controllers.">
 <meta property="og:image" content="https://sonoradaw.com/assets/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -55,7 +55,7 @@
     <p class="lede">Explore the instruments, editors and mixing tools that take a track from the first note to the final export.</p>
     <div class="toc" aria-label="On this page">
       <a href="#collab">Collaboration</a><a href="#agent">Assistant and agents</a><a href="#instruments">Instruments</a>
-      <a href="#requests">Producer requests</a><a href="#views">Session and Arrangement</a><a href="#editing">Editing</a>
+      <a href="#requests">Producer requests</a><a href="#views">Session and Arrangement</a><a href="#dj">DJ View</a><a href="#editing">Editing</a>
       <a href="#recording">Recording</a><a href="#audio">Audio</a><a href="#devices">Devices</a>
       <a href="#plugins">Plug-ins</a><a href="#mixing">Mixing and export</a><a href="#controllers">Controllers</a>
       <a href="#workflow">Your workflow</a><a href="#updates">Updates</a>
@@ -69,7 +69,7 @@
       <div>
         <span class="eyebrow">Collaboration <span class="badge badge-soft">New</span></span>
         <h2>One project, several producers, at the same time.</h2>
-        <p class="muted">Share a session from the File menu or the people button in the control bar. Guests join with an invite link, or find your session on the local network and ask to join.</p>
+        <p class="muted">Choose Share in the control bar to start a session. Guests join with an invite link, or find your session on the local network and ask to join.</p>
       </div>
       <div>
         <ul>
@@ -81,9 +81,10 @@
           <li><strong>Roles and safety:</strong> host-approved join requests, Editor or Listener roles, a four-word safety code and Remove.</li>
           <li><strong>Local network or internet:</strong> peer-to-peer connections, with an open-source relay server for internet sessions.</li>
         </ul>
-        <p class="small faint">Still to come: a public relay (today you run your own), voice chat, sharing recordings made by guests, and smoother sync timing.</p>
+        <p class="small faint">Use chat and voice to discuss a take while it plays. Internet sessions require a sharing server. Everyone needs the same third-party plug-ins.</p>
       </div>
-      <figure class="shot"><img src="assets/img/collab-presence.webp" width="2160" height="1012" alt="Arrangement view during a shared session: avatars in the control bar, and other people's name tags and cursors on the tracks." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/collab-presence.webp" width="2196" height="1242" alt="Shared Arrangement with two collaborators’ selections and cursors." loading="lazy"></figure>
+      <figure class="shot share-shot"><img src="assets/img/collab-panel.webp" width="1020" height="990" alt="Share controls for chat, voice, invitations and participant roles." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -93,17 +94,17 @@
     <div class="feature">
       <div>
         <span class="eyebrow">Assistant and agents</span>
-        <h2>One command service, two ways in.</h2>
-        <p class="muted">The built-in assistant and outside agents use the same set of checked operations. Nothing reaches into your project behind your back.</p>
+        <h2>Ask about the mix while you work.</h2>
+        <p class="muted">Open Sonora AI with Cmd+Shift+P. Ask which tracks compete with the kick, then audition an EQ change and undo it if you prefer the original.</p>
         <ul>
-          <li><strong>Built-in assistant</strong> with OpenAI, Anthropic, Gemini, DeepSeek, GLM, OpenRouter or a custom compatible endpoint. You pay your provider directly; the key is stored in the macOS Keychain.</li>
+          <li><strong>Sonora AI on Mac</strong> opens Codex, Claude Code or a native model in the project. Start with Review the mix, Shape an EQ or Build a groove.</li>
           <li><strong>MCP control:</strong> Claude, Codex and other MCP clients attach to one open project, after you allow it.</li>
           <li><strong>What they can do:</strong> create and arrange tracks, write MIDI and automation, edit clips, insert native, VST3, VST2 and Audio Unit devices and change their parameters, mix, play, launch clips, record, save and export.</li>
           <li><strong>Guard rails:</strong> every change is checked against the current project and reported with a result. Edits can be undone; mixer and transport moves report the values they replaced. Saving a copy and exporting never overwrite a file. Access ends when you switch projects or quit.</li>
         </ul>
-        <p class="small faint">Connecting an MCP client is a developer setup for now (Node.js and the bridge from the repository). Scene editing, stem separation and Resynth aren't exposed to agents yet.</p>
+        <p class="small faint">Choose Ask first to review edits and audio requests. You can attach a clip for feedback. Your selected provider may receive project information and audio.</p>
       </div>
-      <figure class="shot tall"><img src="assets/img/assistant.webp" width="840" height="1560" alt="Agent Control with a configured assistant, a prompt box, Run and Undo agent edit." loading="lazy"></figure>
+      <figure class="shot tall"><img src="assets/img/assistant.webp" width="840" height="1560" alt="Sonora AI with Codex, Claude Code and Native LLM tabs, approval options and audio attachments." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -128,7 +129,7 @@
           <li><strong>Voices:</strong> up to 32 voices with 16-voice unison, mono and legato modes, glide.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/prism.webp" width="1440" height="900" alt="Sonora Prism window with oscillators, filters, macros, envelopes, LFOs and a keyboard." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/prism.webp" width="1575" height="900" alt="Sonora Prism playing the answering pluck from Borrowed Lights." loading="lazy"></figure>
     </div>
     <div class="feature wide">
       <div>
@@ -145,7 +146,7 @@
         </ul>
         <p class="small faint">Native in Sonora only (no plug-in version yet). Best with dry parts, one note at a time, up to 30 seconds. Polyphonic material, heavy reverb or distortion can produce wrong notes. Runs locally, with no cloud service.</p>
       </div>
-      <figure class="shot"><img src="assets/img/resynth.webp" width="2199" height="801" alt="Sonora Resynth panel with harmonic spectrum, note regions, generated cycle and sound controls." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/resynth.webp" width="2260" height="832" alt="Sonora Resynth with eight detected notes, harmonic spectrum, waveform and sound controls." loading="lazy"></figure>
     </div>
     <div class="grid mt">
       <div class="card"><span class="tag">Also included</span><h3>More instruments</h3><ul><li>Sonora FM and Sonora Sampler</li><li>Sonora Vector, a compact two-oscillator wavetable synth</li><li>Simpler and Impulse for samples and drums</li><li>Drum, Instrument and Audio Effect Racks with macros</li></ul></div>
@@ -187,8 +188,20 @@
           <li><strong>Return tracks:</strong> insert new ones with Option-Cmd-T.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/session-mixer.webp" width="2100" height="945" alt="Session view with clip slots, scenes, routing, sends and the mixer." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/session-mixer.webp" width="2224" height="1302" alt="Session view with clip slots, scenes, routing, sends and the mixer." loading="lazy"></figure>
     </div>
+  </div>
+</section>
+
+<section id="dj">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">DJ View · Auto Mix</span>
+      <h2>From one track to the next.</h2>
+      <p class="lede">Queue two tracks and switch on Auto Mix. Follow the kicks on both waveforms as Sonora lines up the decks and blends the bass, mids and highs. Move the crossfader to take over.</p>
+    </div>
+    <figure class="shot"><img src="assets/img/dj-automix.webp" width="2192" height="934" loading="lazy" alt="DJ View playing Borrowed Lights on deck A and Sonora Studio Demo on deck B, with Auto Mix halfway through a 16-bar transition at 138 BPM."></figure>
+    <p class="shot-caption">Borrowed Lights on deck A · Kick sync · 16 bars at 138 BPM</p>
   </div>
 </section>
 
@@ -208,14 +221,14 @@
           <li><strong>Freeze and bounce:</strong> freeze a heavy track, bounce in place or to a new track.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/midi-editor.webp" width="2100" height="575" alt="The arpeggio MIDI clip in Sonora 0.1.56, with its notes and velocity lane." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/midi-editor.webp" width="2224" height="674" alt="Arpeggio notes and velocities in the MIDI editor." loading="lazy"></figure>
     </div>
     <div class="feature wide">
       <div>
         <h3>Automation that reads like music</h3>
         <p class="muted">Draw breakpoints, bend curves, select a range to copy, paste, duplicate or fill with a shape, and pick any mixer or device parameter from the lane choosers. Automation Write mode turns every control orange: move one, even inside a plug-in window, and its lane opens and draws the new automation as you go.</p>
       </div>
-      <figure class="shot"><img src="assets/img/automation.webp" width="2000" height="389" alt="A track volume automation lane with a curved segment." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/automation.webp" width="2080" height="288" alt="A track volume automation lane with a curved segment." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -259,11 +272,11 @@
         <h2>Native devices, original code.</h2>
         <p class="lede">Sonora brings its own versions of the effects producers use most, written from scratch, with faces that follow a layout you may know.</p>
       </div>
-      <figure class="shot"><img src="assets/img/fx-chain.webp" width="2834" height="398" alt="A device chain with Sonora Echo, Delay and Reverb, drawn with familiar device faces." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/fx-chain.webp" width="2004" height="338" alt="A device chain with Sonora Echo, Delay and Reverb, drawn with familiar device faces." loading="lazy"></figure>
       <p class="shot-caption">Sonora Echo, Delay and Reverb.</p>
-      <figure class="shot"><img src="assets/img/curve-lfo.webp" width="2310" height="395" alt="Sonora Curve LFO: a drawn curve modulating volume, pan, cutoff, resonance and variation, with sync, swing and depth controls." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/curve-lfo.webp" width="1713" height="675" alt="Sonora Curve LFO shaping the bass volume in Borrowed Lights." loading="lazy"></figure>
       <p class="shot-caption">Sonora Curve LFO: draw a curve and send it to volume, pan or the filter.</p>
-      <figure class="shot"><img src="assets/img/instrument-rack.webp" width="2400" height="372" alt="Native Instrument Rack with macros and chain list next to a Simpler." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/instrument-rack.webp" width="1900" height="372" alt="Sonora Instrument Rack macros next to Simpler." loading="lazy"></figure>
     </div>
     <div class="grid mt">
       <div class="card"><span class="tag">Audio effects</span><h3>Shape the sound</h3><ul><li>EQ Eight, Utility, Compressor, Limiter</li><li>Reverb, Delay, Echo</li><li>Auto Filter, Auto Pan, Redux, Gate</li><li>Tuner and a loudness meter</li></ul></div>
@@ -305,7 +318,9 @@
           <li><strong>Solo</strong> including exclusive solo and solo through groups and returns.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/monitor.webp" width="2400" height="332" alt="Monitor tab with LUFS readouts, spectrum curve, correlation meter and goniometer." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/mix-check.webp" width="1700" height="956" loading="lazy" alt="Mix Check comparing levels and mono compatibility across 61 channels of Borrowed Lights."></figure>
+      <figure class="shot"><img src="assets/img/master-view.webp" width="1700" height="956" loading="lazy" alt="Sonora Master in Master View with the maximizer, reduction curve and arrangement overview."></figure>
+      <figure class="shot"><img src="assets/img/monitor.webp" width="2224" height="458" alt="Monitor tab with LUFS readouts, spectrum curve, correlation meter and goniometer." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -339,7 +354,7 @@
           <li><strong>Offline by default:</strong> no account, no telemetry. Your projects stay on your Mac.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/settings-shortcuts.webp" width="1032" height="886" alt="Settings window showing Keyboard Shortcuts with rebound commands." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/settings-shortcuts.webp" width="1120" height="1000" alt="Searchable shortcut bindings in Sonora Settings." loading="lazy"></figure>
     </div>
   </div>
 </section>

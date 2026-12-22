@@ -21,9 +21,15 @@ Latest version: **0.1.96**
 
 Shaviz produced, mixed and mastered **Borrowed Lights** entirely in Sonora DAW. [Play the full track](https://sonoradaw.com/#borrowed-lights) or [watch the 32-second studio tour](https://sonoradaw.com/#studio-demo) from the CPU meter and Prism to Mix Check and Sonora Master. The [eight-track psytrance session](https://sonoradaw.com/#groove-demo) is also available in English and Brazilian Portuguese.
 
+## DJ View with Auto Mix
+
+[![Two decks playing at 138 BPM with Auto Mix engaged in Sonora DAW](site/assets/img/dj-automix.webp)](https://sonoradaw.com/features.html#dj)
+
+Here **Borrowed Lights** blends into the next track over 16 bars. Follow the kick sync on both waveforms and take over with the crossfader whenever you like.
+
 ## Free instruments and effects
 
-All eleven run inside Sonora DAW and are available as individual VST3 installers for Apple silicon Macs.
+[Explore all eleven plug-ins](https://sonoradaw.com/#plugins) on the home page. They run inside Sonora DAW and are available as individual VST3 installers for Apple silicon Macs.
 
 | Plug-in | Listen for |
 | --- | --- |
@@ -38,6 +44,23 @@ All eleven run inside Sonora DAW and are available as individual VST3 installers
 | [Sweep](https://sonoradaw.com/download.html#sweep) | A two-bar riser switching between white noise and supersaw. |
 | [Phrase](https://sonoradaw.com/download.html#phrase) | Phrase-generated MIDI driving an atmospheric Prism pluck. |
 | [Seraph](https://sonoradaw.com/download.html#seraph) | A solo voice becoming a choir and pulsing through a trance gate. |
+
+## From the first note to the master
+
+| [Prism](https://sonoradaw.com/features.html#instruments) · Shape the answering pluck | [Resynth](https://sonoradaw.com/features.html#instruments) · Turn audio into an instrument |
+| --- | --- |
+| ![Prism wavetable and modulation](site/assets/img/prism.webp) | ![Resynth harmonic analysis of eight notes](site/assets/img/resynth.webp) |
+| **[Mix Check](https://sonoradaw.com/features.html#mixing)** · Inspect 61 channels | **[Sonora Master](https://sonoradaw.com/features.html#mixing)** · Set the final ceiling |
+| ![Mix Check on Borrowed Lights](site/assets/img/mix-check.webp) | ![Sonora Master output and gain reduction](site/assets/img/master-view.webp) |
+
+<details>
+<summary>See Share and Sonora AI</summary>
+
+| [Share a session](https://sonoradaw.com/features.html#collab) | [Ask Sonora AI](https://sonoradaw.com/features.html#agent) |
+| --- | --- |
+| <img src="site/assets/img/collab-panel.webp" alt="Collaborate with editors and listeners" width="430"> | <img src="site/assets/img/assistant.webp" alt="Sonora AI project assistant and audio attachments" width="230"> |
+
+</details>
 
 ## Inside the studio
 

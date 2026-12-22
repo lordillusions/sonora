@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/brand/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
-<link rel="stylesheet" href="assets/site.css">
-<link rel="stylesheet" href="assets/session.css">
+<link rel="stylesheet" href="assets/site.css?v=studio2">
+<link rel="stylesheet" href="assets/session.css?v=studio2">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -119,7 +119,7 @@
         <p class="lede">An evolution of the Ableton Live workflow. Produce, mix and master in a lightweight studio optimized for Apple silicon.</p>
         <div class="btn-row">
           <a class="btn btn-primary" href="download.html" data-os-label="Download for">Download Sonora</a>
-          <a class="btn btn-ghost" href="download.html#plugins">Explore plug-ins</a>
+          <a class="btn btn-ghost" href="#plugins">Explore plug-ins</a>
         </div>
         <p class="studio-platforms">macOS · Windows · Linux</p>
       </div>
@@ -185,6 +185,271 @@
   </div>
 </section>
 
+<section id="plugins">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Also free</span>
+      <h2>Eleven free Sonora plug-ins</h2>
+      <p class="lede">All eleven are built into Sonora DAW. On Apple silicon Macs you can also install them individually in other VST3 hosts.</p>
+    </div>
+    <div class="gallery-nav" hidden>
+      <label>Jump to
+        <select aria-controls="plugin-list">
+          <option value="">Choose a plug-in</option>
+          <option value="master">Master</option>
+          <option value="prism">Prism</option>
+          <option value="curve-lfo">Curve LFO</option>
+          <option value="hush">Hush</option>
+          <option value="kickstract">Kickstract</option>
+          <option value="stutter">Stutter</option>
+          <option value="phase-align">Phase Align</option>
+          <option value="sweep">Sweep</option>
+          <option value="correlation">Correlation</option>
+          <option value="phrase">Phrase</option>
+          <option value="seraph">Seraph</option>
+        </select>
+      </label>
+      <button type="button" aria-label="Previous plug-ins" aria-controls="plugin-list">←</button>
+      <button type="button" aria-label="Next plug-ins" aria-controls="plugin-list">→</button>
+    </div>
+    <div class="grid grid-3" id="plugin-list">
+      <div class="card dl-card" id="master">
+        <figure class="shot"><img src="assets/img/plugin-master.webp" width="1180" height="700" loading="lazy" alt="Sonora Master showing the four bands of its stereo imager and the nine processing modules."></figure>
+        <span class="tag">Mastering · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Master</h3>
+        <p>Start with a suggestion from Assist, then shape the master by ear. Adjust the EQ, dynamics and stereo image, add harmonics or bring out transients. Reorder the nine modules and set the final ceiling in the maximizer.</p>
+        <a href="#borrowed-lights">Hear the full master of Borrowed Lights</a>
+        <p class="file">Sonora-Master-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Master-VST3-0.1.96.pkg">Download Master</a>
+      </div>
+      <div class="card dl-card" id="prism">
+        <video id="film-prism" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-prism.webp" aria-label="Sonora Prism sound demonstration, 20 seconds">
+          <source src="assets/demos/prism.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/prism.vtt" srclang="en" label="English">
+          <a href="assets/demos/prism.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-prism" role="group" aria-label="Prism video language">
+          <a href="assets/demos/prism.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-prism" aria-current="true">English</a>
+          <a href="assets/demos/pt/prism.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-prism">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-prism.webp" width="1092" height="748" alt="Sonora Prism with wavetable oscillators, two filters, modulation envelopes and the LFO editor." loading="lazy"></figure>
+        </details>
+        <span class="tag">Instrument · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Prism</h3>
+        <p class="listen-example">Hear one arpeggio change as unison voices spread out and wavetable position moves.</p>
+        <p>A wavetable synth. Three oscillators that morph through their wavetables, with sub and noise, two filters, envelopes and LFOs you can draw, eight macros, and up to 32 voices with unison. Comes with its own presets.</p>
+        <p class="file">Sonora-Prism-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Prism-VST3-0.1.96.pkg">Download Prism</a>
+      </div>
+      <div class="card dl-card" id="curve-lfo">
+        <video id="film-curve-lfo" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-curve-lfo.webp" aria-label="Sonora Curve LFO sound demonstration, 20 seconds">
+          <source src="assets/demos/curve-lfo.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/curve-lfo.vtt" srclang="en" label="English">
+          <a href="assets/demos/curve-lfo.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-curve-lfo" role="group" aria-label="Curve LFO video language">
+          <a href="assets/demos/curve-lfo.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-curve-lfo" aria-current="true">English</a>
+          <a href="assets/demos/pt/curve-lfo.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-curve-lfo">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-curve-lfo.webp" width="2284" height="616" alt="Sonora Curve LFO: a drawn curve that modulates volume, pan, filter cutoff and resonance, with sync, swing and depth controls." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Curve LFO</h3>
+        <p class="listen-example">Hear three routings on a 138 BPM groove. Duck the rolling bass under the kick tail, auto-pan the arpeggio, then trance-gate the sustained pad in sixteenths.</p>
+        <p>Draw a curve and let it move the sound: volume, pan, filter cutoff and resonance, in time with your DAW's tempo. Use it for sidechain-style pumping, gates, filter sweeps and rhythmic movement. MIDI notes can restart the curve.</p>
+        <p class="file">Sonora-Curve-LFO-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Curve-LFO-VST3-0.1.96.pkg">Download Curve LFO</a>
+      </div>
+      <div class="card dl-card" id="hush">
+        <video id="film-hush" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-hush.webp" aria-label="Sonora Hush sound demonstration, 20 seconds">
+          <source src="assets/demos/hush.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/hush.vtt" srclang="en" label="English">
+          <a href="assets/demos/hush.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-hush" role="group" aria-label="Hush video language">
+          <a href="assets/demos/hush.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-hush" aria-current="true">English</a>
+          <a href="assets/demos/pt/hush.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-hush">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-hush.webp" width="1800" height="1064" alt="Sonora Hush: the spectrum with the reduction it applies, a depth curve with band nodes, soft and hard modes, Depth, Detail, Attack and Release knobs, and bypass, delta and mix." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Hush</h3>
+        <p class="listen-example">Hear Hush soften the midrange of warm keys. Soft mode and the untreated chords alternate at the same gain.</p>
+        <p>A dynamic resonance suppressor. Hush finds harsh resonances and build-ups as they happen and turns down only those frequencies, only while they ring. Smooth out vocals, guitars, cymbals and full mixes, with a curve to shape where it works, sidechain, mid/side and a delta mode to hear what it removes. Hush is also built into Sonora itself: you only need this installer to use it in another DAW.</p>
+        <p class="file">Sonora-Hush-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Hush-VST3-0.1.96.pkg">Download Hush</a>
+      </div>
+      <div class="card dl-card" id="kickstract">
+        <video id="film-kickstract" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-kickstract.webp" aria-label="Sonora Kickstract sound demonstration, 20 seconds">
+          <source src="assets/demos/kickstract.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/kickstract.vtt" srclang="en" label="English">
+          <a href="assets/demos/kickstract.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-kickstract" role="group" aria-label="Kickstract video language">
+          <a href="assets/demos/kickstract.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-kickstract" aria-current="true">English</a>
+          <a href="assets/demos/pt/kickstract.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-kickstract">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-kickstract.webp" width="2006" height="968" alt="Sonora Kickstract: the detector with its threshold and meter, a spectrum split into low, mid and high bands with draggable crossovers, the last extracted kick with each band's gate envelope and handles, Low, Mid and High panels with Length, Fade and Gain, Finish with Punch, Drive and Output, and Listen and Timeline." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Kickstract</h3>
+        <p class="listen-example">Two bars from 6:15 in “Yellow” by Morten Granau &amp; Phaxe. Compare only the extracted kick and the delta, with the factory extraction settings.</p>
+        <p>Pull a clean kick out of a full mix. Kickstract splits the sound into low, mid and high bands (150 Hz and 1.5 kHz to start, move them as you like), hears every kick and cuts each band short right after the hit, so the hats, bass and pads between kicks fall away. Set how long each band rings, add punch and drive, and watch the extracted kick on its own display. The Timeline window shows the input, the kick and what was removed scrolling live; freeze it to study a hit. Also built into Sonora.</p>
+        <p class="file">Sonora-Kickstract-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Kickstract-VST3-0.1.96.pkg">Download Kickstract</a>
+      </div>
+      <div class="card dl-card" id="stutter">
+        <video id="film-stutter" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-stutter.webp" aria-label="Sonora Stutter sound demonstration, 20 seconds">
+          <source src="assets/demos/stutter.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/stutter.vtt" srclang="en" label="English">
+          <a href="assets/demos/stutter.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-stutter" role="group" aria-label="Stutter video language">
+          <a href="assets/demos/stutter.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-stutter" aria-current="true">English</a>
+          <a href="assets/demos/pt/stutter.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-stutter">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-stutter.webp" width="2320" height="1516" alt="Sonora Stutter: the input recorded with the capture window, read head and where the voice was heard, the output with every grain drawn as its envelope, the Auto panel with eight presets and the preset's timeline of moves, a big Hold pad, the Motion knob with seven modes (Swell, Rewind, Shatter, Freeze, Spread, Tunnel, Retrigger), and Grain, Every, Shape, Speed, Jitter, Width, Pitch, Space, Tone, Mix and Level knobs." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Stutter</h3>
+        <p class="listen-example">A solo line from “Borrowed Light” moves from dry singing to eighth- and sixteenth-note repeats on selected syllables.</p>
+        <p>A granular voice stutter. Stutter keeps recording and, while you hold it (the pad, a MIDI note or automation), replays what was just sung as a stream of grains: stretched slower and slower until it stands still, rewound, shattered into fragments, frozen into a pad, spread into a wide cloud, sunk into a resonant tunnel or retriggered as a classic roll in time with your track. One knob plays it: Motion, from slow, swelling grains to short, racing ones, and each of the seven modes gives it its own character. Or press Auto, pick one of eight presets (Vocal Chop, Stretch &amp; Freeze, Build-Up, Tape Stop, Backspin, Glitch, Dub Tunnel, Cloud) and it plays itself: rolls, stretches, backspins, freezes and tape stops on your track's bars, only while the voice is there, shown on a timeline with the song's position. The display shows the recording, where the grains read and every grain that comes out. Also built into Sonora.</p>
+        <p class="file">Sonora-Stutter-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Stutter-VST3-0.1.96.pkg">Download Stutter</a>
+      </div>
+      <div class="card dl-card" id="phase-align">
+        <video id="film-phase-align" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-phase-align.webp" aria-label="Sonora Phase Align sound demonstration, 20 seconds">
+          <source src="assets/demos/phase-align.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/phase-align.vtt" srclang="en" label="English">
+          <a href="assets/demos/phase-align.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-phase-align" role="group" aria-label="Phase Align video language">
+          <a href="assets/demos/phase-align.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-phase-align" aria-current="true">English</a>
+          <a href="assets/demos/pt/phase-align.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-phase-align">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-phase-align.webp" width="2200" height="1200" alt="Sonora Phase Align: a verdict in words (how much low end it adds on every kick), the phase dial, the last kick with the bass before and after and the kick plus bass sum, the gain per hit, and Angle, Speed, Crossover, Threshold, Window, Min. Shared, Listen and Output." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Phase Align</h3>
+        <p class="listen-example">Hear the original Straight Drop from Sonora DAW Demo Prog Psytrance. We flip the bass polarity for the test, then compare the uncorrected sum with native Phase Align keyed from the kick at the same gain.</p>
+        <p>Keeps your bass in phase with the kick, hit by hit. Put it on the bass and send it the kick through its sidechain. On every kick it measures how the low end of both adds up and turns the phase of the bass below the crossover to where they reinforce each other instead of cancelling, and it tells you in words what it gains: "+2.4 dB more low end on every kick", or why there is nothing to align (a bass that is silent under the kick, or at another pitch), in which case it leaves the bass untouched. See each kick with the bass before and after and the sum of both. Also built into Sonora.</p>
+        <p class="file">Sonora-Phase-Align-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Phase-Align-VST3-0.1.96.pkg">Download Phase Align</a>
+      </div>
+      <div class="card dl-card" id="sweep">
+        <video id="film-sweep" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-sweep.webp" aria-label="Sonora Sweep sound demonstration, 20 seconds">
+          <source src="assets/demos/sweep.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/sweep.vtt" srclang="en" label="English">
+          <a href="assets/demos/sweep.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-sweep" role="group" aria-label="Sweep video language">
+          <a href="assets/demos/sweep.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-sweep" aria-current="true">English</a>
+          <a href="assets/demos/pt/sweep.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-sweep">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-sweep.webp" width="2360" height="1520" alt="Sonora Sweep rising over two bars with a filter curve, oscillator controls and a stereo width setting." loading="lazy"></figure>
+        </details>
+        <span class="tag">Instrument · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Sweep</h3>
+        <p class="listen-example">Hear white noise and a pitched supersaw build two-bar risers into the next downbeat.</p>
+        <p>Risers, downlifters and reverse swells of any length, always ending on the beat. Drop a vocal, a snare or a chord on it and Sweep makes the classic reverse reverb swell: the sound's own reverb, played backwards, breathing in right up to the moment the sound starts. Blend four reverb characters on a pad (a hall, a bright octave-up shimmer, a frozen spectral bloom and a cloud of tiny grains), let the swell fill the length you pick, darken it, choose which part of the sample to use, and add the dry hit at the drop if you want it. Or build a riser from white or pink noise, a supersaw chord, a sine, a whoosh or a metallic cymbal wash, no sample needed. Hit Preview, see it drawn over its bars, then save it as a WAV or drag it straight onto a track. Also built into Sonora, where samples come straight from the Browser and any audio clip can get its own swell on a new track.</p>
+        <p class="file">Sonora-Sweep-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Sweep-VST3-0.1.96.pkg">Download Sweep</a>
+      </div>
+      <div class="card dl-card" id="correlation">
+        <video id="film-correlation" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-correlation.webp" aria-label="Sonora Correlation sound demonstration, 20 seconds">
+          <source src="assets/demos/correlation.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/correlation.vtt" srclang="en" label="English">
+          <a href="assets/demos/correlation.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-correlation" role="group" aria-label="Correlation video language">
+          <a href="assets/demos/correlation.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-correlation" aria-current="true">English</a>
+          <a href="assets/demos/pt/correlation.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-correlation">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-correlation.webp" width="2240" height="1440" alt="Sonora Correlation in Kick &times; Bass mode: the kick against the bass where they meet, -0.88 in big numbers, the verdict (out of phase: flip the bass's polarity, +0.8 dB), one beat from the kick with the kick's tail and the bass drawn over each other and the cancelling spots marked red, where they meet (5 % of the low end sounds together, the sum there, with the bass inverted, the best shift), the history, the low bands with their values and the 50 Hz band read under the pointer, and Integration with ms or note values." loading="lazy"></figure>
+        </details>
+        <span class="tag">Audio effect · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Correlation</h3>
+        <p class="listen-example">Listen to a wide lead in stereo and mono. The kick stays centred as the lead loses level.</p>
+        <p>A stereo correlation meter that tells you in words whether your mix survives mono: "Mono-compatible", "Very wide", "Low end out of phase" with the band that cancels, or "Out of phase: it cancels in mono". The big meter goes from -1 (one side inverted) through 0 (unrelated) to +1 (mono) and marks the lowest and highest readings it held. Below it: a Lissajous or polar scope, the correlation of 31 third-octave bands drawn over their level (so a phasey bass or a too-wide pad shows exactly where it is), an 8 second history of the whole mix and its low end, balance, width and how many dB the mono sum loses. Listen switches the output to Mono, Side, Left or Right to check by ear. <strong>Kick &times; Bass</strong>: put it on the bass track with the kick on its sidechain and it tells you, with a big number, whether the bass adds up to or cancels the kick where the kick's tail meets the bass, how many dB that costs, whether flipping the bass or shifting it a few ms would help, and draws one beat from the kick with the cancelling spots in red. Integration can follow the tempo (1/16, 1/4...). Audio passes through untouched. Also built into Sonora.</p>
+        <p class="file">Sonora-Correlation-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Correlation-VST3-0.1.96.pkg">Download Correlation</a>
+      </div>
+      <div class="card dl-card" id="phrase">
+        <video id="film-phrase" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-phrase.webp" aria-label="Sonora Phrase sound demonstration, 20 seconds">
+          <source src="assets/demos/phrase.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/phrase.vtt" srclang="en" label="English">
+          <a href="assets/demos/phrase.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-phrase" role="group" aria-label="Phrase video language">
+          <a href="assets/demos/phrase.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-phrase" aria-current="true">English</a>
+          <a href="assets/demos/pt/phrase.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-phrase">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-phrase.webp" width="2320" height="1560" alt="Sonora Phrase: a preset bar, the parts Arp, Stabs, Pad and Bass, the chord progression as chips with their lengths, a step grid of chord tones with velocity, gate, chance, accent, slide and tie lanes, the generator's style controls with Dice, Mutate and Answer, the whole part drawn over the progression, and Density, Swing, Kick Guard and the other performance knobs." loading="lazy"></figure>
+        </details>
+        <span class="tag">Instrument that sends MIDI · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Phrase</h3>
+        <p class="listen-example">Phrase sends MIDI to a pluck in Prism. Hear a sparse arpeggio fill in and turn into chord stabs.</p>
+        <p>Melodies for progressive and melodic trance. Give it a key, a scale and a chord progression (pick the chords from a palette of every chord of the key, play them in, or share them between instances), choose a part and it plays it over the chords: pedal and rolling arps with accents off the beat, question-and-answer chord stabs, wide pads that hold their common tones, a rolling bass that leaves the kick alone, or a sparse piano line that closes on a chord. Every step is editable, Dice writes a new pattern in the style you set, Answer writes the phrase that closes a question, and one Density knob builds a part up over 16 bars. Over 60 presets. It sends MIDI: put your synth on another track listening to it, or drag the part out as a MIDI file. A small built-in voice lets you hear it on its own. Also built into Sonora, where it writes its part straight into a clip.</p>
+        <p class="file">Sonora-Phrase-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Phrase-VST3-0.1.96.pkg">Download Phrase</a>
+      </div>
+      <div class="card dl-card" id="seraph">
+        <video id="film-seraph" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-seraph.webp" aria-label="Sonora Seraph sound demonstration, 20 seconds">
+          <source src="assets/demos/seraph.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demos/seraph.vtt" srclang="en" label="English">
+          <a href="assets/demos/seraph.mp4">Download the video</a>
+        </video>
+        <div class="film-language" data-film="film-seraph" role="group" aria-label="Seraph video language">
+          <a href="assets/demos/seraph.mp4" hreflang="en" lang="en" data-lang="en" aria-controls="film-seraph" aria-current="true">English</a>
+          <a href="assets/demos/pt/seraph.mp4" hreflang="pt-BR" lang="pt-BR" data-lang="pt" aria-controls="film-seraph">Português</a>
+        </div>
+        <details class="interface-shot">
+          <summary>Full-size interface</summary>
+          <figure class="shot"><img src="assets/img/plugin-seraph.webp" width="2320" height="1500" alt="Sonora Seraph: a preset bar, the Voices and Real switch, the choir's stalls with one glowing dot per singer, sections Men, Women, Mixed, Boys and four solo voices, the vowel strip A E I O U over the live formant curve and harmonics, Tension, Breath, Size and Bright, eight human controls from vibrato to scoop, the envelope, a chant phrase drawn as steps with key, scale, organum and ison, the trance gate as a step lane with its pattern, rate and position, and the space from a room to an endless cathedral." loading="lazy"></figure>
+        </details>
+        <span class="tag">Instrument · VST3 · macOS Apple silicon</span>
+        <h3>Sonora Seraph</h3>
+        <p class="listen-example">Hear a solo timbre open into a mixed choir, then pulse in sixteenths over the bass.</p>
+        <p>A choir you play from the keyboard: angel voices, monks, a full cathedral choir, boys, or a single soloist, all without a single sample. Every singer is a synthesised human voice (a breathing throat shaped into ah, eh, ee, oh and ooh by published measurements of sung vowels), and no two singers are alike: their tuning, timing, vibrato and throats differ, the way a real choir does. Hold one note and Chant sings an old three-note phrase around it, in your key, locked to the bars, with parallel fifths and a low drone. Turn on the Gate for the chopped voice pads of trance, put it before or after the hall, and pick a space from a small room to an endless cathedral. Real voices: drop your own dry, held sung note (a vocal sample you own works) and it becomes a whole section at any pitch, or get the optional Seraph Voices pack of recorded singers. 85 presets in ten families, from Angels and Monks to Gated and Real Choir. Also built into Sonora.</p>
+        <p class="small faint">The Seraph Voices pack holds recordings from "VocalSet: A Singing Voice Dataset" by Julia Wilkins, Prem Seetharaman, Alison Wahl and Bryan Pardo (<a href="https://doi.org/10.5281/zenodo.1193957">doi.org/10.5281/zenodo.1193957</a>), licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, selected, trimmed and levelled. Music made with these voices must carry that credit; Seraph shows the line, ready to copy.</p>
+        <p class="file">Sonora-Seraph-VST3-0.1.96.pkg</p>
+        <a class="btn btn-ghost btn-small" href="https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-Seraph-VST3-0.1.96.pkg">Download Seraph</a>
+      </div>
+    </div>
+    <p class="table-note">macOS asks you to allow each installer the first time (<a href="download.html#first-launch">first launch</a>). Windows and Linux versions of the plug-ins aren't available yet.</p>
+  </div>
+</section>
+
+<section id="dj">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">DJ View · Auto Mix</span>
+      <h2>From one track to the next.</h2>
+      <p class="lede">Queue two tracks and switch on Auto Mix. Follow the kicks on both waveforms as Sonora lines up the decks and blends the bass, mids and highs. Move the crossfader to take over.</p>
+    </div>
+    <figure class="shot"><img src="assets/img/dj-automix.webp" width="2192" height="934" loading="lazy" alt="DJ View playing Borrowed Lights on deck A and Sonora Studio Demo on deck B, with Auto Mix halfway through a 16-bar transition at 138 BPM."></figure>
+    <p class="shot-caption">Borrowed Lights on deck A · Kick sync · 16 bars at 138 BPM</p>
+  </div>
+</section>
+
 <section id="requests">
   <div class="wrap">
     <div class="section-head">
@@ -212,7 +477,7 @@
       <div>
         <span class="eyebrow">Collaboration <span class="badge badge-soft">New</span></span>
         <h2>Make music together, live.</h2>
-        <p class="muted">Collaboration is built into Sonora, not bolted on. Share a session, send the invite link, and everyone works on the same project at the same time, the way you'd co-edit a document online.</p>
+        <p class="muted">Click Share and send the invite link. One producer can edit notes while another balances the drums in the same project.</p>
         <ul>
           <li><strong>See each other:</strong> everyone's cursor, selected clip and time selection, in their own color.</li>
           <li><strong>Play together:</strong> a shared transport starts and stops for everyone.</li>
@@ -220,9 +485,9 @@
           <li><strong>Stay in control:</strong> decide who joins, who can edit and who only listens, and compare a four-word safety code.</li>
           <li><strong>Anywhere:</strong> on your local network, or over the internet through a relay server.</li>
         </ul>
-        <p class="small faint">This is the newest part of Sonora. Internet sessions need a relay server: the relay is open source and you can run your own, and a public one isn't online yet. Everyone needs the same plug-ins installed. Voice chat is planned.</p>
+        <p class="small faint">Use chat and voice to discuss a take while it plays. Internet sessions require a sharing server. Everyone needs the same third-party plug-ins.</p>
       </div>
-      <figure class="shot"><img src="assets/img/collab-panel.webp" width="906" height="846" alt="The Collaborate panel while hosting: an invite link with a Copy button, three people with their roles and safety words, and a request to join with Allow and Deny." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/collab-panel.webp" width="1020" height="990" alt="The Collaborate panel while hosting: an invite link with a Copy button, three people with their roles and safety words, and a request to join with Allow and Deny." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -233,14 +498,14 @@
       <div>
         <span class="eyebrow">AI and agents</span>
         <h2>AI that works with you.</h2>
-        <p class="muted">Sonora's architecture is built for agents: the built-in assistant and outside AI agents use the same set of checked, typed actions. Every change they make is reported to you and can be undone.</p>
+        <p class="muted">Select a clip and ask for feedback on its sound. Try a new MIDI part, adjust the EQ or compare the result with your original take.</p>
         <ul>
-          <li><strong>Built-in assistant:</strong> connect OpenAI, Anthropic, Gemini, DeepSeek, GLM, OpenRouter or a compatible endpoint. Your key stays in the macOS Keychain.</li>
+          <li><strong>Sonora AI on Mac</strong> opens Codex, Claude Code or a native model in the project. Start with Review the mix, Shape an EQ or Build a groove.</li>
           <li><strong>Agent control (MCP):</strong> let Claude, Codex or another MCP client build tracks, write MIDI and automation, add devices, mix, save and export your project.</li>
-          <li><strong>Opt-in, per project:</strong> nothing is on by default, access ends when you switch projects or quit, and no audio is uploaded.</li>
+          <li>Choose Ask first to review edits and audio requests. You can attach a clip for feedback. Your selected provider may receive project information and audio.</li>
         </ul>
       </div>
-      <figure class="shot tall"><img src="assets/img/assistant.webp" width="840" height="1560" alt="The Agent Control panel with a configured assistant, a prompt box, Run and Undo agent edit buttons." loading="lazy"></figure>
+      <figure class="shot tall"><img src="assets/img/assistant.webp" width="840" height="1560" alt="Sonora AI with Codex, Claude Code and Native LLM tabs, approval options and audio attachments." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -265,7 +530,7 @@
           <li><strong>Up to 32 voices</strong> with 16-voice unison, eight macros and a built-in keyboard.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/prism.webp" width="1440" height="900" alt="Sonora Prism in its own window: three oscillators with 3D wavetable views, sub, noise, two filters, macros, envelope and LFO editors, voice settings and a keyboard." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/prism.webp" width="1575" height="900" alt="Sonora Prism playing the answering pluck from Borrowed Lights." loading="lazy"></figure>
     </div>
     <div class="feature wide">
       <div>
@@ -280,7 +545,7 @@
           <li><strong>Native in Sonora.</strong> Works best on dry parts with one note at a time.</li>
         </ul>
       </div>
-      <figure class="shot"><img src="assets/img/resynth.webp" width="2199" height="801" alt="Sonora Resynth: harmonic spectrum, detected note regions, the generated waveform cycle, and harmonics, modeled noise, filter and amplifier controls." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/resynth.webp" width="2260" height="832" alt="Sonora Resynth with eight detected notes, harmonic spectrum, waveform and sound controls." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -289,7 +554,7 @@
   <div class="wrap">
     <div class="section-head"><span class="eyebrow">Another session · 8 tracks</span><h2>How the groove comes together</h2></div>
     <figure class="studio-player" id="groove-demo">
-      <video id="film-daw" class="product-demo" controls playsinline preload="metadata" width="1280" height="720" poster="assets/img/demo-daw.webp" aria-label="Psytrance session in Sonora DAW, 20 seconds">
+      <video id="film-daw" class="product-demo" controls playsinline preload="none" width="1280" height="720" poster="assets/img/demo-daw.webp" aria-label="Psytrance session in Sonora DAW, 20 seconds">
         <source src="assets/demos/daw.mp4" type="video/mp4">
         <track kind="captions" src="assets/demos/daw.vtt" srclang="en" label="English">
         <a href="assets/demos/daw.mp4">Download the video</a>
@@ -322,7 +587,7 @@
         </ul>
         <p class="small faint">Windows and Linux update themselves too, from version 0.1.8, with the full new version instead of a delta.</p>
       </div>
-      <figure class="shot"><img src="assets/img/settings-updates.webp" width="1032" height="886" alt="Settings, Updates: Check Automatically, Update Channel and Check Now, with an explanation of safe restarts." loading="lazy"></figure>
+      <figure class="shot"><img src="assets/img/settings-updates.webp" width="1120" height="1000" alt="Settings, Updates: Check Automatically, Update Channel and Check Now, with an explanation of safe restarts." loading="lazy"></figure>
     </div>
   </div>
 </section>
@@ -378,7 +643,8 @@
 </footer>
 
 <script data-goatcounter="https://sonoradaw.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
-<script src="assets/site.js" defer></script>
-<script src="assets/session.js" defer></script>
+<script src="assets/site.js?v=studio2" defer></script>
+<script src="assets/session.js?v=studio2" defer></script>
+<script src="assets/listening.js" defer></script>
 </body>
 </html>
