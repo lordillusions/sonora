@@ -17,7 +17,7 @@ namespace sonora::devices { class DeviceProcessor; }
 namespace sonora::ui
 {
 // The ProFace for a processor (added to `parent`), or null when the device has none.
-ProFace* addProFace(Widget& parent, devices::DeviceProcessor* processor);
+ProFace* addProFace(Widget& parent, devices::DeviceProcessor* processor, bool mini = false);
 // Connects a face to the app: MIDI/key mapping, Sweep's sample drop and chooser, Phase Align's sidechain source. The
 // context is looked up on use (`context` may not be attached yet when the face is built). Track-level devices only.
 void wireProFace(ProFace&, std::function<UiContext*()> context, int trackIndex, int deviceIndex);

@@ -46,7 +46,8 @@ void line(SkCanvas& c, const float* v, int n, const Rect& r, float scale, SkColo
 }
 } // namespace
 
-PhaseAlignFace::PhaseAlignFace(devices::PhaseAlign& device) : ProFace(device, kFull, kCompact, kAccent), phase_(device) {}
+PhaseAlignFace::PhaseAlignFace(devices::PhaseAlign& device, bool mini)
+    : ProFace(device, kFull, mini ? Size{300, 170} : kCompact, kAccent), phase_(device), mini_(mini) {}
 
 std::string PhaseAlignFace::kickLabel() const
 {
@@ -186,6 +187,11 @@ void PhaseAlignFace::build(Layout layout)
         addKnob({972, row, 100, kh}, P::Output, "OUTPUT", "Output: the bass's level.").caption = [] { return std::string("level"); };
         return;
     }
+    if (mini_)
+    {
+        kickButton({8, 136, 284, 26}, 11);
+        return;
+    }
     // Compact: the device chain.
     kickButton({166, 136, 330, 26}, 11);
     addSegments({504, 8, 96, 72}, P::ModeParam, {"Auto", "Hold", "Manual"}, true, 3,
@@ -316,6 +322,17 @@ void PhaseAlignFace::paintBack(SkCanvas& c, Layout layout)
 {
     if (layout == Layout::Compact)
     {
+        if (mini_)
+        {
+            pro::well(c, {8, 8, 284, 122}, 6);
+            const auto title = phase_.verdict() == P::Aligning ? "Overlap " + decibels(phase_.lastGainDb())
+                             : phase_.verdict() == P::ManualAngle ? "Manual below " + valueText(P::Crossover, value(P::Crossover))
+                             : verdictTitle();
+            pro::text(c, title, {16, 12, 208, 20}, verdictColour(), 11.5f, Align::Left, true);
+            pro::text(c, degrees(angle_), {224, 12, 60, 20}, kAccent, 13, Align::Right, true);
+            paintHit(c, {16, 36, 268, 88}, {}, true);
+            return;
+        }
         pro::well(c, {8, 8, 150, 154}, 6);
         paintDial(c, 83, 76, 54, true);
         pro::well(c, {166, 8, 330, 122}, 6);

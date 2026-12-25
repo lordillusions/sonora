@@ -11,6 +11,11 @@ Phase Align cyan, Correlation violet, Seraph gold `0xFFE7C26B`, Kickstract orang
 ("4.9x slower", "overlap x1.9", "rises"), segmented choices, pads, a help line at the bottom that explains the control
 under the pointer (or, idle, what the device is doing), and a wordmark ("stutter." with "sonora" and the version).
 
+## Phase Align in the dock
+
+The Phase Align title arrow switches its chain layout between controls and a 300 × 170 monitor.
+Both are compact layouts. The window icon always opens the full editor.
+
 ## Two layouts
 
 A face is drawn on a design grid and scaled to its widget (`ProFace::scale`). **Full** (its own window, the VST3 editor;

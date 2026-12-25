@@ -212,12 +212,16 @@ TEST_CASE("curve lfo plugin: mono and stereo effect layouts only")
     juce::AudioProcessor::BusesLayout stereo, mono, mismatched, instrument;
     stereo.inputBuses.add(juce::AudioChannelSet::stereo());
     stereo.outputBuses.add(juce::AudioChannelSet::stereo());
+    stereo.inputBuses.add(juce::AudioChannelSet::disabled());
     mono.inputBuses.add(juce::AudioChannelSet::mono());
     mono.outputBuses.add(juce::AudioChannelSet::mono());
+    mono.inputBuses.add(juce::AudioChannelSet::mono());
     mismatched.inputBuses.add(juce::AudioChannelSet::mono());
     mismatched.outputBuses.add(juce::AudioChannelSet::stereo());
+    mismatched.inputBuses.add(juce::AudioChannelSet::disabled());
     instrument.inputBuses.add(juce::AudioChannelSet::disabled());
     instrument.outputBuses.add(juce::AudioChannelSet::stereo());
+    instrument.inputBuses.add(juce::AudioChannelSet::disabled());
     CHECK(p.checkBusesLayoutSupported(stereo));
     CHECK(p.checkBusesLayoutSupported(mono));
     CHECK(! p.checkBusesLayoutSupported(mismatched));
@@ -265,6 +269,23 @@ TEST_CASE("curve lfo plugin: the editor shows the device face over the plug-in's
     CHECK(window->getWidth() >= (int) ui::CurveLfoEditor::kPreferredWidth);
     auto& view = window->view();
     REQUIRE(view.editor() != nullptr);
+    Playing head;
+    p.setPlayHead(&head);
+    p.prepareToPlay(48000, 253);
+    p.setParameterValue(L::Rate, 15);
+    REQUIRE(p.getTotalNumInputChannels() == 4);
+    juce::AudioBuffer<float> audio(4, 24000);
+    audio.clear();
+    for (int s = 0; s < 8000; ++s)
+        audio.setSample(3, s, std::sin((float) s * 0.012f) * std::exp(-(float) s / 2600.0f));
+    const float keySample = audio.getSample(3, 345);
+    juce::MidiBuffer midi;
+    p.processBlock(audio, midi);
+    CHECK_NEAR(audio.getSample(3, 345), keySample, 0);
+    CHECK_NEAR(audio.getMagnitude(0, 0, 24000), 0, 0);
+    CHECK(p.lfo().scopeSidechain(2) > 0.7f);
+    CHECK(p.lfo().scopeSidechain(160) < 0.01f);
+    p.setPlayHead(nullptr);
 
     view.setBounds({0, 0, (float) window->getWidth(), (float) window->getHeight()});
     view.layout();

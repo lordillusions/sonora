@@ -557,7 +557,9 @@ void RootWidget::paintOverChildren(SkCanvas& canvas, const Theme& theme)
     paint::fill(canvas, box, theme.color("SelectionBackground"));
     paint::stroke(canvas, box, theme.color("SelectionFrame"));
     const auto& drag = *ctx_.browserDrag;
-    const auto label = drag.kind != BrowserDrag::Kind::TrackDevice ? drag.label : (drag.copy ? "Copy " : "Move ") + drag.label;
+    const auto label = drag.kind != BrowserDrag::Kind::TrackDevice ? drag.label
+                     : drag.copy && drag.deviceIds.size() > 1 ? "Copy " + std::to_string(drag.deviceIds.size()) + " devices"
+                     : (drag.copy ? "Copy " : "Move ") + drag.label;
     paint::text(canvas, label, box.reduced(5, 0), theme.color("SelectionForeground"), theme.metrics.fontSize);
 }
 

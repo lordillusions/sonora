@@ -56,7 +56,40 @@ void dot(SkCanvas& c, float x, float y, float radius, SkColor fill, SkColor ring
 }
 } // namespace
 
-KickstractFace::KickstractFace(devices::Kickstract& device) : ProFace(device, kFull, kCompact, kAccent), kickstract_(device) {}
+KickstractFace::KickstractFace(devices::Kickstract& device) : ProFace(device, kFull, kCompact, kAccent), kickstract_(device)
+{
+    onSaveSample = [this](K::Sample sample) { chooseWav(std::move(sample)); };
+}
+
+std::string KickstractFace::sampleStatus() const
+{
+    if (! saveMessage_.empty()) return saveMessage_;
+    if (kickstract_.sampleReady()) return "Last kick ready  /  24-bit stereo";
+    return kickstract_.getParameter(K::Chop) > 0.5f ? "Play a kick to capture it" : "Turn on Chop to capture a kick";
+}
+
+void KickstractFace::notifySave(std::string message)
+{
+    saveMessage_ = std::move(message);
+    messageUntil_ = juce::Time::getMillisecondCounterHiRes() / 1000.0 + 3.5;
+    repaint();
+}
+
+void KickstractFace::chooseWav(K::Sample sample)
+{
+    auto file = juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Sonora Kick.wav");
+    chooser_ = std::make_unique<juce::FileChooser>("Save extracted kick", file.getNonexistentSibling(), "*.wav");
+    chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this, frozen = std::move(sample)](const juce::FileChooser& fc) {
+            const auto chosen = fc.getResult();
+            if (chosen == juce::File()) return;
+            const auto target = chosen.hasFileExtension("wav") ? chosen : chosen.withFileExtension("wav");
+            // The chooser confirmed overwriting only the exact path it returned.
+            if (target != chosen && target.exists())
+                return notifySave("File exists. Choose a new WAV name.");
+            notifySave(frozen.writeWav(target) ? "Kick saved as WAV" : "Could not write WAV. Try another folder.");
+        });
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Geometry
@@ -213,6 +246,14 @@ void KickstractFace::build(Layout layout)
         area.up = [this](const MouseEvent&) { drag_ = -1; };
     };
     const bool full = layout == Layout::Full;
+    auto& save = addButton(full ? Rect{1058, 14, 106, 34} : Rect{892, 128, 116, 32}, "Save WAV", [this] {
+        auto sample = kickstract_.lastSample();
+        if (sample.audio.getNumSamples() == 0)
+            return notifySave(kickstract_.getParameter(K::Chop) > 0.5f ? "Play a full kick with a band enabled" : "Turn on Chop and play a kick");
+        if (onSaveSample) onSaveSample(std::move(sample));
+    }, "Save the last complete kick as a stereo WAV, even while listening to Input or Removed.");
+    save.textSize = full ? 13.0f : 12.0f;
+    save.lit = [this] { return kickstract_.sampleReady(); };
     addHandles(spectrumRect(), "Spectrum: the input (grey) and the kick that comes out, in each band's colour. Drag a split line "
                                "to move the bands; double-click it for the default.");
     addHandles(kickRect(), "The last kick: the input, each band after its gate and the result. Drag the dots: top = Length, "
@@ -247,9 +288,9 @@ void KickstractFace::build(Layout layout)
 
     if (full)
     {
-        addSegments({700, 14, 300, 34}, K::Listen, {"Kick", "Removed", "Input"}, false, 4, "Listen: the kick, what was removed, or the input.");
+        addSegments({700, 14, 242, 34}, K::Listen, {"Kick", "Removed", "Input"}, false, 4, "Listen: the kick, what was removed, or the input.");
         if (onOpenTimeline)
-            addButton({1012, 14, 152, 34}, "Timeline", [this] { if (onOpenTimeline) onOpenTimeline(); },
+            addButton({950, 14, 100, 34}, "Timeline", [this] { if (onOpenTimeline) onOpenTimeline(); },
                       "Timeline: input, kick and what was removed over time, live; Freeze to study it.")
                 .textSize = 13.0f;
         addKnob({24, 92, 84, 104}, K::Threshold, "THRESHOLD", "Threshold: how loud the low end must get to count as a kick (the line on the meter).")
@@ -289,6 +330,13 @@ bool KickstractFace::animate()
     const double seconds = lastTick_ > 0 ? now - lastTick_ : 1.0 / 30.0;
     lastTick_ = now;
     bool changed = inSpectrum_.update(kickstract_.inputTap, seconds);
+    if (const bool ready = kickstract_.sampleReady(); ready_ != ready)
+    {
+        ready_ = ready;
+        saveMessage_.clear();
+        changed = true;
+    }
+    if (! saveMessage_.empty() && now >= messageUntil_) { saveMessage_.clear(); changed = true; }
     changed |= outSpectrum_.update(kickstract_.outputTap, seconds);
     changed |= kickstract_.takeKick(kick_, kick_.serial);
     const float peak = kickstract_.takeDetectorPeak();
@@ -451,8 +499,6 @@ void KickstractFace::paintKick(SkCanvas& c, bool compact)
                        mid - std::min(kick_.outMin[(size_t) i] * scale, kick_.outMax[(size_t) i] * scale - 0.6f), wave);
         }
     }
-    else
-        pro::text(c, "play something with a kick", {r.x, mid - 9, r.w, 18}, pro::kFaint, size + 1.5f, Align::Centre);
 
     // Each band's gate envelope (where the chop happens), with its Length and Fade handles.
     const bool chop = value(K::Chop) > 0.5f;
@@ -489,10 +535,11 @@ void KickstractFace::paintBack(SkCanvas& c, Layout layout)
     {
         paintSpectrum(c, true);
         paintKick(c, true);
+        pro::text(c, sampleStatus(), {646, 128, 240, 32}, pro::kText, 11.5f, Align::Left);
         for (int b = 0; b < K::kBands; ++b) // a lit strip per band under its On switch: the gate level
         {
             const float x = 644 + (float) b * 124;
-            pro::panel(c, {x - 4, 4, 120, 162}, 6);
+            pro::panel(c, {x - 4, 4, 120, 116}, 6);
             c.drawRect(SkRect::MakeXYWH(x, 33, 116, 2), pro::fill(paint::withAlpha(kBandColour[b], 50)));
             c.drawRect(SkRect::MakeXYWH(x, 33, 116 * std::clamp(bandLevels_[b], 0.0f, 1.0f), 2), pro::fill(kBandColour[b]));
         }
@@ -500,7 +547,7 @@ void KickstractFace::paintBack(SkCanvas& c, Layout layout)
     }
     pro::wordmark(c, "kickstract", 24, 10, 28, kAccent, version);
     pro::text(c, headline(), {250, 12, 440, 22}, pro::kText, 14.5f, Align::Left, true);
-    pro::text(c, "the kick, out of the full mix", {250, 34, 440, 18}, pro::kDim, 11.5f, Align::Left);
+    pro::text(c, sampleStatus(), {250, 34, 440, 18}, pro::kDim, 11.5f, Align::Left);
 
     pro::panel(c, {16, 64, 210, 276});
     pro::sectionTitle(c, "DETECT", 26, 70, kAccent);

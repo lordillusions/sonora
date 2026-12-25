@@ -20,7 +20,8 @@ bool isNote(const juce::MidiMessageMetadata& event)
 CurveLfoPlugin::CurveLfoPlugin()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true))
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withInput("Sidechain", juce::AudioChannelSet::stereo(), true))
 {
     lfo_.setBypassed(false); // the host has its own bypass
     const auto& infos = lfo_.parameters();
@@ -47,8 +48,11 @@ CurveLfoPlugin::~CurveLfoPlugin()
 bool CurveLfoPlugin::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto output = layouts.getMainOutputChannelSet();
-    return (output == juce::AudioChannelSet::stereo() || output == juce::AudioChannelSet::mono())
-        && layouts.getMainInputChannelSet() == output;
+    if ((output != juce::AudioChannelSet::stereo() && output != juce::AudioChannelSet::mono())
+        || layouts.getMainInputChannelSet() != output) return false;
+    if (layouts.inputBuses.size() < 2) return true;
+    const auto key = layouts.getChannelSet(true, 1);
+    return key.isDisabled() || key == juce::AudioChannelSet::mono() || key == juce::AudioChannelSet::stereo();
 }
 
 float CurveLfoPlugin::parameterValue(int index) const
@@ -114,9 +118,17 @@ void CurveLfoPlugin::renderChunk(juce::AudioBuffer<float>& audio, const juce::Mi
     for (const auto event : input)
         if (event.samplePosition >= start && event.samplePosition < start + length && isNote(event))
             chunkMidi_.addEvent(event.data, event.numBytes, event.samplePosition - start);
-    juce::AudioBuffer<float> part(audio.getArrayOfWritePointers(), audio.getNumChannels(), start, length);
+    const int mainChannels = getMainBusNumInputChannels();
+    const int keyChannels = getChannelCountOfBus(true, 1);
+    const bool hasKey = keyChannels > 0 && audio.getNumChannels() >= mainChannels + keyChannels;
+    juce::AudioBuffer<float> part(audio.getArrayOfWritePointers(), mainChannels, start, length);
+    // The key is a read-only view into the host buffer, including the final partial block.
+    juce::AudioBuffer<float> key(audio.getArrayOfWritePointers() + (hasKey ? mainChannels : 0),
+                                 hasKey ? keyChannels : mainChannels, start, length);
+    lfo_.setSidechain(hasKey ? &key : nullptr, 1.0f);
     lfo_.setHostInfo(info);
     lfo_.process(part, chunkMidi_);
+    lfo_.setSidechain(nullptr, 1.0f);
     for (const auto event : chunkMidi_)
         if (! isNote(event)) outputMidi_.addEvent(event.data, event.numBytes, event.samplePosition + start);
 }

@@ -1079,6 +1079,19 @@ TEST_CASE("device to another track (UI-7c): Opt copy gets fresh ids and no mappi
     const auto gain = std::find_if(eq.parameters.begin(), eq.parameters.end(), [](const auto& p) { return p.path == "GlobalGain"; });
     REQUIRE(gain != eq.parameters.end()); REQUIRE(gain->automationTargetId == 104); REQUIRE(gain->midi.mapped());
 
+    // A reverse click order still copies the chain in signal order, with disjoint target ids.
+    const auto firstId = song.tracks[0].devices.front().id;
+    std::string copyError;
+    const auto batch = io::prepareDeviceCopies(song, 0, {eq.id, firstId}, copyError);
+    REQUIRE(batch.size() == 2);
+    CHECK(copyError.empty());
+    CHECK(batch[0].device.type == song.tracks[0].devices.front().type);
+    CHECK(batch[1].device.type == "Eq8");
+    CHECK(batch[1].device.id == batch[0].device.id + 1);
+    CHECK(batch[1].device.enabledTargetId >= batch[0].pointeeEnd);
+    CHECK(io::prepareDeviceCopies(song, 0, {eq.id, -500}, copyError).empty());
+    CHECK(! copyError.empty());
+
     // Opt-drop: an exact copy of the EQ on track 2.
     auto copy = io::prepareDeviceCopy(song, 0, eq.id);
     REQUIRE(copy.error.empty());

@@ -154,6 +154,11 @@ TEST_CASE("kickstract plugin: host parameters, latency, state, window with real 
     CHECK(face.layoutMode() == ui::ProFace::Layout::Full);
     REQUIRE(clickLabel("Removed"));
     CHECK(std::lround(p.device().getParameter(K::Listen)) == K::ListenRemoved);
+    K::Sample exported;
+    face.onSaveSample = [&](K::Sample sample) { exported = std::move(sample); };
+    REQUIRE(clickLabel("Save WAV"));
+    CHECK(std::abs(exported.audio.getNumSamples() - (int) std::lround(0.321 * kRate)) <= 1);
+    CHECK(std::lround(p.device().getParameter(K::Listen)) == K::ListenRemoved);
     REQUIRE(clickLabel("Kick"));
     CHECK(std::lround(p.device().getParameter(K::Listen)) == K::ListenKick);
     CHECK(face.parameterAt(28 + 302 + 226, 373) == K::bandParam(K::Mid, K::BandSolo));
@@ -253,9 +258,21 @@ TEST_CASE("kickstract: the face in the app's device chain")
     auto* kick = dynamic_cast<K*>(graph.graph->nodes[0].processorForModelDevice[0]);
     REQUIRE(kick != nullptr);
     CHECK(faces[0]->layoutMode() == ui::ProFace::Layout::Compact); // PLG-17f: the house look, compact in the chain
+    int saved = 0;
+    faces[0]->onSaveSample = [&](K::Sample sample) { if (sample.audio.getNumSamples() > 0) ++saved; };
+    const auto centre = faces[0]->controlCentre("Save WAV");
+    REQUIRE(centre.has_value());
+    const auto point = faces[0]->designToLocal(centre->first, centre->second);
+    const auto save = at(*faces[0], point.x, point.y);
+    root.dispatchMouseDown(save);
+    root.dispatchMouseUp(save);
+    CHECK(saved == 0);
     juce::MidiBuffer midi;
     play(root, mix(4), [&](juce::AudioBuffer<float>& block) { kick->process(block, midi); });
     CHECK(faces[0]->kick().bins > 0);
+    root.dispatchMouseDown(save);
+    root.dispatchMouseUp(save);
+    CHECK(saved == 1);
     // Knobs, switches and Listen are MIDI-mappable device parameters; the timeline opens from the face.
     REQUIRE(faces[0]->mappingTarget != nullptr);
     CHECK(faces[0]->mappingTarget(K::bandParam(K::Low, K::BandLength)).has_value());

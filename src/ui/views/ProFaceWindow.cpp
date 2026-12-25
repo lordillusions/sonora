@@ -34,11 +34,11 @@
 
 namespace sonora::ui
 {
-ProFace* addProFace(Widget& parent, devices::DeviceProcessor* processor)
+ProFace* addProFace(Widget& parent, devices::DeviceProcessor* processor, bool mini)
 {
     if (auto* stutter = dynamic_cast<devices::Stutter*>(processor)) return parent.add<StutterFace>(*stutter);
     if (auto* sweep = dynamic_cast<devices::Sweep*>(processor)) return parent.add<SweepFace>(*sweep);
-    if (auto* phase = dynamic_cast<devices::PhaseAlign*>(processor)) return parent.add<PhaseAlignFace>(*phase);
+    if (auto* phase = dynamic_cast<devices::PhaseAlign*>(processor)) return parent.add<PhaseAlignFace>(*phase, mini);
     if (auto* meter = dynamic_cast<devices::Correlation*>(processor)) return parent.add<CorrelationFace>(*meter);
     if (auto* master = dynamic_cast<devices::SonoraMaster*>(processor)) return parent.add<SonoraMasterFace>(*master); // MAS-10
     if (auto* phrase = dynamic_cast<devices::Phrase*>(processor)) return parent.add<PhraseFace>(*phrase); // PLG-25

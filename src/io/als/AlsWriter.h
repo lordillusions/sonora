@@ -91,5 +91,7 @@ struct DeviceCopy
 // allocators). MIDI/key mappings are not copied, so one control does not drive both devices. The caller captures live
 // device state into the model first, like track duplication.
 DeviceCopy prepareDeviceCopy(const model::Song&, int track, int deviceId);
+// One patched document and one target-id allocator for the entire selection, in source chain order.
+std::vector<DeviceCopy> prepareDeviceCopies(const model::Song&, int track, const std::vector<int>& deviceIds, std::string& error);
 
 } // namespace sonora::io

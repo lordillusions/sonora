@@ -16,6 +16,8 @@
 #include "devices/native/Kickstract.h"
 #include "ui/views/ProFace.h"
 
+#include <juce_gui_basics/juce_gui_basics.h>
+
 #include <functional>
 #include <string>
 
@@ -42,6 +44,7 @@ public:
     const devices::Kickstract::KickShape& kick() const { return kick_; }
     // PLG-17e: opens the timeline window (Input / Kick / Removed over time). The button shows only when this is set.
     std::function<void()> onOpenTimeline;
+    std::function<void(devices::Kickstract::Sample)> onSaveSample;
     std::string headline() const;
     Cursor cursorAt(float x, float y) const override;
 
@@ -70,8 +73,15 @@ private:
     void paintSpectrum(SkCanvas&, bool compact);
     void paintKick(SkCanvas&, bool compact);
     void paintMeter(SkCanvas&, const Rect&);
+    void chooseWav(devices::Kickstract::Sample);
+    std::string sampleStatus() const;
+    void notifySave(std::string message);
 
     devices::Kickstract& kickstract_;
+    std::unique_ptr<juce::FileChooser> chooser_;
+    std::string saveMessage_;
+    double messageUntil_ = 0;
+    bool ready_ = false;
     dsp::DeviceSpectrum inSpectrum_, outSpectrum_;
     devices::Kickstract::KickShape kick_;
     float meter_ = 0, bandLevels_[devices::Kickstract::kBands]{};

@@ -7,6 +7,7 @@
 #include "ui/Locators.h"
 #include "app/WindowChrome.h"
 #include "app/AboutWindow.h"
+#include "gfx/Brand.h"
 
 #include "ui/GridMenu.h"
 #include "ui/views/BrowserPanel.h"
@@ -93,7 +94,7 @@ enum MenuIds
     FoldNotes, FoldScale, HighlightScales, PianoPreview,
     InsertTakeLane, FreezeTrack, BounceTrack, BounceNew, ConsolidateClips, ConvertMelody, ConvertHarmony, ConvertDrums, SliceMidi, ResynthesizeClip,
     DeactivateTrack, HideTrack, ShowHiddenTracks, StripSilence, NextTransient, PreviousTransient,
-    CheckForUpdates, AboutSonora,
+    CheckForUpdates, AboutSonora, OpenWebsite,
     ShareSession, JoinSession, LeaveSession, SessionChat,
     ShowTrackAutomationOnly,
     OpenProductionFolder, ReloadProductionPresets, SetProductionKey,
@@ -757,6 +758,7 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
     else if (index == 7)
     {
         m.addItem(ReadManual, "Read the Sonora Guide...");
+        m.addItem(OpenWebsite, gfx::brand::websiteLabel);
         unavailable(m, {"Learn View", "Pack Overview", "Load Demo Set", "Get Support"});
         m.addItem(CheckForUpdates, "Check for Updates...", updater_ != nullptr && (updater_->canCheckNow() || updater_->installPending()));
         m.addSeparator();
@@ -879,7 +881,8 @@ void MainWindow::menuItemSelected(int itemId, int)
     auto& ui = app_.ui();
     if (app_.exporting())
         return; // the export dialog is modal: nothing may edit or play while it renders
-    if (ui.preferencesOpen && itemId != Preferences && itemId != AudioSettings && itemId != CheckForUpdates && itemId != AboutSonora) return;
+    if (ui.preferencesOpen && itemId != Preferences && itemId != AudioSettings && itemId != CheckForUpdates
+        && itemId != AboutSonora && itemId != OpenWebsite) return;
     if (itemId >= RecentBase && (size_t) (itemId - RecentBase) < recentMenuFiles_.size())
     {
         const auto file = recentMenuFiles_[(size_t) (itemId - RecentBase)];
@@ -978,6 +981,7 @@ void MainWindow::menuItemSelected(int itemId, int)
         case Preferences: ui.preferencesOpen = ! ui.preferencesOpen; break;
         case CheckForUpdates: if (updater_) updater_->checkNow(); break;
         case AboutSonora: AboutWindow::show(); break;
+        case OpenWebsite: juce::URL(gfx::brand::websiteUrl).launchInDefaultBrowser(); break;
         case AudioSettings: ui.preferencesOpen = true; ui.settingsPage = 3; break;
         case ScanVst3: app_.scanPlugins(false); break;
         case ScanVst3AndAu: app_.scanPlugins(true); break;

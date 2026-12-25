@@ -16,7 +16,6 @@ namespace
 AboutWindow* current = nullptr;
 Updater* updater = nullptr;
 
-constexpr const char* websiteUrl = "https://sonoradaw.com";
 constexpr const char* sourceUrl = "https://github.com/lordillusions/sonora";
 constexpr const char* supportUrl = "https://ko-fi.com/lordillusions";
 
@@ -150,7 +149,7 @@ void AboutWindow::press(int button)
 {
     switch (button)
     {
-        case gfx::brand::AboutWebsite: juce::URL(websiteUrl).launchInDefaultBrowser(); break;
+        case gfx::brand::AboutWebsite: juce::URL(gfx::brand::websiteUrl).launchInDefaultBrowser(); break;
         case gfx::brand::AboutGitHub: juce::URL(sourceUrl).launchInDefaultBrowser(); break;
         case gfx::brand::AboutSupport: juce::URL(supportUrl).launchInDefaultBrowser(); break;
         case gfx::brand::AboutClose: close(); break;

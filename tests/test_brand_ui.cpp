@@ -142,6 +142,7 @@ TEST_CASE("brand: long prompt button labels never overlap (UI-44c)")
 TEST_CASE("brand: About window buttons stay inside the panel, apart, and the height follows the supporters (COM-8)")
 {
     gfx::brand::AboutState empty;
+    CHECK(std::string("https://") + gfx::brand::aboutButtonLabels[gfx::brand::AboutWebsite] == gfx::brand::websiteUrl);
     empty.version = "Version 0.1.2";
     empty.credit = "Created by Wellington Chaves";
     empty.emptyText = "No supporters listed yet.";

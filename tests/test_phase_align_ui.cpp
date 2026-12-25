@@ -185,4 +185,17 @@ TEST_CASE("phase align: the compact face in the app's chain names the kick track
     window.tickTree();
     CHECK(face.monitorCaption(P::kQuarter) == "480.00 ms");
     CHECK(full->monitorCaption(P::kQuarter) == "480.00 ms");
+
+    const auto key = context.wavetableKey(1, 0, -1, -1);
+    REQUIRE(key);
+    context.setDeviceMinimized(*key, true);
+    root.layout();
+    root.tickTree();
+    faces.clear();
+    collect(root, faces);
+    REQUIRE(faces.size() == 1);
+    CHECK(faces.front()->compactSize().w < ui::PhaseAlignFace::kCompact.w * 0.5f);
+    CHECK(faces.front()->sidechainName() == "Kick");
+    CHECK(full->layoutMode() == ui::ProFace::Layout::Full);
+    CHECK(gfx::renderToPng(root, 1400, 900, 1.0f, testFile("sonora_phase_align_mini.png").getFullPathName().toStdString()));
 }

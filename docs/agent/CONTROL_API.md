@@ -65,8 +65,9 @@ and top-level processor values, preventing undo/write across detected manual cha
 can also invalidate this first revision implementation; re-inspect rather than force the edit.
 
 Mutations require exact target, revision and an idempotency key. An identical retry returns the retained original receipt,
-even after revision advances; a changed request with the same key fails. Up to 256 mutation receipts are retained per
-document without eviction/replay. Application restart loses the journal; never retry uncertain writes against a new
+even after revision advances; a changed request with the same key fails. The newest 256 mutation receipts are
+retained per document and the oldest are dropped, so there is no limit on edits per session. A retry of a dropped receipt
+is refused as `stale_revision`, never applied twice. Application restart loses the journal; never retry uncertain writes against a new
 launch. Idempotency is not crash-proof exactly-once persistence.
 
 ## Operations

@@ -3,13 +3,15 @@
 // a loop three times, filtering the copies into low / mid / high bands (defaults 150 Hz and 1.5 kHz) and cutting each copy
 // short right after every kick hit, then summing the copies. Kickstract does that live:
 //
-//   input -> 5 ms lookahead delay -> Linkwitz-Riley 4th-order 3-band split (flat sum)
+//   input -> 25 ms lookahead delay -> Linkwitz-Riley 4th-order 3-band split (flat sum)
 //         -> per band: a gate envelope (attack, Length hold, Fade) opened by the kick detector, Gain, On, Solo
 //         -> sum -> Punch (slow-attack compressor) -> Drive (soft clip) -> Output
 //
-// The detector listens to the undelayed low band. The low band rises late (a kick's click comes first and a 150 Hz
+// The detector listens to the undelayed low band and checks for a kick attack over sustained bass (PLG-17g).
+// The low band rises late (a kick's click comes first and a 150 Hz
 // low-pass adds delay), so on a hit the detector looks back over the lookahead window in a broadband envelope for where the
-// attack started, and the gates open exactly there (1 ms ramp ending at the onset). Latency = the lookahead (15 ms). Listen = Kick (the result), Removed (everything the gates took out) or Input (the delayed input).
+// attack started, and the gates open there (1 ms ramp ending at the onset). Latency = the lookahead.
+// Listen = Kick (the result), Removed (everything the gates took out) or Input (the delayed input).
 //
 // Display data for the face (ui/views/KickstractFace): spectrum taps of the input and the output, the band gates' current
 // levels, the detector level, and a capture of the last kick (per-bin peaks of each band and the result's waveform),
@@ -21,6 +23,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 namespace sonora::devices
@@ -75,6 +78,16 @@ public:
     // Copies the last complete capture; false when nothing new since `serial`.
     bool takeKick(KickShape& out, uint32_t serial) const;
 
+    // PLG-17h. The message thread takes a private copy before opening the save dialog.
+    struct Sample
+    {
+        juce::AudioBuffer<float> audio;
+        double rate = 0;
+        bool writeWav(const juce::File&) const;
+    };
+    bool sampleReady() const { return sampleReady_.load(std::memory_order_acquire); }
+    Sample lastSample();
+
     // ---- timeline (PLG-17e): the last ~10 s of Input (delayed, aligned with the result), Kick and Removed as min/max
     // bins, plus where the gates opened. The audio thread writes bin `written() % kTimelineBins` and then bumps the count.
     static constexpr int kTimelineBins = 4096;
@@ -127,8 +140,9 @@ private:
     };
 
     void updateCoefficients(bool immediate);
-    void trigger(int newestPos);
+    void trigger(int newestPos, bool overBass);
     void openGates();
+    void finishSample(bool interrupted);
     float gateStep(Gate&, int band);
     void captureSample(float outL, float outR, float in, const float (&bands)[kBands]);
     void timelineSample(float in, float kick, float removed);
@@ -141,6 +155,9 @@ private:
     float lowHz_ = 150, highHz_ = 1500; // smoothed
     SvfCoeffs lowC_, highC_;
     Lr4 split1_[2], split2_[2], detectSplit_;
+    SvfCoeffs wideC_, bodyC_;
+    Lr4 wideSplit_, bodySplit_;
+    float wideFast_ = 0, wideSlow_ = 0, bodyFast_ = 0, bodySlow_ = 0;
     Allpass lowAllpass_[2];
     Gate gates_[kBands];
     float fast_ = 0, slow_ = 0, compEnv_ = 0;
@@ -151,6 +168,20 @@ private:
     std::atomic<float> detectorPeak_{0};
     std::atomic<uint32_t> triggers_{0};
     Capture captures_[2];
+    // Triple buffer: the audio writer and the UI reader each own a slot and exchange
+    // it with the middle slot. The audio thread never waits for a copy or a file dialog.
+    struct SampleSlot
+    {
+        juce::AudioBuffer<float> audio;
+        int frames = 0;
+        bool interrupted = false;
+    };
+    SampleSlot samples_[3];
+    static constexpr int kNewSample = 4;
+    std::atomic<int> middleSlot_{1};
+    std::atomic<bool> sampleReady_{false};
+    int writeSlot_ = 0, readSlot_ = 2, sampleFrame_ = -1;
+    std::mutex sampleStorage_; // prepare vs UI only
     struct TimelineStore
     {
         std::array<std::array<std::atomic<float>, kTimelineBins>, kTimelineLanes> min{}, max{};

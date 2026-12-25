@@ -122,11 +122,15 @@ void CurveLfo::reset()
     filter_.reset();
     for (auto& b : scopeIn_) b.store(0, std::memory_order_relaxed);
     for (auto& b : scopeOut_) b.store(0, std::memory_order_relaxed);
+    for (auto& b : scopeKey_) b.store(0, std::memory_order_relaxed);
+    hadKey_ = false;
+    binKey_ = followKey_ = 0;
     scopeBin_ = -1; binIn_ = binOut_ = followIn_ = followOut_ = 0;
     displayRevision_.fetch_add(1, std::memory_order_relaxed);
 }
 void CurveLfo::storeScopeBin(int bin)
 {
+    scopeKey_[(size_t) bin].store(binKey_, std::memory_order_relaxed);
     scopeIn_[(size_t) bin].store(binIn_, std::memory_order_relaxed);
     scopeOut_[(size_t) bin].store(binOut_, std::memory_order_relaxed);
 }
@@ -174,6 +178,17 @@ void CurveLfo::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
     if (isBypassed()) return;
     const int numSamples = audio.getNumSamples(), channels = std::min(2, audio.getNumChannels());
     if (numSamples <= 0) return;
+    const bool keyed = sidechain_ && sidechain_->getNumSamples() >= numSamples && sidechain_->getNumChannels() > 0;
+    const float* keyL = keyed ? sidechain_->getReadPointer(0) : nullptr;
+    const float* keyR = keyed && sidechain_->getNumChannels() > 1 ? sidechain_->getReadPointer(1) : keyL;
+    const float keyMix = sidechainMixLevel();
+    if (hadKey_ != keyed)
+    {
+        for (auto& b : scopeKey_) b.store(0, std::memory_order_relaxed);
+        binKey_ = followKey_ = 0;
+        hadKey_ = keyed;
+        displayRevision_.fetch_add(1, std::memory_order_relaxed);
+    }
     const double tempo = std::isfinite(host_.tempo) && host_.tempo > 0 ? std::clamp(host_.tempo, 20.0, 999.0) : 120.0;
     const bool sync = value(Sync) >= 0.5f, anchor = value(Anchor) >= 0.5f;
     const bool dotted = value(Dotted) >= 0.5f, triplet = value(Triplet) >= 0.5f;
@@ -338,6 +353,12 @@ void CurveLfo::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
             data[ch][s] = x * channelGain[ch];
             peakOut = std::max(peakOut, std::abs(data[ch][s]));
         }
+        if (keyL)
+        {
+            const float key = std::max(std::abs(keyL[s]), std::abs(keyR[s])) * sidechainGain_;
+            const float level = key * keyMix + peakIn * (1.0f - keyMix);
+            followKey_ = std::max(std::isfinite(level) ? level : 0.0f, followKey_ * followRelease_);
+        }
         // Peak followers smooth the scope so it shows the level, not single waveform cycles.
         followIn_ = std::max(std::isfinite(peakIn) ? peakIn : 0.0f, followIn_ * followRelease_);
         followOut_ = std::max(std::isfinite(peakOut) ? peakOut : 0.0f, followOut_ * followRelease_);
@@ -356,8 +377,9 @@ void CurveLfo::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
                     if (gap > 1 && gap < kScopeBins / 8)
                         for (int k = 1; k < gap; ++k) storeScopeBin((scopeBin_ + k) % kScopeBins);
                 }
-                scopeBin_ = bin; binIn_ = binOut_ = 0;
+                scopeBin_ = bin; binIn_ = binOut_ = binKey_ = 0;
             }
+            binKey_ = std::max(binKey_, followKey_);
             binIn_ = std::max(binIn_, followIn_);
             binOut_ = std::max(binOut_, followOut_);
         }

@@ -5,6 +5,8 @@
 #include "devices/native/Kickstract.h"
 #include "plugins/SonoraPluginState.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include <cmath>
 #include <memory>
 #include <random>
@@ -183,6 +185,55 @@ TEST_CASE("kickstract: finds every kick in a mix and keeps only the kick")
     CHECK(hitError < 2.0f);
 }
 
+TEST_CASE("kickstract: a descending kick over continuous sub bass keeps its click at the default split")
+{
+    // PLG-17g. Let the bass settle first. The 150 Hz envelope alone never rises 1.5x on this mix.
+    constexpr int period = (int) kRate / 2, hits = 6;
+    auto mix = sine(50.0f, period * (hits + 1));
+    for (int i = period; i < mix.getNumSamples(); ++i)
+    {
+        const float t = (float) (i % period) / (float) kRate;
+        const float phase = kTwoPi * (50.0f * t + 210.0f * 0.018f * (1.0f - std::exp(-t / 0.018f)));
+        const float body = 0.46f * std::sin(phase) * (1.0f - std::exp(-t / 0.001f)) * std::exp(-t / 0.065f);
+        const float click = 0.18f * std::sin(kTwoPi * 3300.0f * t) * std::exp(-t / 0.001f);
+        for (int ch = 0; ch < 2; ++ch) mix.addSample(ch, i, body + click);
+    }
+
+    auto k = prepared();
+    k->setParameter(K::Punch, 0.0f);
+    const auto out = run(*k, mix, 127);
+    CHECK(k->triggerCount() == 1u + hits); // initial bass onset plus the six kicks
+    auto open = prepared();
+    open->setParameter(K::Punch, 0.0f);
+    open->setParameter(K::Chop, 0.0f);
+    const auto ref = run(*open, mix);
+    for (int i = 1; i <= hits; ++i)
+    {
+        const int start = period * i + k->latencySamples();
+        CHECK_NEAR(db(rms(out, start, start + 192)), db(rms(ref, start, start + 192)), 1.0f);
+        CHECK(rms(out, start + 18000, start + 21000) < 1e-6f);
+    }
+    k->reset();
+    k->setParameter(K::Threshold, 0.0f);
+    run(*k, mix);
+    CHECK(k->triggerCount() == 1u + hits); // cumulative count, no extra hits above 0 dBFS
+}
+
+TEST_CASE("kickstract: sustained bass and bright offbeats alone do not reopen the gates")
+{
+    auto bass = sine(50.0f, (int) kRate * 3);
+    for (int i = 0; i < bass.getNumSamples(); ++i)
+    {
+        const float t = (float) (i % 12000) / (float) kRate;
+        const float hat = 0.32f * std::sin(kTwoPi * 6000.0f * t) * std::exp(-t / 0.030f);
+        for (int ch = 0; ch < 2; ++ch) bass.addSample(ch, i, hat);
+    }
+    auto k = prepared();
+    const auto out = run(*k, bass);
+    CHECK(k->triggerCount() == 1u);
+    CHECK(rms(out, (int) kRate, out.getNumSamples()) < 1e-6f);
+}
+
 TEST_CASE("kickstract: Removed holds what the gates took out; Input is the delayed input")
 {
     const auto mix = makeMix(4);
@@ -242,6 +293,80 @@ TEST_CASE("kickstract: the last kick is captured for the face")
     CHECK(high > 0.0f);  // the click in the high band
     CHECK(top > 0.3f);
     CHECK(! k.takeKick(shape, shape.serial)); // nothing new since
+}
+
+TEST_CASE("kickstract: Save WAV freezes one stereo kick independent of Listen, playback and transport resets")
+{
+    auto k = prepared();
+    juce::TemporaryFile temp(".wav");
+    REQUIRE(temp.getFile().replaceWithText("untouched"));
+    CHECK(! k->sampleReady());
+    CHECK(! k->lastSample().writeWav(temp.getFile()));
+    CHECK(temp.getFile().loadFileAsString() == "untouched");
+    auto input = makeMix(1).all;
+    input.applyGain(1, 0, input.getNumSamples(), 0.5f);
+    k->setParameter(K::Output, -12);
+    k->setParameter(K::Listen, K::ListenRemoved);
+    run(*k, input, 127);
+    REQUIRE(k->sampleReady());
+    const auto frozen = k->lastSample();
+    const int n = frozen.audio.getNumSamples();
+    // The existing gate advances its 1 ms attack in floating-point steps.
+    REQUIRE(std::abs(n - (int) std::lround(0.321 * kRate)) <= 1);
+    k->reset();
+    CHECK(k->lastSample().audio.getNumSamples() == n);
+    k->setParameter(K::Listen, K::ListenKick);
+    const auto reference = run(*k, input);
+    k->setParameter(K::Output, 18);
+    run(*k, makeMix(5).all); // recycle all the slots while the save dialog is up
+    const auto loud = k->lastSample();
+    REQUIRE(loud.audio.getNumSamples() == n);
+    CHECK_NEAR(loud.audio.getMagnitude(0, n), std::pow(10.0, -1.0 / 20), 1e-5);
+    REQUIRE(frozen.writeWav(temp.getFile()));
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatReader> reader(wav.createReaderFor(temp.getFile().createInputStream().release(), true));
+    REQUIRE(reader != nullptr);
+    CHECK(reader->bitsPerSample == 24 && reader->numChannels == 2);
+    CHECK_NEAR(reader->sampleRate, kRate, 0.01);
+    REQUIRE(reader->lengthInSamples == n);
+    juce::AudioBuffer<float> decoded(2, n);
+    REQUIRE(reader->read(&decoded, 0, n, 0, true, true));
+    int start = 0;
+    while (start < reference.getNumSamples() && std::abs(reference.getSample(0, start)) < 1e-10f) ++start;
+    // The opening ramp can start in the delay's leading silence.
+    int lead = 0;
+    while (lead < n && std::abs(frozen.audio.getSample(0, lead)) < 1e-10f) ++lead;
+    start -= lead;
+    REQUIRE(start >= 0 && start + n <= reference.getNumSamples());
+    for (int ch = 0; ch < 2; ++ch)
+        decoded.addFrom(ch, 0, reference, ch, start, n, -1.0f);
+    CHECK(decoded.getMagnitude(0, n) < 3e-7f);
+}
+
+TEST_CASE("kickstract: never save a partial attack or unchopped mix, taper a retriggered tail")
+{
+    auto k = prepared();
+    const auto input = makeMix(2).all;
+    k->setParameter(K::Chop, 0);
+    run(*k, input);
+    CHECK(! k->sampleReady());
+    k->setParameter(K::Chop, 1);
+    k->reset();
+    k->setParameter(K::bandParam(K::Low, K::BandLength), 950);
+    k->setParameter(K::bandParam(K::Low, K::BandFade), 950);
+    juce::AudioBuffer<float> first(2, 4800);
+    for (int ch = 0; ch < 2; ++ch) first.copyFrom(ch, 0, input, ch, 0, 4800);
+    run(*k, first);
+    CHECK(! k->sampleReady());
+    k->reset();
+    run(*k, input);
+    const auto sample = k->lastSample();
+    const int n = sample.audio.getNumSamples();
+    REQUIRE(n > 23000 && n < 25000);
+    CHECK(sample.audio.getMagnitude(0, n) > 0.1f);
+    CHECK_NEAR(sample.audio.getSample(0, n - 1), 0, 1e-8);
+    k->prepare(96000, 256);
+    CHECK(! k->sampleReady());
 }
 
 TEST_CASE("kickstract: the timeline keeps input, kick and removed with a mark per hit")

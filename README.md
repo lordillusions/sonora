@@ -4,14 +4,14 @@ Record audio, program MIDI and mix a track in a free, open-source studio for mac
 
 ## Download
 
-Latest version: **0.1.96**
+Latest version: **0.2.0**
 
 | Platform | Installer |
 | --- | --- |
-| macOS 13 or later · Apple silicon | [Download for Mac (.dmg)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96.dmg) |
-| Windows 10 or 11 · x64 | [Download for Windows (.exe)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96-windows-x64-setup.exe) |
-| Debian / Ubuntu · x64 | [Download the Debian package (.deb)](https://github.com/lordillusions/sonora/releases/download/v0.1.96/sonora_0.1.96_amd64.deb) |
-| Other Linux distributions · x64 | [Download the AppImage](https://github.com/lordillusions/sonora/releases/download/v0.1.96/Sonora-0.1.96-x86_64.AppImage) |
+| macOS 13 or later · Apple silicon | [Download for Mac (.dmg)](https://github.com/lordillusions/sonora/releases/download/v0.2.0/Sonora-0.2.0.dmg) |
+| Windows 10 or 11 · x64 | [Download for Windows (.exe)](https://github.com/lordillusions/sonora/releases/download/v0.2.0/Sonora-0.2.0-windows-x64-setup.exe) |
+| Debian / Ubuntu · x64 | [Download the Debian package (.deb)](https://github.com/lordillusions/sonora/releases/download/v0.2.0/sonora_0.2.0_amd64.deb) |
+| Other Linux distributions · x64 | [Download the AppImage](https://github.com/lordillusions/sonora/releases/download/v0.2.0/Sonora-0.2.0-x86_64.AppImage) |
 
 [Installation and first launch](https://sonoradaw.com/download.html#first-launch) · [Release notes, checksums and previous versions](https://github.com/lordillusions/sonora/releases)
 

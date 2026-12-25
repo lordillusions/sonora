@@ -80,6 +80,10 @@ potential gain as an outline and the applied gain filled, unusable hits as dots;
 ALIGN, DETECT, OUT (Listen: Bass / Kick + Bass / Original + Kick, Output); the help line. Compact (the chain, 760 x 170):
 the dial, the verdict over the last kick, the kick button, modes, Listen, Crossover, Window, Angle, Output.
 
+The title arrow folds the device to a 300 × 170 monitor (PLG-21e). The monitor keeps the kick source
+chooser, current verdict, angle and overlaid kick and bass waveforms. Expand it for the routing panel and
+controls, or use the separate window button for the full editor. The project remembers the fold per instance.
+
 ## Verification
 
 - `sonora_tests "phase align"`: bass at 180 / 90 / -120 / 45 degrees from a decaying 60 Hz kick -> correlation with the

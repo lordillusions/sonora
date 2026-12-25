@@ -3,6 +3,7 @@
 #include "TestFramework.h"
 #include "devices/DeviceFactory.h"
 #include "devices/native/HushSession.h"
+#include "devices/native/CurveLfo.h"
 #include "engine/AudioEngine.h"
 #include "engine/EngineGraph.h"
 #include "engine/SampleCache.h"
@@ -195,4 +196,41 @@ TEST_CASE("hush sidechain: choosing the source in the app (a device edit on a ru
     REQUIRE(listener != nullptr);
     CHECK(listener->sidechainConnected());
     CHECK(listener->detectingSidechain());
+}
+
+TEST_CASE("curve LFO: engine taps a separate kick without mixing it into the output")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    plugins::PluginHost host;
+    midi::MidiManager midi;
+    engine::AudioEngine eng(host, midi);
+    model::Song song;
+    for (int i = 0; i < 2; ++i)
+    {
+        model::Track t;
+        t.id = 20 + i;
+        t.kind = model::TrackKind::Audio;
+        t.name = i == 0 ? "Kick" : "Bass";
+        song.tracks.push_back(t);
+    }
+    auto curve = devices::nativeDeviceModel("SonoraCurveLfo");
+    curve.sidechain.on = true;
+    curve.sidechain.sourceTrackId = 20;
+    song.tracks[1].devices.push_back(curve);
+    engine::SampleCache samples;
+    devices::BuildContext ctx;
+    auto built = engine::buildGraph(song, ctx, samples);
+    REQUIRE(built.graph->nodes[1].sidechains.size() == 1);
+    auto* lfo = dynamic_cast<devices::CurveLfo*>(built.graph->nodes[1].processorForModelDevice[0]);
+    REQUIRE(lfo);
+    built.graph->nodes[0].devices.push_back(std::make_unique<Tone>(80.0f, 0.5f));
+    built.graph->nodes[0].outputEnabled = false;
+    eng.installGraph(std::move(built.graph));
+    std::vector<float> left(512), right(512);
+    float* out[2] = {left.data(), right.data()};
+    eng.transport().play();
+    for (int b = 0; b < 100; ++b) eng.renderBlock(out, 2, 512);
+    CHECK(lfo->scopeSidechain(64) > 0.4f);
+    CHECK_NEAR(lfo->scopeOutput(64), 0, 1e-7);
+    CHECK(std::all_of(left.begin(), left.end(), [](float v) { return std::abs(v) < 1e-7f; }));
 }

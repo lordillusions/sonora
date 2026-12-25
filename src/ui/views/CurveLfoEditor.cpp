@@ -20,6 +20,39 @@ namespace
 {
 using Graph = dsp::CurveGraph;
 using L = devices::CurveLfo;
+// The orange trace shares the cycle coordinates of the curve and main scope, with its own headroom.
+void paintSidechain(SkCanvas& canvas, const L& lfo, Rect area)
+{
+    std::array<float, L::kScopeBins> levels{};
+    float peak = 0;
+    for (int i = 0; i < L::kScopeBins; ++i)
+    {
+        levels[(size_t) i] = lfo.scopeSidechain(i);
+        peak = std::max(peak, levels[(size_t) i]);
+    }
+    if (peak < 0.0001f) return;
+    const float scale = 0.46f * area.h / std::max(0.25f, peak);
+    SkPathBuilder path;
+    path.moveTo(area.x, area.centreY());
+    for (int sign : {-1, 1})
+        for (int i = 0; i < L::kScopeBins; ++i)
+        {
+            const int bin = sign < 0 ? i : L::kScopeBins - i - 1;
+            path.lineTo(area.x + area.w * ((float) bin + 0.5f) / L::kScopeBins,
+                        area.centreY() + (float) sign * levels[(size_t) bin] * scale);
+        }
+    path.close();
+    const auto trace = path.detach();
+    SkPaint wave;
+    wave.setAntiAlias(true);
+    wave.setColor(0x48FF963F);
+    canvas.drawPath(trace, wave);
+    wave.setStyle(SkPaint::kStroke_Style);
+    wave.setStrokeWidth(1.2f);
+    wave.setColor(0xE0FF963F);
+    canvas.drawPath(trace, wave);
+}
+
 constexpr float kLeftWidth = 300, kRouteWidth = 206, kGap = 12;
 constexpr float kHeader = 24, kInset = 6, kHit = 7, kTabHeight = 17;
 constexpr float kGridX = 1.0f / 16, kGridY = 1.0f / 8;
@@ -500,6 +533,8 @@ void CurveLfoEditor::paintDisplay(SkCanvas& c, const Theme& t)
         wave.setColor(paint::withAlpha(scale, 78)); c.drawPath(envelope(true), wave);
     }
 
+    paintSidechain(c, *processor_, area);
+
     // The curve: translucent gradient fill, then the line.
     const auto graph = processor_->graph(selected);
     SkPathBuilder line, fill;
@@ -863,6 +898,8 @@ void CurveLfoMini::paint(SkCanvas& c, const Theme& t)
         SkPaint wave; wave.setAntiAlias(true); wave.setColor(paint::withAlpha(scale, 48));
         c.drawPath(path.detach(), wave);
     }
+
+    paintSidechain(c, *processor_, area);
 
     // The curve: translucent gradient fill, then the line.
     const auto graph = processor_->graph(selected);

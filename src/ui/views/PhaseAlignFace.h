@@ -24,7 +24,7 @@ public:
                              kWarn = 0xFFFFC14D, kBad = 0xFFFF6B6B;
     static constexpr Size kFull{1100, 600}, kCompact{760, 170};
 
-    explicit PhaseAlignFace(devices::PhaseAlign& device);
+    explicit PhaseAlignFace(devices::PhaseAlign& device, bool mini = false);
     devices::PhaseAlign& phase() { return phase_; }
 
     // The sidechain source shown on top ("" = none routed) and what a click on it does (unset: the host routes it, VST3).
@@ -54,6 +54,7 @@ private:
     void paintHistory(SkCanvas&, const Rect&);
 
     devices::PhaseAlign& phase_;
+    bool mini_;
     devices::PhaseAlign::Shape shape_;
     uint32_t hits_ = 0;
     float angle_ = 0, target_ = 0, mix_ = 0;

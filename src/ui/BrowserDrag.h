@@ -23,5 +23,6 @@ struct BrowserDrag
     // UI-84: a device or preset dropped on the device chain: the top-level index it was dropped before (the chain's
     // length = after the last device). -1 = no place (track headers, clips, double-click): the insertion policy decides.
     int chainPosition = -1;
+    std::vector<int> deviceIds{}; // top-level selection in chain order at drag start, for Option-copy
 };
 } // namespace sonora::ui

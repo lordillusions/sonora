@@ -49,6 +49,12 @@ public:
     std::string name() const override { return "Sonora Curve LFO"; }
     void prepare(double sampleRate, int maxBlockSize) override;
     void reset() override;
+    bool takesSidechain() const override { return true; }
+    void setSidechain(const juce::AudioBuffer<float>* audio, float gain) override
+    {
+        sidechain_ = audio;
+        sidechainGain_ = gain;
+    }
     void setHostInfo(const HostInfo& info) override { host_ = info; }
     void process(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override;
     std::vector<int> displayParameters() const override;
@@ -64,6 +70,7 @@ public:
     // Scope behind the graph: peak input and output level per slice of the selected graph's cycle, written while the
     // LFO runs. `displayRevision()` changes whenever the playhead or the scope moved, so editors repaint only then.
     static constexpr int kScopeBins = 256;
+    float scopeSidechain(int bin) const { return scopeKey_[(size_t) std::clamp(bin, 0, kScopeBins - 1)].load(std::memory_order_relaxed); }
     float scopeInput(int bin) const { return scopeIn_[(size_t) std::clamp(bin, 0, kScopeBins - 1)].load(std::memory_order_relaxed); }
     float scopeOutput(int bin) const { return scopeOut_[(size_t) std::clamp(bin, 0, kScopeBins - 1)].load(std::memory_order_relaxed); }
     unsigned displayRevision() const { return displayRevision_.load(std::memory_order_relaxed); }
@@ -84,7 +91,10 @@ private:
     float cutFinal_ = 0.5f, resFinal_ = 0, varFinal_ = 0;
     std::atomic<float> displayPhase_{0}, displayShaped_{0};
     std::array<std::atomic<float>, kDestinations> displayOutput_{};
-    std::array<std::atomic<float>, kScopeBins> scopeIn_{}, scopeOut_{};
+    const juce::AudioBuffer<float>* sidechain_ = nullptr; // borrowed for process(), display only
+    float sidechainGain_ = 1, followKey_ = 0, binKey_ = 0;
+    bool hadKey_ = false;
+    std::array<std::atomic<float>, kScopeBins> scopeIn_{}, scopeOut_{}, scopeKey_{};
     std::atomic<unsigned> displayRevision_{0};
     std::atomic<bool> displayRunning_{false};
     int scopeBin_ = -1;

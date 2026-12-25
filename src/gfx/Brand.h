@@ -128,7 +128,9 @@ void drawField(SkCanvas& canvas, const SkRect& rect);
 // About Sonora (COM-8): the splash's panel with the wordmark, version, licence, the author's credit, an update row (COM-4),
 // the supporters by tier (or an invitation when there are none), and four buttons at the bottom.
 enum AboutButton { AboutWebsite, AboutGitHub, AboutClose, AboutSupport, AboutUpdates, aboutButtonCount };
-inline constexpr std::array<const char*, aboutButtonCount> aboutButtonLabels{"Website", "GitHub", "Close", "Support on Ko-fi",
+inline constexpr const char* websiteUrl = "https://sonoradaw.com";
+inline constexpr const char* websiteLabel = "sonoradaw.com";
+inline constexpr std::array<const char*, aboutButtonCount> aboutButtonLabels{websiteLabel, "GitHub", "Close", "Support on Ko-fi",
                                                                              "Check for Updates..."};
 // The update row under the credit: the app's updater fills it (app/AboutWindow.cpp). The status wraps onto two lines at most.
 struct AboutUpdateRow

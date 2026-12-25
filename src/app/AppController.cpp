@@ -3646,54 +3646,76 @@ void AppController::dropTrackDevice(const ui::BrowserDrag& item, int trackIndex)
     if (! target) { ui_.statusText = "Drop the device on a track"; return; }
     const auto found = std::find_if(source->devices.begin(), source->devices.end(), [&](const auto& d) { return d.id == item.deviceId; });
     if (found == source->devices.end()) return;
-    const auto name = found->displayName, targetName = target->name;
-    const auto role = model::deviceRole(*found);
+    const bool multi = item.copy && item.deviceIds.size() > 1;
+    std::vector<int> ids;
+    const auto name = multi ? std::to_string(item.deviceIds.size()) + " devices" : found->displayName;
+    const auto targetName = target->name;
     if (source->frozen || target->frozen) { ui_.statusText = "Unfreeze this track before editing its clips or devices"; return; }
-    if (! model::canHoldDevice(*song_, trackIndex, *found))
-    { ui_.statusText = role == model::DeviceRole::Instrument ? "Drop instruments on a MIDI track" : "Drop MIDI effects on a MIDI track"; return; }
-    if (trackIndex == item.sourceTrack && ! item.copy) return; // back on its own track: nothing moves
-    if (trackIndex == item.sourceTrack && role == model::DeviceRole::Instrument)
-    { ui_.statusText = "A track holds one instrument: drop the copy on another MIDI track"; return; }
-    const bool replacing = role == model::DeviceRole::Instrument && model::instrumentIndex(*target) >= 0;
+    if (trackIndex == item.sourceTrack && ! item.copy) return;
+    bool replacing = false;
+    for (const auto& d : source->devices)
+    {
+        if (multi ? std::find(item.deviceIds.begin(), item.deviceIds.end(), d.id) == item.deviceIds.end()
+                  : d.id != item.deviceId) continue;
+        ids.push_back(d.id);
+        const bool instrument = model::deviceRole(d) == model::DeviceRole::Instrument;
+        if (! model::canHoldDevice(*song_, trackIndex, d))
+        { ui_.statusText = instrument ? "Drop instruments on a MIDI track" : "Drop MIDI effects on a MIDI track"; return; }
+        if (trackIndex == item.sourceTrack && instrument)
+        { ui_.statusText = "A track holds one instrument: drop the copy on another MIDI track"; return; }
+        replacing |= instrument && model::instrumentIndex(*target) >= 0;
+    }
+    if (multi && ids.size() != item.deviceIds.size()) { ui_.statusText = "The device selection changed"; return; }
     const int dropGeneration = documentGeneration_;
-    const auto sourceKey = std::to_string(source->id) + ":" + std::to_string(item.deviceId);
-    const auto targetId = target->id;
-    syncModelFromEngine(); // the device goes with the parameters and plug-in state it has right now
+    const int sourceId = source->id, targetId = target->id;
+    syncModelFromEngine();
     if (dropGeneration != documentGeneration_ || ! song_) return;
     model::EditCommand command;
-    int newId = -1;
+    std::vector<int> newIds;
     if (item.copy)
     {
-        auto copy = io::prepareDeviceCopy(*song_, item.sourceTrack, item.deviceId);
-        if (! copy.error.empty()) { ui_.statusText = "Could not copy " + name + ": " + copy.error; return; }
-        newId = copy.device.id;
-        song_->nextDeviceId = std::max(song_->nextDeviceId, newId + 1);
-        song_->nextPointeeId = std::max(song_->nextPointeeId, copy.pointeeEnd);
+        std::string error;
+        auto copies = io::prepareDeviceCopies(*song_, item.sourceTrack, ids, error);
+        if (copies.empty()) { ui_.statusText = "Could not copy " + name + ": " + error; return; }
+        for (const auto& copy : copies) newIds.push_back(copy.device.id);
+        // Each insertion uses the original chain's indices. Insert from the end so earlier
+        // devices land in front, including MIDI effects before a replacement instrument.
+        std::vector<model::EditCommand> parts;
+        for (auto it = copies.rbegin(); it != copies.rend(); ++it)
+        {
+            auto part = model::insertTrackDevice(*song_, trackIndex, std::move(it->device));
+            if (! part.apply) { ui_.statusText = "Cannot copy the selection to this track"; return; }
+            parts.push_back(std::move(part));
+        }
+        command = model::compose("Copy " + name, std::move(parts));
+        song_->nextDeviceId = newIds.back() + 1;
+        song_->nextPointeeId = std::max(song_->nextPointeeId, copies.back().pointeeEnd);
         song_->pointeeIdsAllocated = true;
-        command = model::insertTrackDevice(*song_, trackIndex, std::move(copy.device));
-        command.label = "Copy " + name;
     }
     else
     {
-        newId = song_->nextDeviceId++;
-        command = model::moveDeviceToTrack(*song_, item.sourceTrack, item.deviceId, trackIndex, newId);
+        newIds.push_back(song_->nextDeviceId++);
+        command = model::moveDeviceToTrack(*song_, item.sourceTrack, item.deviceId, trackIndex, newIds.front());
     }
     if (! command.apply || ! applyEdit(std::move(command)).ok) return;
-    // The plug-in X/Y pad keeps its axes on the moved or copied device.
-    if (const auto pad = ui_.pluginPadAssignments.find(sourceKey); pad != ui_.pluginPadAssignments.end())
+    for (size_t i = 0; i < ids.size(); ++i)
     {
-        const auto axes = pad->second;
-        if (! item.copy) ui_.pluginPadAssignments.erase(pad);
-        ui_.pluginPadAssignments[std::to_string(targetId) + ":" + std::to_string(newId)] = axes;
+        const auto sourceKey = std::to_string(sourceId) + ":" + std::to_string(ids[i]);
+        if (const auto pad = ui_.pluginPadAssignments.find(sourceKey); pad != ui_.pluginPadAssignments.end())
+        {
+            const auto axes = pad->second;
+            if (! item.copy) ui_.pluginPadAssignments.erase(pad);
+            ui_.pluginPadAssignments[std::to_string(targetId) + ":" + std::to_string(newIds[i])] = axes;
+        }
     }
     ui_.selectedTrack = trackIndex;
-    ui_.selectedDeviceId = newId;
+    for (size_t i = 0; i < newIds.size(); ++i) ui_.selectDevice(trackIndex, {}, newIds[i], false, i != 0);
     ui_.detailTab = ui::DetailTab::Devices;
     ui_.detailVisible = true;
     ui_.statusText = (item.copy ? "Copied " : "Moved ") + name + " to " + targetName + (replacing ? ", replacing its instrument" : "");
 }
 
-// SONORA_DEVICE_DRAG_AUTOTEST="from:device:to:copy|move[,...]" (track indices, top-level device index on `from`) runs
+// SONORA_DEVICE_DRAG_AUTOTEST="from:device:to:copy|move[,...]" (track indices, top-level indices joined with + on `from`) runs
 // each drop 4 s after the set loads, logs both chains ("[sonora] device drag:"), then saves the set in place. Use a copy.
 // SONORA_PLAY_AUTOTEST=<seconds>[,from-beat]: plays the open set on the real audio device, logs the engine's load once a
 // second (ENG-14e / UI-82 verification without driving the UI) and quits. Nothing is saved.
@@ -3774,6 +3796,12 @@ void AppController::runDeviceDragAutotest()
             drag.deviceId = track->devices[(size_t) index].id;
             drag.label = track->devices[(size_t) index].displayName;
             drag.copy = fields[3] == "copy";
+            for (const auto& part : juce::StringArray::fromTokens(fields[1], "+", ""))
+            {
+                const int selected = part.getIntValue();
+                if (selected >= 0 && (size_t) selected < track->devices.size())
+                    drag.deviceIds.push_back(track->devices[(size_t) selected].id);
+            }
             logf("device drag: before %s | %s", chain(from).c_str(), chain(to).c_str());
             dropTrackDevice(drag, to);
             logf("device drag: %s -> \"%s\"", step.toRawUTF8(), ui_.statusText.c_str());

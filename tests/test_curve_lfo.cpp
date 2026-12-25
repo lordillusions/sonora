@@ -236,17 +236,21 @@ TEST_CASE("curve LFO: graphs, routing and selection survive state capture, .als 
     const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("sonora_curve_lfo_tests");
     dir.createDirectory();
     const auto source = dir.getChildFile("Source.als"), destination = dir.getChildFile("Curve LFO.als");
-    io::NewSetOptions options; options.midiTracks = 0; options.audioTracks = 1; options.returnTracks = 0;
+    io::NewSetOptions options; options.midiTracks = 0; options.audioTracks = 2; options.returnTracks = 0;
     std::string error; REQUIRE(io::writeAlsDom(*io::createNewSetDom(options), source, error));
     auto loaded = io::loadAls(source); REQUIRE(loaded); auto& song = *loaded.song;
     model::allocateDeviceIds(song, model);
     model.sourceXml = std::make_shared<const std::string>(io::deviceTemplate(model));
+    model.sidechain.on = model.sidechain.edited = true;
+    model.sidechain.sourceTrackId = song.tracks[1].id;
     model::EditHistory history; history.perform(song, model::insertDevice(0, model));
     REQUIRE(io::saveAls(song, destination, io::AlsSaveOptions{}).ok);
     auto again = io::loadAls(destination); REQUIRE(again);
     REQUIRE(again.song->tracks[0].devices.size() == 1);
     const auto& reloaded = again.song->tracks[0].devices[0];
     CHECK(reloaded.type == "SonoraCurveLfo");
+    CHECK(reloaded.sidechain.routed());
+    CHECK(reloaded.sidechain.sourceTrackId == song.tracks[1].id);
     {
         // UI-83: a fresh device reads back unfolded; folding it (the chain's mini graph) is its IsExpanded leaf.
         CHECK_NEAR(reloaded.plain.at("IsExpanded"), 1, 0);
@@ -262,4 +266,30 @@ TEST_CASE("curve LFO: graphs, routing and selection survive state capture, .als 
     for (int i = 0; i < custom.count; ++i) { CHECK_NEAR(g.x[i], custom.x[i], 1e-6); CHECK_NEAR(g.y[i], custom.y[i], 1e-6); }
     CHECK_NEAR(back->getParameter(L::sourceParam(L::Pan)), 7, 0); CHECK_NEAR(back->getParameter(L::amountParam(L::Pan)), -0.5, 1e-6);
     CHECK_NEAR(back->getParameter(L::warpParam(7)), 5, 0); CHECK_NEAR(back->getParameter(L::FilterType), devices::CurveFilter::Comb, 0);
+}
+
+TEST_CASE("curve LFO: sidechain draws the kick at the same phase without changing audio")
+{
+    L key, reference;
+    sawVolume(key);
+    sawVolume(reference);
+    REQUIRE(key.takesSidechain());
+    auto kick = constant(24000, 0);
+    kick.setSample(1, 6000, 0.8f);
+    auto main = constant(24000, 0.6f), dry = constant(24000, 0.6f);
+    juce::MidiBuffer midi;
+    key.setHostInfo({120, 0, true, 48000});
+    reference.setHostInfo({120, 0, true, 48000});
+    key.setSidechain(&kick, 0.5f);
+    key.process(main, midi);
+    reference.process(dry, midi);
+    CHECK_NEAR(key.scopeSidechain(64), 0.4, 0.001);
+    CHECK_NEAR(key.scopeSidechain(60), 0, 0.001);
+    CHECK_NEAR(key.scopeSidechain(192), 0, 0.001);
+    for (int ch = 0; ch < 2; ++ch)
+        CHECK(std::equal(main.getReadPointer(ch), main.getReadPointer(ch) + 24000, dry.getReadPointer(ch)));
+    key.setSidechain(nullptr, 0);
+    auto tail = constant(64, 0);
+    key.process(tail, midi);
+    CHECK_NEAR(key.scopeSidechain(64), 0, 0.001);
 }

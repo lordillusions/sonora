@@ -1,5 +1,7 @@
 #include "devices/native/Kickstract.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -99,7 +101,17 @@ float Kickstract::highSplitHz() const
 
 void Kickstract::prepare(double sampleRate, int)
 {
+    const std::lock_guard guard(sampleStorage_);
     sampleRate_ = std::max(1000.0, sampleRate);
+    // Maximum Length and Fade are one second each, plus the opening ramp and rounding.
+    for (auto& slot : samples_)
+        slot.audio.setSize(2, (int) std::ceil((2.0 + kAttackSeconds) * sampleRate_) + 4);
+    sampleReady_.store(false, std::memory_order_release);
+    middleSlot_.store(1, std::memory_order_relaxed);
+    writeSlot_ = 0;
+    readSlot_ = 2;
+    wideC_.set(sampleRate_, 330.0f);
+    bodyC_.set(sampleRate_, 130.0f);
     lookahead_ = std::max(1, (int) std::lround(kLookaheadSeconds * sampleRate_));
     for (auto& d : delay_) d.assign((size_t) lookahead_, 0.0f);
     onsetEnv_.assign((size_t) lookahead_, 0.0f);
@@ -121,11 +133,15 @@ void Kickstract::reset()
         split1_[ch].reset(); split2_[ch].reset(); lowAllpass_[ch].s.reset();
     }
     detectSplit_.reset();
+    wideSplit_.reset();
+    bodySplit_.reset();
+    wideFast_ = wideSlow_ = bodyFast_ = bodySlow_ = 0;
     for (auto& g : gates_) g = Gate{};
     fast_ = slow_ = compEnv_ = 0;
     sinceTrigger_ = 1 << 30;
     armed_ = true;
     captureBin_ = -1;
+    sampleFrame_ = -1; // discard a partial hit, keep the last complete one across transport stops
     updateCoefficients(true);
 }
 
@@ -142,7 +158,7 @@ void Kickstract::updateCoefficients(bool immediate)
     highC_.set(sampleRate_, highHz_);
 }
 
-void Kickstract::trigger(int newestPos)
+void Kickstract::trigger(int newestPos, bool overBass)
 {
     sinceTrigger_ = 0;
     armed_ = false;
@@ -166,19 +182,91 @@ void Kickstract::trigger(int newestPos)
             back = std::max(0, i - 1);
             break;
         }
+    // The bass can mask the pre-click floor, or dip again after the click. In that case include an
+    // earlier sharp rise in the existing lookahead. Compare over 0.1 ms so this works across sample rates.
+    if (overBass)
+    {
+        const int span = std::max(1, (int) std::lround(0.0001 * sampleRate_));
+        float bestRise = 0.25f * peak;
+        for (int i = back + 1; i + span < lookahead_; ++i)
+        {
+            const int at = (newestPos - i + lookahead_) % lookahead_;
+            const float rise = onsetEnv_[(size_t) at] - onsetEnv_[(size_t) ((at + lookahead_ - span) % lookahead_)];
+            if (rise > bestRise)
+            {
+                bestRise = rise;
+                back = i + span;
+            }
+        }
+    }
     const int ramp = (int) std::lround(kAttackSeconds * sampleRate_), margin = (int) std::lround(0.0005 * sampleRate_);
     pendingOpen_ = std::max(0, lookahead_ - back - ramp - margin);
+}
+
+void Kickstract::finishSample(bool interrupted)
+{
+    if (sampleFrame_ > 0)
+    {
+        auto& slot = samples_[writeSlot_];
+        slot.frames = sampleFrame_;
+        slot.interrupted = interrupted;
+        writeSlot_ = middleSlot_.exchange(writeSlot_ | kNewSample, std::memory_order_acq_rel) & ~kNewSample;
+        sampleReady_.store(true, std::memory_order_release);
+    }
+    sampleFrame_ = -1;
+}
+
+Kickstract::Sample Kickstract::lastSample()
+{
+    const std::lock_guard guard(sampleStorage_);
+    if (! sampleReady()) return {};
+    if ((middleSlot_.load(std::memory_order_acquire) & kNewSample) != 0)
+        readSlot_ = middleSlot_.exchange(readSlot_, std::memory_order_acq_rel) & ~kNewSample;
+    const auto& slot = samples_[readSlot_];
+    Sample sample{juce::AudioBuffer<float>(2, slot.frames), sampleRate_};
+    for (int ch = 0; ch < 2; ++ch)
+        sample.audio.copyFrom(ch, 0, slot.audio, ch, 0, slot.frames);
+    if (slot.interrupted) // a retrigger cut through a live tail
+    {
+        const int fade = std::min(slot.frames, (int) std::lround(sampleRate_ * 0.002));
+        if (fade > 1) sample.audio.applyGainRamp(slot.frames - fade, fade - 1, 1.0f, 0.0f);
+        sample.audio.clear(slot.frames - 1, 1);
+    }
+    // Keep Output intact unless a fixed-point file would clip. Link stereo gain.
+    const float peak = sample.audio.getMagnitude(0, slot.frames);
+    if (! std::isfinite(peak) || peak <= 0.0f) return {};
+    if (peak > 1.0f) sample.audio.applyGain(dbToGain(-1.0f) / peak);
+    return sample;
+}
+
+bool Kickstract::Sample::writeWav(const juce::File& file) const
+{
+    if (audio.getNumSamples() == 0 || rate <= 0) return false;
+    juce::TemporaryFile temp(file);
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream = temp.getFile().createOutputStream();
+    if (! stream) return false;
+    auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(rate)
+                                        .withNumChannels(2).withBitsPerSample(24));
+    if (! writer || ! writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()) || ! writer->flush())
+        return false;
+    writer.reset();
+    return temp.overwriteTargetFileWithTemporary();
 }
 
 void Kickstract::openGates()
 {
     timelineHit_ = true;
+    finishSample(true);
     if (getParameter(Chop) > 0.5f)
+    {
+        sampleFrame_ = 0;
         for (auto& g : gates_)
         {
             g.stage = Gate::Attack;
             g.counter = 0;
         }
+    }
     // Kick capture from the gates' opening: the window covers the longest band's Length + Fade.
     if (captureBin_ > 0)
     {
@@ -330,6 +418,7 @@ void Kickstract::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
 
     if (isBypassed()) // keep the latency: the delayed input
     {
+        sampleFrame_ = -1;
         for (int i = 0; i < n; ++i)
         {
             const auto pos = (size_t) delayPos_;
@@ -351,6 +440,7 @@ void Kickstract::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
     const float threshold = dbToGain(getParameter(Threshold));
     const int retrigger = (int) std::lround(getParameter(Retrigger) * 0.001 * sampleRate_);
     const bool chop = getParameter(Chop) > 0.5f;
+    if (! chop) sampleFrame_ = -1;
     bool anySolo = false;
     for (int b = 0; b < kBands; ++b) anySolo |= getParameter(bandParam(b, BandSolo)) > 0.5f;
     float bandGain[kBands];
@@ -365,6 +455,8 @@ void Kickstract::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
 
     const float fastAttack = coefficient(sampleRate_, 0.0003), fastRelease = coefficient(sampleRate_, 0.02);
     const float slowAttack = coefficient(sampleRate_, 0.015), slowRelease = coefficient(sampleRate_, 0.25);
+    const float wideRelease = coefficient(sampleRate_, 0.010), bodyRelease = coefficient(sampleRate_, 0.006);
+    const float bodyAttackSlow = coefficient(sampleRate_, 0.020), bodyReleaseSlow = coefficient(sampleRate_, 0.180);
     const float broadbandRelease = std::exp(-1.0f / (float) (0.003 * sampleRate_));
     const float compAttack = coefficient(sampleRate_, 0.010), compRelease = coefficient(sampleRate_, 0.12);
     const float thresholdDb = -6.0f - 24.0f * punch, ratio = 1.0f + 5.0f * punch;
@@ -387,9 +479,27 @@ void Kickstract::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
         fast_ += (level - fast_) * (level > fast_ ? fastAttack : fastRelease);
         slow_ += (level - slow_) * (level > slow_ ? slowAttack : slowRelease);
         detectorPeak = std::max(detectorPeak, fast_);
+        // PLG-17g: a mastered bass line can leave too little headroom for a 1.5x rise below the
+        // crossover. Require a burst in the descending kick body (130-330 Hz) AND a simultaneous
+        // rise across the whole bass range. Neither a steady sub nor a bright click alone suffices.
+        float wide = 0, body = 0, unused = 0;
+        wideSplit_.split(wideC_, 0.5f * (inL + inR), wide, unused);
+        bodySplit_.split(bodyC_, wide, unused, body);
+        wide = std::abs(wide);
+        body = std::abs(body);
+        wideFast_ += (wide - wideFast_) * (wide > wideFast_ ? fastAttack : wideRelease);
+        wideSlow_ += (wide - wideSlow_) * (wide > wideSlow_ ? slowAttack : slowRelease);
+        bodyFast_ += (body - bodyFast_) * (body > bodyFast_ ? fastAttack : bodyRelease);
+        bodySlow_ += (body - bodySlow_) * (body > bodySlow_ ? bodyAttackSlow : bodyReleaseSlow);
+        // Also compare the burst to the bass bed itself. A small offbeat note after a quiet
+        // stretch in this band can easily beat its own average without being a new kick.
+        const bool overBass = slow_ > threshold && slow_ > 0.45f * wideSlow_
+                           && bodyFast_ > 1.8f * bodySlow_ && bodyFast_ - bodySlow_ > 0.32f * wideSlow_
+                           && wideFast_ > 1.22f * wideSlow_;
         if (sinceTrigger_ < (1 << 30)) ++sinceTrigger_;
-        if (! armed_ && fast_ < slow_ * kRearm) armed_ = true;
-        if (armed_ && fast_ > threshold && fast_ > slow_ * kRise && sinceTrigger_ >= retrigger) trigger(delayPos_);
+        if (! armed_ && fast_ < slow_ * kRearm && ! overBass) armed_ = true;
+        if (armed_ && fast_ > threshold && (fast_ > slow_ * kRise || overBass) && sinceTrigger_ >= retrigger)
+            trigger(delayPos_, overBass);
 
         // Audio path: lookahead delay, then the 3-band split.
         const auto pos = (size_t) delayPos_;
@@ -439,7 +549,20 @@ void Kickstract::process(juce::AudioBuffer<float>& audio, juce::MidiBuffer&)
         float out[2];
         for (int ch = 0; ch < 2; ++ch)
             out[ch] = (listen == ListenKick ? kick[ch] : listen == ListenRemoved ? removed[ch] : x[ch]) * outGain;
-        captureSample(kick[0] * outGain, kick[1] * outGain, 0.5f * (x[0] + x[1]), bandMono);
+        const float kickL = kick[0] * outGain, kickR = kick[1] * outGain;
+        if (sampleFrame_ >= 0 && chop)
+        {
+            auto& buffer = samples_[writeSlot_].audio;
+            buffer.setSample(0, sampleFrame_, kickL);
+            buffer.setSample(1, sampleFrame_, kickR);
+            ++sampleFrame_;
+            bool ringing = false;
+            for (int b = 0; b < kBands; ++b)
+                ringing |= bandGain[b] > 0 && gates_[b].stage != Gate::Idle;
+            if (! ringing && sampleFrame_ == 1) sampleFrame_ = -1; // all bands muted
+            else if (! ringing || sampleFrame_ == buffer.getNumSamples()) finishSample(ringing);
+        }
+        captureSample(kickL, kickR, 0.5f * (x[0] + x[1]), bandMono);
         timelineSample(0.5f * (x[0] + x[1]), 0.5f * (kick[0] + kick[1]) * outGain, 0.5f * (removed[0] + removed[1]) * outGain);
         left[i] = out[0];
         if (right) right[i] = out[1];

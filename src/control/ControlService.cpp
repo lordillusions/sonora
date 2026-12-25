@@ -432,7 +432,12 @@ juce::var ControlService::execute(const juce::var& request, AudioWork* deferred)
                 return failure("invalid_request", "Live actions take no expectedRevision or idempotencyKey");
             return liveAction(operation, args, state);
         }
-        if (receiptsDocument_ != state.documentId) { receipts_.clear(); receiptsDocument_ = state.documentId; }
+        if (receiptsDocument_ != state.documentId)
+        {
+            receipts_.clear();
+            receiptOrder_.clear();
+            receiptsDocument_ = state.documentId;
+        }
         const auto key = string(request, "idempotencyKey", 128).toStdString();
         const auto body = juce::JSON::toString(request, true);
         if (const auto found = receipts_.find(key); found != receipts_.end())
@@ -440,9 +445,15 @@ juce::var ControlService::execute(const juce::var& request, AudioWork* deferred)
         if (string(request, "expectedRevision").toStdString() != state.revision)
             return failure("stale_revision", "The project changed; inspect again before editing");
         if (! state.busy.empty()) return failure("busy", state.busy);
-        if (receipts_.size() >= 256) return failure("receipt_capacity", "Control receipt limit reached for this document");
         auto out = dispatch(operation, args, state);
-        receipts_.emplace(key, Receipt{body, out});
+        // Drop the oldest receipts instead of refusing further edits in a long session. A late retry of a dropped one
+        // is still safe: its expectedRevision no longer matches, so it is refused as stale and never applied twice.
+        while (receiptOrder_.size() >= kReceiptWindow)
+        {
+            receipts_.erase(receiptOrder_.front());
+            receiptOrder_.pop_front();
+        }
+        if (receipts_.emplace(key, Receipt{body, out}).second) receiptOrder_.push_back(key);
         return out;
     }
     catch (const model::OpError& error) { return failure(error.code, error.what()); }

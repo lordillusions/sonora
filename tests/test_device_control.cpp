@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 #include "control/DeviceControl.h"
 #include "core/DeviceCatalog.h"
+#include "core/Op.h"
 #include "devices/DeviceFactory.h"
 #include "devices/RackProcessor.h"
 #include "io/als/AlsNewSet.h"
@@ -104,6 +105,20 @@ TEST_CASE("control: every implemented native catalogue device exposes editable v
         restored = devices::createDevice(redone.song->tracks[0].devices[0], context); REQUIRE(restored);
         CHECK_NEAR(restored->getParameter(0), value, 1e-4);
     }
+}
+TEST_CASE("control: a device can be inserted and edited on Main of an opened set, which keeps no track id")
+{
+    DeviceHarness h; REQUIRE(h.song->main.id < 0);
+    const int main = model::mainTrackId(*h.song);
+    const auto inserted = h.call("devices.insert", object({{"trackId", main}, {"catalogId", "native:StereoGain"}}));
+    REQUIRE(static_cast<bool>(inserted["ok"])); REQUIRE(h.song->main.devices.size() == 1);
+    const int id = inserted["data"]["deviceId"];
+    const auto values = h.call("devices.parameters", object({{"trackId", main}, {"deviceId", id}})); REQUIRE(values["data"].size() > 0);
+    const auto first = values["data"][0];
+    const auto changed = h.call("devices.parameters.set", object({{"trackId", main}, {"deviceId", id}, {"parameters",
+        juce::Array<juce::var>{object({{"parameterId", first["parameterId"]}, {"name", first["name"]}, {"value", first["minimum"]}})}}}));
+    REQUIRE(static_cast<bool>(changed["ok"])); CHECK(static_cast<bool>(changed["data"]["liveReadbackVerified"]));
+    REQUIRE(static_cast<bool>(h.undo(changed)["ok"]));
 }
 TEST_CASE("control: native writes capture live before values, validate batches and guard automated targets and undo")
 {

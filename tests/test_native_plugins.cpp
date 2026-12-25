@@ -37,6 +37,7 @@ TEST_CASE("native plugins: catalog devices create actual processors and expose s
     devices::BuildContext context;
     for (const auto& entry : model::deviceCatalog())
     {
+        CHECK(entry.xmlTag != "SonoraLfo"); // load old sets, offer only Curve LFO for new devices
         if (! entry.implemented) continue;
         auto d = devices::nativeDeviceModel(std::string(entry.xmlTag));
         auto processor = devices::createDevice(d, context);

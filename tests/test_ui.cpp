@@ -2394,6 +2394,30 @@ TEST_CASE("device title drag (UI-7c): out of the device view onto another track 
     root.dispatchMouseDrag(onTrack2);
     root.dispatchMouseUp(onTrack2);
     CHECK(drops == 3); CHECK(payload.deviceId == 2);
+
+    auto extend = title(2);
+    extend.shift = true;
+    root.dispatchMouseDown(extend);
+    root.dispatchMouseUp(extend);
+    const std::vector<int> pair{2, 3};
+    REQUIRE(context.selectedDeviceIds() == pair);
+    root.dispatchMouseDown(title(1));
+    root.dispatchMouseDrag(onTrack2);
+    root.dispatchMouseUp(altOver); // Option can be pressed after starting the drag
+    CHECK(drops == 4); CHECK(payload.copy); CHECK(payload.deviceIds == pair);
+    root.dispatchMouseDown(title(2));
+    root.dispatchMouseUp(title(2));
+    CHECK(context.selectedDeviceIds() == std::vector<int>{3});
+
+    detail->setBounds({0, 0, 460, 210});
+    detail->navigateOverview(0.45f);
+    const float firstX = detail->children().front()->bounds().x;
+    CHECK(firstX < 0);
+    context.song = nullptr;
+    detail->layout();
+    context.song = &song;
+    detail->layout();
+    CHECK_NEAR(detail->children().front()->bounds().x, firstX, 0.01f);
 }
 
 TEST_CASE("device title drag: edge scrolling moves viewport while recording and controls never start a reorder")

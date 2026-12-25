@@ -207,7 +207,9 @@ void configureDeviceBackend(Backend& backend, plugins::PluginHost& host, engine:
         for (size_t t = 0; t < s->tracks.size() + s->returns.size() + 1 && t < graph->nodes.size(); ++t)
         {
             const auto& track = t < s->tracks.size() ? s->tracks[t] : t < s->tracks.size() + s->returns.size() ? s->returns[t - s->tracks.size()] : s->main;
-            if (track.id == trackId) return findProcessor(track.devices, graph->nodes[t].processorForModelDevice, deviceId, copy);
+            // An opened set keeps no id for Main, so callers address it by its virtual id.
+            const int id = &track == &s->main ? model::mainTrackId(*s) : track.id;
+            if (id == trackId) return findProcessor(track.devices, graph->nodes[t].processorForModelDevice, deviceId, copy);
         }
         return nullptr;
     };

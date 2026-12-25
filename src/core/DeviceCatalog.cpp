@@ -50,7 +50,6 @@ constexpr std::array kCatalog{
     CatalogEntry{"SonoraAnalogChorus", "Sonora Analog Chorus", R::AudioEffect, true},
     CatalogEntry{"SonoraEcho", "Sonora Echo", R::AudioEffect, true},
     CatalogEntry{"SonoraWavetable", "Sonora Prism", R::Instrument, true}, // tag kept: sets saved before the rename
-    CatalogEntry{"SonoraLfo", "Sonora LFO", R::AudioEffect, true},
     CatalogEntry{"SonoraCurveLfo", "Sonora Curve LFO", R::AudioEffect, true},
     CatalogEntry{"SonoraHush", "Sonora Hush", R::AudioEffect, true},
     CatalogEntry{"SonoraMaster", "Sonora Master", R::AudioEffect, true},
@@ -145,6 +144,9 @@ bool isMidiOnly(const Track& track)
 
 const CatalogEntry* findCatalogEntry(std::string_view xmlTag)
 {
+    // Legacy sets retain their LFO processor and name, without advertising it in the browser.
+    static constexpr CatalogEntry legacyLfo{"SonoraLfo", "Sonora LFO", DeviceRole::AudioEffect, true};
+    if (xmlTag == legacyLfo.xmlTag) return &legacyLfo;
     for (const auto& e : kCatalog)
         if (e.xmlTag == xmlTag)
             return &e;

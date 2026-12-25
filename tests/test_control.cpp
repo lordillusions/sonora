@@ -49,6 +49,22 @@ TEST_CASE("control: stale document, revision, busy and unknown fields never muta
     CHECK(! static_cast<bool>(s.execute(r)["ok"]));
     CHECK_NEAR(h.song->tempo, 120, 1e-9); CHECK(! h.history.canUndo());
 }
+TEST_CASE("control: a long session keeps editing and only drops the oldest receipts")
+{
+    Harness h; control::ControlService s(h.backend());
+    const auto first = h.request(s, "edits.apply", tempo(100), "edit-0");
+    REQUIRE(static_cast<bool>(s.execute(first)["ok"]));
+    juce::var last;
+    for (int i = 1; i <= 600; ++i)
+    {
+        last = h.request(s, "edits.apply", tempo(100 + i % 50), ("edit-" + std::to_string(i)).c_str());
+        REQUIRE(static_cast<bool>(s.execute(last)["ok"]));
+    }
+    const auto version = h.history.version();
+    CHECK(static_cast<bool>(s.execute(last)["ok"])); // a recent retry returns its receipt
+    CHECK(s.execute(first)["error"]["code"].toString() == "stale_revision"); // a dropped one is refused
+    CHECK(h.history.version() == version);
+}
 TEST_CASE("control: retries are idempotent and manual changes protect undo")
 {
     Harness h; control::ControlService s(h.backend());

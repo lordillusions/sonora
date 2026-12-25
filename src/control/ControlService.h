@@ -3,6 +3,7 @@
 #include "core/Edit.h"
 #include "control/ProductionPresets.h"
 #include <juce_core/juce_core.h>
+#include <deque>
 #include <functional>
 #include <map>
 #include <type_traits>
@@ -118,7 +119,10 @@ private:
     ProductionCatalog production_;
     std::string instanceId_ = juce::Uuid().toString().toStdString();
     struct Receipt { juce::String body; juce::var result; };
+    // Bounded idempotency journal: the newest kReceiptWindow mutations per document, oldest first in receiptOrder_.
+    static constexpr size_t kReceiptWindow = 256;
     std::map<std::string, Receipt> receipts_;
+    std::deque<std::string> receiptOrder_;
     std::string receiptsDocument_, lastUndoRevision_, lastUndoDocument_;
     std::function<ApplyResult()> lastUndoCheck_;
     bool executing_ = false;

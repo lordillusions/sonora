@@ -288,7 +288,8 @@ public:
     {
         // PLG-22: the reference's Sidechain section, folded by a small arrow, for every top-level device that listens to
         // another track and has no sidechain section of its own (plug-ins with a sidechain input, Hush, Phase Align).
-        if (proc_ != nullptr && chain_ < 0 && proc_->takesSidechain() && model_.type != "Compressor2"
+        // A folded monitor keeps the route and the title's Sidechain menu, without the wide input panel.
+        if (! compact && proc_ != nullptr && chain_ < 0 && proc_->takesSidechain() && model_.type != "Compressor2"
             && model_.type != "GlueCompressor" && model_.type != "Gate")
         {
             sidechainPanel_ = add<SidechainPanel>(proc_, trackIndex, deviceIndex);
@@ -361,17 +362,23 @@ public:
             if (compact)
             {
                 curveLfoMini_ = add<CurveLfoMini>(lfo);
-                curveLfoMini_->onClick = [this] { setCurveLfoMinimized(false); };
+                curveLfoMini_->onClick = [this] { setChainMinimized(false); };
             }
             else curveLfo_ = add<CurveLfoEditor>(lfo, [this](Widget* widget, int parameter) { tag(widget, parameter); });
             foldButton_ = add<IconButton>(compact ? IconButton::Icon::FoldClosed : IconButton::Icon::FoldOpen);
             foldButton_->tooltip = compact ? "Show the whole device" : "Show only the graph";
-            foldButton_->onClick = [this, compact] { setCurveLfoMinimized(! compact); };
+            foldButton_->onClick = [this, compact] { setChainMinimized(! compact); };
             return;
         }
-        if (auto* pro = addProFace(*this, proc_)) // PLG-23: Stutter, Sweep, Phase Align, Kickstract... (scaled to the chain like Hush)
+        if (auto* pro = addProFace(*this, proc_, compact)) // PLG-23: Stutter, Sweep, Phase Align, Kickstract... (scaled to the chain like Hush)
         {
             proFace_ = pro;
+            if (model_.type == "SonoraPhaseAlign")
+            {
+                foldButton_ = add<IconButton>(compact ? IconButton::Icon::FoldClosed : IconButton::Icon::FoldOpen);
+                foldButton_->tooltip = compact ? "Show Phase Align controls" : "Show only the phase monitor";
+                foldButton_->onClick = [this, compact] { setChainMinimized(! compact); };
+            }
             if (chain_ < 0) wireProFace(*pro, [this] { return &ctx(); }, trackIndex_, deviceIndex_);
             proFace_->onOpenWindow = [this] { openProFaceWindow(); };
             if (auto* kick = dynamic_cast<KickstractFace*>(pro)) // PLG-17e/f: Kickstract's timeline window, in racks too
@@ -786,8 +793,8 @@ public:
         if (x.requestRepaint) x.requestRepaint();
         repaint();
     }
-    // UI-83: the Curve LFO's fold state for this instance; the device's IsExpanded leaf saves it with the set.
-    void setCurveLfoMinimized(bool minimized)
+    // UI-83: the device's fold state for this instance; the device's IsExpanded leaf saves it with the set.
+    void setChainMinimized(bool minimized)
     {
         auto& x = ctx();
         const auto key = x.wavetableKey(trackIndex_, deviceIndex_, chain_, child_);
@@ -903,7 +910,7 @@ public:
         if (curveLfoMini_) { curveLfoMini_->setBounds(r); return; }
         if (proFace_)
         {
-            proWindow_->setBounds({width() - kTitleIcons - 21, 1, 17, 16});
+            proWindow_->setBounds({width() - kTitleIcons - (foldButton_ ? 42 : 21), 1, 17, 16});
             proFace_->setBounds({r.x, r.y, proFace_->compactWidthFor(r.h), r.h}); // the face keeps its aspect
             return;
         }
@@ -1038,7 +1045,9 @@ public:
     void mouseDown(const MouseEvent& e) override
     {
         // DEV-15c: a right-click keeps a selection the device is part of (the menu's Group groups all of it).
-        if (! e.right || ! ctx().isDeviceSelected(trackIndex_, selectionPath(), model_.id))
+        const bool keepGroup = chain_ < 0 && e.y < kTitle && ! e.shift && ! e.cmd
+                            && ctx().isDeviceSelected(trackIndex_, {}, model_.id) && ctx().selectedDeviceIds().size() > 1;
+        if (! keepGroup && (! e.right || ! ctx().isDeviceSelected(trackIndex_, selectionPath(), model_.id)))
             if (chain_ < 0 || e.y < kTitle) pick(! e.right && e.shift, ! e.right && e.cmd);
         if (chain_ >= 0)
         {
@@ -1056,6 +1065,8 @@ public:
         if (! e.right)
         {
             titlePressed_ = e.y < kTitle;
+            collapseOnClick_ = keepGroup;
+            pressX_ = e.x; pressY_ = e.y;
             if (titlePressed_)
             {
                 dragOriginX_ = bounds_.x; dragOriginY_ = bounds_.y;
@@ -1069,6 +1080,7 @@ public:
 
     void mouseDrag(const MouseEvent& e) override
     {
+        if (std::hypot(e.x - pressX_, e.y - pressY_) >= 5) collapseOnClick_ = false;
         if (titlePressed_)
             if (auto* detail = dynamic_cast<DetailView*>(parent_)) detail->updateDeviceDrag(dragOriginX_ + e.x, dragOriginY_ + e.y);
     }
@@ -1077,6 +1089,7 @@ public:
     {
         if (! titlePressed_) return;
         titlePressed_ = false;
+        if (collapseOnClick_ && std::hypot(e.x - pressX_, e.y - pressY_) < 5) pick(false, false);
         // Committing can destroy this box. No member access after forwarding the release.
         if (auto* detail = dynamic_cast<DetailView*>(parent_)) detail->endDeviceDrag(dragOriginX_ + e.x, dragOriginY_ + e.y);
     }
@@ -1095,7 +1108,7 @@ public:
         paint::fill(c, {title.x, title.y + 3, title.w, title.h - 3}, band);
         // UI-83: title icons left of the hot-swap / save / menu circles (fold arrow, window) end the name before them.
         float titleWidgets = width() - kTitleIcons;
-        for (const Widget* icon : {static_cast<const Widget*>(foldButton_), static_cast<const Widget*>(wavetableOpen_), static_cast<const Widget*>(wavetableFloat_)})
+        for (const Widget* icon : {static_cast<const Widget*>(proWindow_), static_cast<const Widget*>(foldButton_), static_cast<const Widget*>(wavetableOpen_), static_cast<const Widget*>(wavetableFloat_)})
             if (icon != nullptr) titleWidgets = std::min(titleWidgets, icon->bounds().x);
         const Rect nameRect = pluginPanel_ ? Rect{52, 0, width() - 56 - kTitleIcons, kTitle}
                               : rackFace_  ? Rect{20, 0, std::max(10.0f, randButton_->bounds().x - 24), kTitle}
@@ -1148,7 +1161,8 @@ public:
     }
 
 private:
-    bool titlePressed_ = false;
+    bool titlePressed_ = false, collapseOnClick_ = false;
+    float pressX_ = 0, pressY_ = 0;
     float dragOriginX_ = 0, dragOriginY_ = 0;
     const model::Device& model_;
     DeviceProcessor* proc_;
@@ -1232,7 +1246,7 @@ static bool compactDevice(const UiContext& x, int device, int chain, int child)
         if ((size_t) chain >= model->chains.size() || child < 0 || (size_t) child >= model->chains[(size_t) chain].devices.size()) return false;
         model = &model->chains[(size_t) chain].devices[(size_t) child];
     }
-    if (model->type != "SonoraWavetable" && model->type != "SonoraCurveLfo") return false;
+    if (model->type != "SonoraWavetable" && model->type != "SonoraCurveLfo" && model->type != "SonoraPhaseAlign") return false;
     const auto key = x.wavetableKey(x.selectedTrack, device, chain, child);
     if (! key) return false;
     return model->type == "SonoraWavetable" ? x.isWavetableFloating(*key) : x.isDeviceMinimized(*key, model);
@@ -1281,8 +1295,12 @@ void DetailView::rebuild()
     builtTab_ = (int) x.detailTab;
     builtRack_ = x.selectedRackId; builtChain_ = x.selectedRackChain;
     builtPlacement_ = x.wavetablePlacementRevision;
+    if (! x.song) return;
     if (scrollTrack_ != x.selectedTrack)
-        scrollX_ = 0; // another track starts at its first device; edits on the same track keep the scroll position
+    {
+        lastBoxCount_ = -1;
+        scrollX_ = 0;
+    }
     scrollTrack_ = x.selectedTrack;
 
     if (x.detailTab == DetailTab::Clip)
@@ -1345,6 +1363,8 @@ void DetailView::layout()
 {
     auto& x = ctx();
     if (needsRebuild()) rebuild();
+    // beginDeviceEdit detaches the song temporarily. Keep both the viewport and the last real count.
+    if (! x.song) return;
     if (x.detailTab == DetailTab::Clip)
     {
         const auto* clip = x.selectedClip();
@@ -1759,6 +1779,8 @@ void DetailView::updateDeviceDrag(float x, float y)
         payload.label = dragLabel_;
         payload.sourceTrack = context.selectedTrack;
         payload.deviceId = dragDeviceId_;
+        if (context.isDeviceSelected(context.selectedTrack, {}, dragDeviceId_))
+            payload.deviceIds = context.selectedDeviceIds();
         context.browserDrag = std::move(payload);
     }
     else if (! outsideDrag_ && ours) context.browserDrag.reset();

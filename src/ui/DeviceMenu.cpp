@@ -119,7 +119,7 @@ bool deviceTakesSidechain(const model::Device& device)
 {
     const auto& t = device.type;
     return t == "SonoraHush" || t == "Compressor2" || t == "GlueCompressor" || t == "Gate" || t == "SonoraPhaseAlign"
-           || t == "SonoraCorrelation"; // PLG-24c: Kick x Bass listens to the kick
+           || t == "SonoraCurveLfo" || t == "SonoraCorrelation"; // PLG-24c: Kick x Bass listens to the kick
 }
 
 std::vector<MenuAction> sidechainActions(UiContext& ctx, int track, int deviceIndex)

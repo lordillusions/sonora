@@ -391,7 +391,9 @@ need no special handling, and they are unit-tested.
   Sonora Wavetable (`SonoraWavetable`) has 32 fixed voices, three oscillators with up to 16 unison voices,
   immutable generated/mipmapped tables, four envelopes, ten LFOs, dual filters and a 64-slot matrix.
   It snapshots its 540 atomic controls once per block and updates derived voice controls on a persistent
-  16-sample clock. Sample-offset MIDI splits do not reset that clock. Tables are built during construction,
+  16-sample clock. The optional sidechain feeds a separate atomic peak trace on the same cycle grid.
+  Gain and Mix apply only to that trace. The VST3 borrows each sidechain chunk while processing the matching
+  main block and clears its pointer afterwards. Sample-offset MIDI splits do not reset that clock. Tables are built during construction,
   never in the callback. The DSP source is optimized in Debug too, to keep heavy unison usable.
   `WavetableEditor` provides all controls through seven sections and instance/page selectors.
 - `RackProcessor`: chains in parallel; Drum Racks route notes by pad.
