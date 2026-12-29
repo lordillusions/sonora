@@ -456,7 +456,11 @@ std::unique_ptr<DjTrack> readDjTrack(const juce::File& file, bool full)
     const int count = full ? total : std::min(total, static_cast<int>(rate * 23.73));
     const int start = (total - count) / 3;
     track->audio.setSize(full ? 2 : 1, count);
-    if (! reader->read(&track->audio, 0, count, start, true, full)) return {};
+    // An MP3's declared length can run a fraction of a second past its last decodable frame, and the
+    // decoder reports that as a failed read (leaving silence there). Only a failure before the last second is an error.
+    const int tail = full && count > 2 * static_cast<int>(rate) ? static_cast<int>(rate) : 0;
+    if (! reader->read(&track->audio, 0, count - tail, start, true, full)) return {};
+    if (tail > 0) reader->read(&track->audio, count - tail, tail, start + count - tail, true, full);
     if (full && reader->numChannels == 1) track->audio.copyFrom(1, 0, track->audio, 0, 0, count);
     track->analysis = analyseDj(track->audio, rate);
     track->analysis.duration = total / rate;

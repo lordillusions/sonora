@@ -350,3 +350,10 @@ TEST_CASE("DJ: mid and high matching responds to the local spectrum, independent
     CHECK_NEAR(mixer.status().mix[1].mid, 1., .001);
     CHECK_NEAR(mixer.status().mix[1].high, 1., .001);
 }
+
+TEST_CASE("DJ: an MP3 that ends a fraction of a second before its declared length still loads")
+{
+    const auto track = readDjTrack(juce::File(SONORA_TEST_FIXTURES).getChildFile("short_tail.mp3"), true);
+    REQUIRE(track);
+    CHECK_NEAR(track->analysis.duration, 6., .2);
+}
