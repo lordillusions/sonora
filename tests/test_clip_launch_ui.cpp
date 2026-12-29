@@ -7,6 +7,7 @@
 #include "midi/MidiManager.h"
 #include "ui/views/MainLayout.h"
 #include "ui/views/SessionView.h"
+#include "ui/TrackMenu.h"
 
 using namespace sonora;
 namespace
@@ -61,6 +62,86 @@ struct ClipMapUi
         REQUIRE(ctx.mapSelection); CHECK(key('J')); CHECK(key('K', true)); CHECK(! ctx.keyMapMode);
     }
 };
+}
+
+TEST_CASE("session view: dragging a clip by its body moves it to another scene, Cmd/Ctrl copies, undo restores")
+{
+    ClipMapUi rig;
+    model::EditHistory history;
+    rig.ctx.applyEdit = [&](model::EditCommand command) { history.perform(rig.song, std::move(command)); };
+    ui::SessionView* session = nullptr;
+    for (const auto& child : rig.root->children())
+        if (auto* view = dynamic_cast<ui::SessionView*>(child.get())) session = view;
+    REQUIRE(session);
+    const auto& m = rig.ctx.theme.metrics;
+    const auto origin = session->boundsInRoot();
+    const auto drag = [&](int from, int to, bool command) {
+        ui::MouseEvent e;
+        e.x = origin.x + 40;
+        e.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * ((float) from + 0.5f);
+        rig.root->dispatchMouseDown(e);
+        e.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * ((float) to + 0.5f); e.cmd = command;
+        rig.root->dispatchMouseDrag(e); rig.root->dispatchMouseUp(e);
+    };
+    const auto has = [&](int scene) { return rig.song.tracks[0].slots[(size_t) scene].clip.has_value(); };
+    REQUIRE(has(1)); REQUIRE(! has(0));
+    drag(1, 0, false); CHECK(has(0)); CHECK(! has(1));
+    drag(0, 1, true); CHECK(has(0)); CHECK(has(1));
+    history.undo(rig.song); history.undo(rig.song);
+    CHECK(! has(0)); CHECK(has(1));
+
+    // Cmd/Ctrl held from the press on: afterwards the copy is selected, not the track (Delete must not delete it).
+    ui::MouseEvent held;
+    held.cmd = true;
+    held.x = origin.x + 40;
+    held.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * 1.5f;
+    rig.root->dispatchMouseDown(held);
+    held.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * 0.5f;
+    rig.root->dispatchMouseDrag(held); rig.root->dispatchMouseUp(held);
+    CHECK(has(0)); CHECK(has(1));
+    CHECK(! rig.ctx.sessionTrackSelection);
+}
+
+TEST_CASE("session view: Cut, Copy and Paste a clip from the context menu and the keyboard")
+{
+    ClipMapUi rig;
+    model::EditHistory history;
+    rig.ctx.applyEdit = [&](model::EditCommand command) { history.perform(rig.song, std::move(command)); };
+    ui::SessionView* session = nullptr;
+    for (const auto& child : rig.root->children())
+        if (auto* view = dynamic_cast<ui::SessionView*>(child.get())) session = view;
+    REQUIRE(session);
+    const auto has = [&](int scene) { return rig.song.tracks[0].slots[(size_t) scene].clip.has_value(); };
+    const auto at = [&](int scene) { return model::ClipLocation::session(0, rig.song.tracks[0].slots[(size_t) scene].clip->uid, scene); };
+    const auto action = [](std::vector<ui::MenuAction> actions, const std::string& label) {
+        for (auto& a : actions) if (a.label == label) return a;
+        return ui::MenuAction{};
+    };
+    REQUIRE(has(1)); REQUIRE(! has(0));
+    CHECK(! action(ui::sessionSlotContextActions(rig.ctx, 0, 0), "Paste").enabled); // nothing copied yet
+
+    auto copy = action(ui::clipContextActions(rig.ctx, at(1)), "Copy");
+    REQUIRE(copy.enabled); copy.run();
+    auto paste = action(ui::sessionSlotContextActions(rig.ctx, 0, 0), "Paste");
+    REQUIRE(paste.enabled); paste.run();
+    CHECK(has(0)); CHECK(has(1));
+    CHECK(rig.song.tracks[0].slots[0].clip->uid != rig.song.tracks[0].slots[1].clip->uid);
+
+    auto cut = action(ui::clipContextActions(rig.ctx, at(0)), "Cut");
+    REQUIRE(cut.enabled); cut.run();
+    CHECK(! has(0));
+
+    const auto press = [&](char letter) {
+        ui::KeyEvent key;
+        key.keyCode = letter; key.textChar = (uint32_t) letter; key.cmd = true;
+        return rig.root->dispatchKey(key); // the route a real key press takes
+    };
+    rig.ctx.selectedTrack = 0; rig.ctx.sessionTrackSelection = false; rig.ctx.selectedSessionScene = 0;
+    CHECK(press('v')); CHECK(has(0));
+    CHECK(press('x')); CHECK(! has(0));
+    rig.ctx.selectedClipTrack = 0; rig.ctx.selectedClipScene = 1; rig.ctx.selectedClipUid = at(1).uid;
+    CHECK(press('c'));
+    CHECK(press('v')); CHECK(has(0));
 }
 
 TEST_CASE("clip mapping UI: real MIDI map click learns a painted Session slot without launching it")

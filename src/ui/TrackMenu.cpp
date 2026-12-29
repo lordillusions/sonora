@@ -435,6 +435,44 @@ bool toggleClipsActive(UiContext& ctx, const std::vector<model::ClipLocation>& c
     return true;
 }
 
+bool copySessionSlotClip(UiContext& ctx, model::ClipLocation location)
+{
+    if (location.kind != model::ClipLocation::Kind::Session || ! ctx.song || ! model::findClip(*ctx.song, location)) return false;
+    ctx.clipClipboard = model::copySessionClip(*ctx.song, location);
+    return true;
+}
+
+bool cutSessionSlotClip(UiContext& ctx, model::ClipLocation location)
+{
+    if (! ctx.applyEdit || ctx.recording || ctx.recordingRequested || ! copySessionSlotClip(ctx, location)) return false;
+    ctx.applyEdit(model::deleteClip(*ctx.song, location));
+    return true;
+}
+
+bool canPasteSessionSlotClip(const UiContext& ctx, int track, int scene)
+{
+    if (! ctx.clipClipboard || ! ctx.song || ! ctx.applyEdit || ctx.recording || ctx.recordingRequested
+        || track < 0 || track >= ctx.numTracks() || scene < 0 || (size_t) scene >= ctx.song->scenes.size()) return false;
+    const auto& target = ctx.song->tracks[(size_t) track];
+    const auto kind = ctx.clipClipboard->kind == model::Clip::Kind::Midi ? model::TrackKind::Midi : model::TrackKind::Audio;
+    return target.kind == kind && ! target.frozen;
+}
+
+bool pasteSessionSlotClip(UiContext& ctx, int track, int scene)
+{
+    if (! canPasteSessionSlotClip(ctx, track, scene)) return false;
+    auto command = model::setSessionClip(*ctx.song, track, scene, *ctx.clipClipboard);
+    command.label = "Paste Clip";
+    ctx.applyEdit(std::move(command));
+    const auto* after = ctx.trackAt(track);
+    if (after && (size_t) scene < after->slots.size() && after->slots[(size_t) scene].clip)
+    {
+        ctx.selectedClipTrack = track; ctx.selectedClipScene = scene; ctx.selectedTakeLane = -1;
+        ctx.selectedClipUid = after->slots[(size_t) scene].clip->uid;
+    }
+    return true;
+}
+
 std::vector<MenuAction> clipContextActions(UiContext& ctx, model::ClipLocation location)
 {
     const auto* song = ctx.song;
@@ -452,8 +490,12 @@ std::vector<MenuAction> clipContextActions(UiContext& ctx, model::ClipLocation l
         const auto* member = model::findClip(*song, at);
         return member && ! member->disabled;
     });
+    const bool inSlot = clip && location.kind == model::ClipLocation::Kind::Session;
     std::vector<MenuAction> result{
-        {"Cut", {}, false, "⌘X"}, {"Copy", {}, false, "⌘C"}, {"Paste", {}, false, "⌘V"},
+        {"Cut", [&ctx, valid, location] { if (valid()) cutSessionSlotClip(ctx, location); }, inSlot && editable, "⌘X"},
+        {"Copy", [&ctx, valid, location] { if (valid()) copySessionSlotClip(ctx, location); }, inSlot, "⌘C"},
+        {"Paste", [&ctx, valid, location] { if (valid()) pasteSessionSlotClip(ctx, location.track, location.scene); },
+         inSlot && canPasteSessionSlotClip(ctx, location.track, location.scene), "⌘V"},
         {"Duplicate", [&ctx, valid, location] { if (valid() && ctx.applyEdit) duplicateClipWithAutomation(ctx, location); }, editable, "⌘D"},
         {"Duplicate as Linked", [&ctx, valid, location] { // TRK-5
             if (valid() && ctx.applyEdit) ctx.applyEdit(model::duplicateClipLinked(*ctx.song, location.track, location.uid));
@@ -655,10 +697,24 @@ void showSessionSlotContextMenu(UiContext& ctx, int track, int scene)
     if (! song || ! target || track >= ctx.numTracks() || scene < 0 || (size_t) scene >= song->scenes.size()) return;
     if ((size_t) scene < target->slots.size() && target->slots[(size_t) scene].clip)
     { showClipContextMenu(ctx, model::ClipLocation::session(track, target->slots[(size_t) scene].clip->uid, scene)); return; }
-    const auto id = target->id;
     juce::PopupMenu menu;
-    appendActions(menu, {
-        {"Cut", {}, false, "⌘X"}, {"Copy", {}, false, "⌘C"}, {"Paste", {}, false, "⌘V"}, {"", {}, false},
+    appendActions(menu, sessionSlotContextActions(ctx, track, scene));
+    menu.showMenuAsync(juce::PopupMenu::Options());
+}
+
+std::vector<MenuAction> sessionSlotContextActions(UiContext& ctx, int track, int scene)
+{
+    const auto* song = ctx.song;
+    const auto* target = ctx.trackAt(track);
+    if (! song || ! target) return {};
+    const auto id = target->id;
+    return {
+        {"Cut", {}, false, "⌘X"}, {"Copy", {}, false, "⌘C"},
+        {"Paste", [&ctx, song, track, scene, id] {
+            const auto* current = ctx.trackAt(track);
+            if (ctx.song == song && current && current->id == id) pasteSessionSlotClip(ctx, track, scene);
+        }, canPasteSessionSlotClip(ctx, track, scene), "⌘V"},
+        {"", {}, false},
         {"Insert MIDI Clip", [&ctx, song, track, scene, id] {
             const auto* current = ctx.trackAt(track);
             if (ctx.song != song || ! current || current->id != id || ! ctx.applyEdit || ctx.recording || ctx.recordingRequested
@@ -668,8 +724,7 @@ void showSessionSlotContextMenu(UiContext& ctx, int track, int scene)
             { fresh.colorIndex = current->colorIndex; ctx.applyEdit(model::setSessionClip(*song, track, scene, std::move(fresh))); }
         }, target->kind == model::TrackKind::Midi && ! ctx.recording && ! ctx.recordingRequested && static_cast<bool>(ctx.applyEdit), "⇧⌘M"},
         {"Remove Stop Button", {}, false, "⌘E"},
-    });
-    menu.showMenuAsync(juce::PopupMenu::Options());
+    };
 }
 
 void showClipContextMenu(UiContext& ctx, model::ClipLocation location)

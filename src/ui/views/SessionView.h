@@ -59,6 +59,11 @@ private:
 
     int resizeColumn_ = -1;
     int gateTrack_ = -1, gateScene_ = -1;
+    // A clip being dragged by its body to another slot (to* < 0: no valid slot under the pointer).
+    bool slotAt(float x, float y, int& track, int& scene) const;
+    int dragFromTrack_ = -1, dragFromScene_ = -1, dragToTrack_ = -1, dragToScene_ = -1;
+    bool draggingClip_ = false;
+    float pressX_ = 0, pressY_ = 0;
     bool resizingMixer_ = false;
     float grabX_ = 0, grabY_ = 0, startSize_ = 0;
     const model::Song* builtFor_ = nullptr;

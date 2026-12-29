@@ -551,6 +551,17 @@ void SessionView::tick()
 void SessionView::paintOverChildren(SkCanvas& c, const Theme& t)
 {
     auto& x = ctx();
+    if (draggingClip_ && dragToTrack_ >= 0)
+    {
+        const auto& m = x.theme.metrics;
+        const float top = m.sessionHeaderHeight + 1 + (float) dragToScene_ * m.sessionSlotHeight - x.sessionScrollY;
+        const Rect slot{columnX(dragToTrack_), top, columnWidth(dragToTrack_), m.sessionSlotHeight};
+        const auto ink = t.color("ControlForeground");
+        paint::fill(c, {slot.x, slot.y, slot.w, 2}, ink);
+        paint::fill(c, {slot.x, slot.bottom() - 2, slot.w, 2}, ink);
+        paint::fill(c, {slot.x, slot.y, 2, slot.h}, ink);
+        paint::fill(c, {slot.right() - 2, slot.y, 2, slot.h}, ink);
+    }
     std::map<int, int> stacked; // tags per column, stacked upwards from the bottom of the slot grid
     for (const auto& cursor : x.collab.cursors)
     {
@@ -855,9 +866,35 @@ Cursor SessionView::cursorAt(float x, float y) const
     return nearMixerEdge(y) ? Cursor::ResizeVertical : Cursor::Default;
 }
 
+bool SessionView::slotAt(float x, float y, int& track, int& scene) const
+{
+    const auto& context = ctx();
+    const auto& m = context.theme.metrics;
+    const int column = columnAt(x);
+    if (! context.song || column < 0 || column >= context.numTracks() || y <= m.sessionHeaderHeight || y >= gridBottom()) return false;
+    const int row = (int) std::floor((y - m.sessionHeaderHeight - 1 + context.sessionScrollY) / m.sessionSlotHeight);
+    if (row < 0 || (size_t) row >= context.song->scenes.size()) return false;
+    track = column; scene = row;
+    return true;
+}
+
 void SessionView::mouseDrag(const MouseEvent& e)
 {
-    if (resizeColumn_ >= 0)
+    if (dragFromTrack_ >= 0)
+    {
+        if (! draggingClip_ && std::abs(e.x - pressX_) + std::abs(e.y - pressY_) < 6) return;
+        draggingClip_ = true;
+        dragToTrack_ = dragToScene_ = -1;
+        int track = -1, scene = -1;
+        const auto* source = ctx().trackAt(dragFromTrack_);
+        if (source && slotAt(e.x, e.y, track, scene) && (track != dragFromTrack_ || scene != dragFromScene_))
+        {
+            const auto* target = ctx().trackAt(track);
+            if (target && target->kind == source->kind && ! target->frozen) { dragToTrack_ = track; dragToScene_ = scene; }
+        }
+        repaint();
+    }
+    else if (resizeColumn_ >= 0)
     {
         const int col = resizeColumn_;
         const bool track = col < ctx().numTracks();
@@ -875,8 +912,31 @@ void SessionView::mouseDrag(const MouseEvent& e)
     }
 }
 
-void SessionView::mouseUp(const MouseEvent&)
+void SessionView::mouseUp(const MouseEvent& e)
 {
+    if (draggingClip_ && dragToTrack_ >= 0)
+    {
+        auto& x = ctx();
+        const auto* source = x.trackAt(dragFromTrack_);
+        if (x.song && x.applyEdit && ! x.recording && ! x.recordingRequested && source && (size_t) dragFromScene_ < source->slots.size()
+            && source->slots[(size_t) dragFromScene_].clip)
+        {
+            const int track = dragToTrack_, scene = dragToScene_;
+            x.applyEdit(model::moveSessionClip(*x.song, model::ClipLocation::session(dragFromTrack_, source->slots[(size_t) dragFromScene_].clip->uid,
+                                                                                      dragFromScene_), track, scene, e.cmd));
+            const auto* after = x.trackAt(track);
+            if (after && (size_t) scene < after->slots.size() && after->slots[(size_t) scene].clip)
+            {
+                x.selectTrack(track, false, false);
+                x.sessionTrackSelection = false; // Cmd/Ctrl held at the press had selected tracks: the clip is what is selected now
+                x.selectedSessionScene = x.selectedClipScene = scene;
+                x.selectedClipTrack = track; x.selectedClipUid = after->slots[(size_t) scene].clip->uid; x.selectedTakeLane = -1;
+            }
+        }
+    }
+    if (draggingClip_) repaint();
+    draggingClip_ = false;
+    dragFromTrack_ = dragFromScene_ = dragToTrack_ = dragToScene_ = -1;
     if (gateTrack_ >= 0 && ctx().releaseClip)
         ctx().releaseClip(gateTrack_, gateScene_);
     gateTrack_ = gateScene_ = -1;
@@ -916,6 +976,8 @@ void SessionView::mouseDown(const MouseEvent& e)
 {
     resizeColumn_ = -1;
     resizingMixer_ = false;
+    draggingClip_ = false;
+    dragFromTrack_ = dragFromScene_ = dragToTrack_ = dragToScene_ = -1;
     if (const int handle = resizeColumnAt(e.x); handle >= 0 && ! e.right && e.y < height() - mixerHeight())
     {
         resizeColumn_ = handle;
@@ -1022,6 +1084,7 @@ void SessionView::mouseDown(const MouseEvent& e)
             x.selectedClipTrack = hasClip ? col : -1;
             x.selectedClipScene = hasClip ? scene : -1;
             x.selectedClipUid = hasClip ? track->slots[(size_t) scene].clip->uid : -1;
+            if (hasClip && ! launchButton && e.clicks < 2) { dragFromTrack_ = col; dragFromScene_ = scene; pressX_ = e.x; pressY_ = e.y; }
             if (e.clicks >= 2 && ! launchButton)
             {
                 if (! hasClip && track && track->kind == model::TrackKind::Midi && x.applyEdit)
@@ -1164,7 +1227,21 @@ bool SessionView::keyPressed(const KeyEvent& key)
         { x.applyEdit(model::setTrackFolded(*x.song, x.selectedTrack, ! track->folded)); layout(); repaint(); }
         return true;
     }
+    // Cmd/Ctrl+V goes to the highlighted slot, which may be empty; X and C take the selected clip.
+    const bool clipKey = key.cmd && ! key.alt && ! key.shift;
+    if (clipKey && (key.textChar == 'v' || key.textChar == 'V' || key.keyCode == 'V') && ! x.sessionTrackSelection)
+    {
+        if (! pasteSessionSlotClip(x, x.selectedTrack, x.selectedSessionScene)) return false;
+        repaint(); return true;
+    }
     if (! x.applyEdit || x.selectedClipScene < 0 || ! x.selectedClip()) return false;
+    if (clipKey && (key.textChar == 'c' || key.textChar == 'C' || key.keyCode == 'C'))
+        return copySessionSlotClip(x, x.selectedClipLocation());
+    if (clipKey && (key.textChar == 'x' || key.textChar == 'X' || key.keyCode == 'X'))
+    {
+        if (! cutSessionSlotClip(x, x.selectedClipLocation())) return false;
+        repaint(); return true;
+    }
     if (! key.cmd && ! key.alt && ! key.ctrl && ! key.shift && (key.keyCode == juce::KeyPress::deleteKey || key.keyCode == juce::KeyPress::backspaceKey))
     {
         x.applyEdit(model::deleteClip(*x.song, x.selectedClipLocation()));

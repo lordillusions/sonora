@@ -1020,6 +1020,7 @@ void AppController::installSong(std::unique_ptr<model::Song> song)
     ++documentGeneration_;
     ui_.trackRename = {}; // track ids belong to the previous document
     ui_.valueEntry = {};
+    ui_.clipClipboard.reset(); // its media and template ids belong to the previous document
     controlEndpoint_.disable();
     controlDocumentId_ = juce::Uuid().toString().toStdString();
     closePluginWindows();
