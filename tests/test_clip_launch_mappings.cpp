@@ -333,3 +333,20 @@ TEST_CASE("clip mappings: recording targets reject mapped launch and release thr
     CHECK(! engine::applySessionClipControl(mapping.target, {1, false, 0, true}, rig.song, rig.audio.latestGraph(), rig.audio.transport(), &rig.audio.recorder()));
     (void) rig.audio.recorder().takeResult();
 }
+
+// Remote control surface actions
+TEST_CASE("surface actions are saved by name and surface track mappings stay by position")
+{
+    using Kind = midi::ControlTarget::Kind;
+    std::vector<midi::Mapping> in(2);
+    in[0].channel = 16; in[0].number = 24; in[0].target = {Kind::SceneRecord, 0, 0, 3, {}};
+    in[1].channel = 16; in[1].number = 40; in[1].target = {Kind::TrackVolume, 1, 0, 0, {}};
+    const auto out = midi::mappingsFromVar(midi::mappingsToVar(in));
+    CHECK(out.size() == 2);
+    CHECK(out[0].target.kind == Kind::SceneRecord);
+    CHECK(out[0].target.index == 3);
+    CHECK(out[0].target.isButton());
+    auto moved = out;
+    midi::rebindTrackMappings({1, 2}, {2}, {}, {}, moved);
+    CHECK(moved[1].target.track == 1);
+}

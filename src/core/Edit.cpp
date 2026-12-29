@@ -1447,6 +1447,25 @@ EditCommand compTakeRange(const Song& song, int track, int laneId, Beats start, 
     return command;
 }
 
+EditCommand appendScene(const Song& song)
+{
+    EditCommand c;
+    c.label = "Insert Scene";
+    const size_t count = song.scenes.size();
+    std::vector<size_t> slotCounts;
+    for (const auto& t : song.tracks) { c.tracks.push_back((int) c.tracks.size()); slotCounts.push_back(t.slots.size()); }
+    c.apply = [count](Song& s) {
+        s.scenes.push_back({"Scene " + std::to_string(count + 1), -1, {}});
+        for (auto& t : s.tracks)
+            if (t.slots.size() < s.scenes.size()) t.slots.resize(s.scenes.size());
+    };
+    c.revert = [count, slotCounts](Song& s) {
+        s.scenes.resize(count);
+        for (size_t i = 0; i < s.tracks.size() && i < slotCounts.size(); ++i) s.tracks[i].slots.resize(slotCounts[i]);
+    };
+    return c;
+}
+
 EditCommand setSessionClip(const Song& song, int track, int scene, Clip clip)
 {
     clip.stripSourceEnvelopes |= clip.envelopes.empty();

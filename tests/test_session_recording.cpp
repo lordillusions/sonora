@@ -221,3 +221,46 @@ TEST_CASE("independent Session recording: target protection and failed group pre
     }
     CHECK(! manager.busy()); CHECK(folder.getFile().findChildFiles(juce::File::findFiles, false, "*.wav").isEmpty());
 }
+
+TEST_CASE("Session recording: launching another clip on the recording track takes over where the take ends")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    SessionFixture fixture;
+    auto& song = fixture.song;
+    auto clip = song.tracks[0].arrangementClips[0];
+    model::setSessionClip(song, 0, 1, clip).apply(song);
+    model::setInputSelection(song.tracks[0], {model::InputKind::Midi, 1, {}});
+    plugins::PluginHost host; midi::MidiManager midi; engine::AudioEngine audio(host, midi);
+    audio.loadSong(song);
+    (*audio.controls())[0].armed.store(true);
+    engine::Recorder::SessionPlan plan; plan.targets = {{0, 2, -1}}; plan.quant = 0.015625;
+    juce::TemporaryFile folder; std::string error;
+    REQUIRE(audio.recorder().start(song, *audio.controls(), folder.getFile(), 44100, error, false, &plan));
+    audio.transport().play();
+    juce::AudioBuffer<float> output(2, 128);
+    auto run = [&] { audio.renderBlock(output.getArrayOfWritePointers(), 2, 128); };
+    midi.handleMessage(juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100), true, false);
+    for (int i = 0; i < 12; ++i) run();
+    REQUIRE(audio.recorder().sessionPhase(0) == 2);
+    // the order the app uses: end the take, then queue the launch on the same quantisation
+    audio.recorder().requestSessionStop(0, false);
+    engine::launchClip(*audio.latestGraph(), audio.transport(), 0, 1, plan.quant);
+    for (int i = 0; i < 4; ++i) run();
+    CHECK((*audio.controls())[0].playingSlot.load() == 1);
+    CHECK((*audio.controls())[0].queuedSlot.load() == engine::TrackControls::kNothingQueued);
+    // 12 blocks in, the next boundary is 5 * 0.015625: the take ends there and the clip starts there, not one later
+    CHECK_NEAR((*audio.controls())[0].launchBeat.load(), 0.078125, 0.0001);
+    REQUIRE(finished(audio.recorder()));
+}
+
+TEST_CASE("Session: appending a scene gives every track a free slot and undoes cleanly")
+{
+    SessionFixture fixture; auto& song = fixture.song;
+    const size_t scenes = song.scenes.size(), slots = song.tracks[0].slots.size();
+    model::EditHistory history;
+    history.perform(song, model::appendScene(song));
+    REQUIRE(song.scenes.size() == scenes + 1);
+    for (const auto& track : song.tracks) CHECK(track.slots.size() == scenes + 1);
+    REQUIRE(history.undo(song));
+    CHECK(song.scenes.size() == scenes); CHECK(song.tracks[0].slots.size() == slots);
+}

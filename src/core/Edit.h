@@ -232,6 +232,7 @@ EditCommand appendTakeLanes(const Song& song, int track, std::vector<TakeLane> l
 EditCommand recordArrangementOverdub(const Song& song, int track, Clip take);
 EditCommand recordArrangementPasses(const Song& song, int track, std::vector<Clip> passes);
 EditCommand setSessionClip(const Song& song, int track, int scene, Clip clip);
+EditCommand appendScene(const Song& song); // the New button of a control surface
 EditCommand insertDevice(int track, Device device, int position = -1);
 // Browser insertion policy: MIDI effects -> one instrument -> audio effects. A new instrument replaces
 // the existing instrument(s) in one undo step; imported unsupported chains are left alone until edited.

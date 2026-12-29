@@ -32,6 +32,14 @@ struct ControlTarget
         Tempo,
         SessionClip,
         Dj,
+        // Actions for a remote control surface (saved by name; keep new ones at the end)
+        TransportRecord, // button: the Arrangement record button
+        SessionRecord,   // button: Session recording into the selected scene
+        SceneLaunch,     // button: index = scene
+        SceneRecord,     // button: index = scene; records the armed tracks into it, or stops
+        StopAllClips,    // button
+        NewClipRecord,   // button: records a new clip into the first scene free on every armed track, or stops
+        SlotLaunch,      // button: track + index = scene, by position: the clip there, else record (armed) or stop
     };
     Kind kind = Kind::TrackVolume;
     int track = 0;  // ControlBank index (tracks..., returns..., main)
@@ -148,6 +156,14 @@ struct Mapping
 
     bool operator==(const Mapping&) const = default;
 };
+
+// MIDI channel 16 is the remote control surface (a phone app). Its mappings live in the global
+// Mappings.json, so they apply to every set, and go by track position instead of following one set's tracks.
+inline bool isSurfaceMapping(const Mapping& m)
+{
+    return m.channel == 16 && m.keyCode == 0 && m.target.kind != ControlTarget::Kind::Dj
+           && m.target.kind != ControlTarget::Kind::SessionClip;
+}
 
 // A control moved: either an absolute 0..1 value or a relative step in "ticks" (±1 == one
 // encoder click), or a button press (value 1).
