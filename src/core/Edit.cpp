@@ -1481,6 +1481,17 @@ EditCommand setSessionClip(const Song& song, int track, int scene, Clip clip)
     return c;
 }
 
+EditCommand moveSessionClip(const Song& song, ClipLocation from, int toTrack, int toScene, bool copy)
+{
+    Clip clip = *findClip(song, from);
+    markAsCopy(clip, song, from.track);
+    clip.cloneOfSessionSlot = from.scene;
+    std::vector<EditCommand> parts;
+    parts.push_back(setSessionClip(song, toTrack, toScene, std::move(clip)));
+    if (! copy) parts.push_back(deleteClip(song, from));
+    return compose(copy ? "Copy Clip" : "Move Clip", std::move(parts));
+}
+
 EditCommand setAutomation(const Song& song, int track, AutomationEnvelope envelope)
 {
     EditCommand c;

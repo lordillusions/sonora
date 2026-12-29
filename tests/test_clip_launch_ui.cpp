@@ -63,6 +63,33 @@ struct ClipMapUi
 };
 }
 
+TEST_CASE("session view: dragging a clip by its body moves it to another scene, Cmd/Ctrl copies, undo restores")
+{
+    ClipMapUi rig;
+    model::EditHistory history;
+    rig.ctx.applyEdit = [&](model::EditCommand command) { history.perform(rig.song, std::move(command)); };
+    ui::SessionView* session = nullptr;
+    for (const auto& child : rig.root->children())
+        if (auto* view = dynamic_cast<ui::SessionView*>(child.get())) session = view;
+    REQUIRE(session);
+    const auto& m = rig.ctx.theme.metrics;
+    const auto origin = session->boundsInRoot();
+    const auto drag = [&](int from, int to, bool command) {
+        ui::MouseEvent e;
+        e.x = origin.x + 40;
+        e.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * ((float) from + 0.5f);
+        rig.root->dispatchMouseDown(e);
+        e.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * ((float) to + 0.5f); e.cmd = command;
+        rig.root->dispatchMouseDrag(e); rig.root->dispatchMouseUp(e);
+    };
+    const auto has = [&](int scene) { return rig.song.tracks[0].slots[(size_t) scene].clip.has_value(); };
+    REQUIRE(has(1)); REQUIRE(! has(0));
+    drag(1, 0, false); CHECK(has(0)); CHECK(! has(1));
+    drag(0, 1, true); CHECK(has(0)); CHECK(has(1));
+    history.undo(rig.song); history.undo(rig.song);
+    CHECK(! has(0)); CHECK(has(1));
+}
+
 TEST_CASE("clip mapping UI: real MIDI map click learns a painted Session slot without launching it")
 {
     ClipMapUi rig;

@@ -232,6 +232,9 @@ EditCommand appendTakeLanes(const Song& song, int track, std::vector<TakeLane> l
 EditCommand recordArrangementOverdub(const Song& song, int track, Clip take);
 EditCommand recordArrangementPasses(const Song& song, int track, std::vector<Clip> passes);
 EditCommand setSessionClip(const Song& song, int track, int scene, Clip clip);
+// A Session clip dragged to another slot (of a track of the same kind), replacing what that slot holds.
+// `copy` keeps the source clip.
+EditCommand moveSessionClip(const Song& song, ClipLocation from, int toTrack, int toScene, bool copy);
 EditCommand insertDevice(int track, Device device, int position = -1);
 // Browser insertion policy: MIDI effects -> one instrument -> audio effects. A new instrument replaces
 // the existing instrument(s) in one undo step; imported unsupported chains are left alone until edited.
