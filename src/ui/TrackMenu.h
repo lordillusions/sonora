@@ -39,6 +39,12 @@ void showControlContextMenu(Widget&, UiContext&, std::function<void()> reset = {
 void showTrackContextMenu(UiContext& ctx);
 void showSessionSlotContextMenu(UiContext&, int track, int scene);
 void showClipContextMenu(UiContext&, model::ClipLocation);
+std::vector<MenuAction> sessionSlotContextActions(UiContext&, int track, int scene); // an empty Session slot
+// The Session clip clipboard, shared by the context menus and Cmd/Ctrl+X, C, V. Each returns whether it did anything.
+bool copySessionSlotClip(UiContext&, model::ClipLocation);
+bool cutSessionSlotClip(UiContext&, model::ClipLocation);
+bool canPasteSessionSlotClip(const UiContext&, int track, int scene);
+bool pasteSessionSlotClip(UiContext&, int track, int scene);
 // Adds the 14x5 palette grid the track menu uses (`selected` ticked, -1 for none) as a custom item of `menu`.
 void addColorGrid(juce::PopupMenu& menu, int selected, float zoom, std::function<void(int)> pick, const char* title);
 

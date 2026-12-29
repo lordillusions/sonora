@@ -927,6 +927,8 @@ struct UiContext
     };
     AutomationSelection automationSelection;
     model::EnvelopeClip automationClipboard;
+    // The Session clip last cut or copied (belongs to the open set).
+    std::optional<model::Clip> clipClipboard;
     // Re-enables one overridden control (its lane takes it back), as the control's context menu does in the reference.
     std::function<void(int track, int overrideKey)> reEnableControl;
     std::function<void(int track, int deviceSlot)> reEnableDevice; // UI-118: a device switched back on takes its lanes back

@@ -928,6 +928,7 @@ void SessionView::mouseUp(const MouseEvent& e)
             if (after && (size_t) scene < after->slots.size() && after->slots[(size_t) scene].clip)
             {
                 x.selectTrack(track, false, false);
+                x.sessionTrackSelection = false; // Cmd/Ctrl held at the press had selected tracks: the clip is what is selected now
                 x.selectedSessionScene = x.selectedClipScene = scene;
                 x.selectedClipTrack = track; x.selectedClipUid = after->slots[(size_t) scene].clip->uid; x.selectedTakeLane = -1;
             }
@@ -1226,7 +1227,21 @@ bool SessionView::keyPressed(const KeyEvent& key)
         { x.applyEdit(model::setTrackFolded(*x.song, x.selectedTrack, ! track->folded)); layout(); repaint(); }
         return true;
     }
+    // Cmd/Ctrl+V goes to the highlighted slot, which may be empty; X and C take the selected clip.
+    const bool clipKey = key.cmd && ! key.alt && ! key.shift;
+    if (clipKey && (key.textChar == 'v' || key.textChar == 'V' || key.keyCode == 'V') && ! x.sessionTrackSelection)
+    {
+        if (! pasteSessionSlotClip(x, x.selectedTrack, x.selectedSessionScene)) return false;
+        repaint(); return true;
+    }
     if (! x.applyEdit || x.selectedClipScene < 0 || ! x.selectedClip()) return false;
+    if (clipKey && (key.textChar == 'c' || key.textChar == 'C' || key.keyCode == 'C'))
+        return copySessionSlotClip(x, x.selectedClipLocation());
+    if (clipKey && (key.textChar == 'x' || key.textChar == 'X' || key.keyCode == 'X'))
+    {
+        if (! cutSessionSlotClip(x, x.selectedClipLocation())) return false;
+        repaint(); return true;
+    }
     if (! key.cmd && ! key.alt && ! key.ctrl && ! key.shift && (key.keyCode == juce::KeyPress::deleteKey || key.keyCode == juce::KeyPress::backspaceKey))
     {
         x.applyEdit(model::deleteClip(*x.song, x.selectedClipLocation()));
