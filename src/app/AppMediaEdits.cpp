@@ -516,6 +516,7 @@ void AppController::captureAudio()
         const double at = inSession ? 0.0 : playing && played >= 0 ? played : std::floor(now / beatsPerBar) * beatsPerBar;
         auto clip = renderedClip(*song_, file, rate, passage.getNumSamples(), song_->tracks[(size_t) track].colorIndex, at);
         clip.name = song_->tracks[(size_t) track].name + " Capture";
+        if (inSession) clip.launchMode = ui_.defaultLaunchMode;
         if (inSession) applyEdit(model::setSessionClip(*song_, track, scene, std::move(clip)));
         else applyEdit(model::insertClip(track, std::move(clip), "Capture Audio"));
         ++created;

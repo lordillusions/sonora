@@ -123,6 +123,7 @@ SampleDropPlan placeSamples(const model::Song& song, const std::vector<DroppedSa
         auto clip = makeSampleClip(scratch, *readable[i], scratch.tracks[(size_t) track].colorIndex, target.scene >= 0 ? 0.0 : beat);
         if (target.scene >= 0)
         {
+            clip.launchMode = target.launchMode;
             run(model::setSessionClip(scratch, track, scene, std::move(clip)));
             if (! target.oneTrackPerFile) ++scene;
         }

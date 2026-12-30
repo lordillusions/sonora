@@ -171,7 +171,7 @@ TEST_CASE("MIDI import: an audio target or empty space gets a new MIDI track; Se
         REQUIRE(copy.tracks[(size_t) audio + 1].arrangementClips.size() == 1);
     }
 
-    auto plan = io::placeMidiFiles(song, {a, a}, {-1, 0.0, 1, false}); // Session: slots 1 and 2 (a scene is added)
+    auto plan = io::placeMidiFiles(song, {a, a}, {-1, 0.0, 1, false, 2}); // Session: slots 1 and 2 (a scene is added)
     REQUIRE(plan.command.apply != nullptr);
     CHECK(plan.command.structureChanged);
     plan.command.apply(song);
@@ -183,6 +183,7 @@ TEST_CASE("MIDI import: an audio target or empty space gets a new MIDI track; Se
     REQUIRE(created.slots[1].clip.has_value());
     REQUIRE(created.slots[2].clip.has_value());
     CHECK(created.slots[1].clip->notes.size() == 2);
+    CHECK(created.slots[1].clip->launchMode == 2); // the Default Launch Mode
 
     const auto saved = folder.getChildFile("Saved.als");
     REQUIRE(io::saveAls(song, saved).ok);

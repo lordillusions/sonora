@@ -1030,6 +1030,7 @@ void SessionView::mouseDown(const MouseEvent& e)
                     if (model::makeEmptyMidiClip(*x.song, 0, 4, fresh))
                     {
                         fresh.colorIndex = track->colorIndex;
+                        fresh.launchMode = x.defaultLaunchMode;
                         auto command = model::setSessionClip(*x.song, col, scene, std::move(fresh));
                         command.label = "Insert Session MIDI Clip";
                         x.applyEdit(std::move(command));

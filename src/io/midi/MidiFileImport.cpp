@@ -236,6 +236,7 @@ MidiDropPlan placeMidiFiles(const model::Song& song, const std::vector<ImportedM
         clip.loop.enabled = true;
         if (target.scene >= 0)
         {
+            clip.launchMode = target.launchMode;
             run(model::setSessionClip(scratch, track, scene, std::move(clip)));
             if (! target.oneTrackPerFile) ++scene;
         }

@@ -1022,6 +1022,7 @@ void MainWindow::menuItemSelected(int itemId, int)
                         if (ui.selectedSessionScene < 0 || (size_t) ui.selectedSessionScene >= ui.song->scenes.size()) break;
                         const auto* track = ui.trackAt(ui.selectedTrack);
                         if ((size_t) ui.selectedSessionScene < track->slots.size() && track->slots[(size_t) ui.selectedSessionScene].clip) break;
+                        fresh.launchMode = ui.defaultLaunchMode;
                         ui.applyEdit(model::setSessionClip(*ui.song, ui.selectedTrack, ui.selectedSessionScene, std::move(fresh)));
                     }
                     else ui.applyEdit(model::insertClip(ui.selectedTrack, fresh, "Insert MIDI Clip"));
