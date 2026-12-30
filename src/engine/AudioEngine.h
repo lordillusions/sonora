@@ -202,6 +202,7 @@ public:
     std::function<void(const std::string& track, const std::string& device, float inMagnitude, float outMagnitude)> onBadAudio;
 
 private:
+    void clearSessionClips(); // offline render: no track keeps a clip active
     // loadSong with what reloadSongKeepingPlugins hands over: `reuse` carries the take callbacks; `prepared` are carried-over
     // devices already prepared at the current rate and block size. Same set: queued sample loads stay wanted.
     void preloadNewPlugins(const model::Song& song, const KeepRunning& keep); // ENG-18

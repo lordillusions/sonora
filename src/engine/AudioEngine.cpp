@@ -816,11 +816,10 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
     {
         if (! c.arrangementOn.load(std::memory_order_relaxed))
             c.generatorPlayback.store(false, std::memory_order_relaxed);
-        // Stopping the transport stops every session clip (the arrangement stays overridden until
-        // "Back to Arrangement", like in Live).
+        // Like in Live, a stopped transport keeps each track's clip active: Play starts it again from its beginning
+        // (Stop Clips is what deactivates it). The arrangement stays overridden until "Back to Arrangement".
         node.sessionElapsed = 0;
         c.sessionElapsed.store(0, std::memory_order_relaxed);
-        c.playingSlot.store(TrackControls::kNoSlot, std::memory_order_relaxed);
         const int queued = c.queuedSlot.load(std::memory_order_acquire);
         if (queued >= 0)
             c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_relaxed);
@@ -837,6 +836,7 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
     if (! bs.playing && (queued == TrackControls::kQueuedStop || queued == TrackControls::kQueuedArrangement))
     {
         c.generatorPlayback.store(queued == TrackControls::kQueuedArrangement, std::memory_order_relaxed);
+        c.playingSlot.store(TrackControls::kNoSlot, std::memory_order_relaxed); // no boundary to wait for while stopped
         c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_release);
     }
     trackHost.trackPlayback = c.generatorPlayback.load(std::memory_order_relaxed);
@@ -1836,7 +1836,19 @@ bool AudioEngine::beginOffline()
     std::array<float, 16> l{}, r{};
     float* out[2] = {l.data(), r.data()};
     renderBlock(out, 2, (int) l.size());
+    clearSessionClips(); // clips left active by the last Stop are not part of a render
     return true;
+}
+
+void AudioEngine::clearSessionClips()
+{
+    if (current_ == nullptr) return;
+    for (size_t i = 0; i < current_->controls->size(); ++i)
+    {
+        auto& c = (*current_->controls)[i];
+        c.playingSlot.store(TrackControls::kNoSlot, std::memory_order_relaxed);
+        c.queuedSlot.store(TrackControls::kNothingQueued, std::memory_order_release);
+    }
 }
 
 void AudioEngine::endOffline()
@@ -1845,6 +1857,7 @@ void AudioEngine::endOffline()
         return;
     offlineStemSlot_ = nullptr;
     offlineStemBuffers_.clear();
+    clearSessionClips(); // nor do the rendered ones stay active afterwards
     transport_.stopNow();
     transport_.seekNow(offlineSaved_.position);
     transport_.setTempo(offlineSaved_.tempo);

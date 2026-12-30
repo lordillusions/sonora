@@ -57,6 +57,64 @@ std::vector<int> noteVelocities(const juce::MidiBuffer& buffer)
 }
 }
 
+TEST_CASE("session: Stop keeps clips active, Play restarts them and a stop while stopped deactivates")
+{
+    MappingRig rig;
+    auto& engine = rig.audio;
+    auto& transport = engine.transport();
+    const auto& track = (*engine.controls())[0];
+    engine::launchClip(*engine.latestGraph(), transport, 0, 1, 0);
+    rig.run();
+    rig.run();
+    CHECK(track.playingSlot.load() == 1);
+    CHECK(track.sessionElapsed.load() > 0);
+
+    transport.stop();
+    rig.run();
+    CHECK(! transport.isPlaying());
+    CHECK(track.playingSlot.load() == 1);
+    CHECK_NEAR(track.sessionElapsed.load(), 0, 0);
+    rig.run(); // the clip does not advance while stopped
+    CHECK_NEAR(track.sessionElapsed.load(), 0, 0);
+
+    transport.play();
+    rig.run(128);
+    CHECK(track.playingSlot.load() == 1);
+    CHECK_NEAR(track.sessionElapsed.load(), 128 * transport.tempo() / 60 / engine.sampleRate(), 1e-9);
+
+    transport.stop();
+    rig.run();
+    engine::stopAllClips(*engine.latestGraph(), transport, 4);
+    rig.run();
+    CHECK(! transport.isPlaying());
+    CHECK(track.playingSlot.load() == engine::TrackControls::kNoSlot);
+}
+
+TEST_CASE("session: after Stop a Toggle clip starts again, and an offline render starts and ends with no clip active")
+{
+    MappingRig rig;
+    auto& engine = rig.audio;
+    auto& transport = engine.transport();
+    auto& clip = *rig.song.tracks[0].slots[1].clip;
+    clip.launchMode = 2;
+    const auto& track = (*engine.controls())[0];
+    const auto press = [&] { engine::launchClipWithMode(*engine.latestGraph(), transport, clip, 0, 1, 0, 1); rig.run(); };
+    press();
+    CHECK(track.playingSlot.load() == 1);
+    transport.stop();
+    rig.run();
+    press();
+    CHECK(transport.isPlaying());
+    CHECK(track.playingSlot.load() == 1);
+
+    transport.stop();
+    rig.run();
+    CHECK(engine.beginOffline());
+    CHECK(track.playingSlot.load() == engine::TrackControls::kNoSlot);
+    engine.endOffline();
+    CHECK(track.playingSlot.load() == engine::TrackControls::kNoSlot);
+}
+
 TEST_CASE("clip mappings: note velocity, both release encodings and MIDI learn respect launch modes")
 {
     for (int mode = 0; mode < 4; ++mode)
