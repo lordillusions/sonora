@@ -167,6 +167,23 @@ TEST_CASE("router: volume uses the fader curve, pan/send/buttons/transport work"
     CHECK(rig.engine.transport().isPlaying());
 }
 
+TEST_CASE("midi transport: Stop stops first and returns to the start when pressed again")
+{
+    engine::Transport transport;
+    transport.play();
+    transport.seekNow(8.0);
+    transport.beginBlock();
+    const ControlTarget stop{Kind::TransportStop, 0, 0, 0, {}};
+    const ControlChange press{1.0f, false, 0, true};
+    engine::applyControl(stop, press, nullptr, transport);
+    transport.beginBlock();
+    CHECK(! transport.isPlaying());
+    CHECK_NEAR(transport.positionBeats(), 8.0, 1e-9);
+    engine::applyControl(stop, press, nullptr, transport);
+    transport.beginBlock();
+    CHECK_NEAR(transport.positionBeats(), 0.0, 1e-9);
+}
+
 TEST_CASE("midi manager: learn, roles and routing of simulated input")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;

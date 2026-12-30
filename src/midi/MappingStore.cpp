@@ -25,6 +25,7 @@ void rebindTrackMappings(const std::vector<model::TrackId>& before, const std::v
     for (auto& mapping : mappings)
     {
         auto& t = mapping.target;
+        if (isSurfaceMapping(mapping)) continue; // the control surface goes by position
         if (t.kind == ControlTarget::Kind::Dj || t.kind == ControlTarget::Kind::TransportPlay || t.kind == ControlTarget::Kind::TransportStop
             || t.kind == ControlTarget::Kind::TransportToggle || t.kind == ControlTarget::Kind::Tempo) continue;
         if (! t.trackBound && t.track >= 0 && (size_t) t.track < before.size()) { t.boundTrackId = before[(size_t) t.track]; t.trackBound = true; }
@@ -48,6 +49,7 @@ void rebindDeviceMappings(const DeviceOrder& before, const DeviceOrder& after, s
     for (auto& mapping : mappings)
     {
         auto& target = mapping.target;
+        if (isSurfaceMapping(mapping)) continue;
         if (target.kind != ControlTarget::Kind::DeviceParameter && target.kind != ControlTarget::Kind::DeviceOn) continue;
         if (target.track < 0 || (size_t) target.track >= before.size() || (size_t) target.track >= after.size()) continue;
         const auto& old = before[(size_t) target.track]; const auto& now = after[(size_t) target.track];
@@ -64,7 +66,8 @@ namespace
 {
 const char* kindNames[] = {"TrackVolume", "TrackPan",  "TrackSend",       "TrackActivator",  "TrackSolo",
                            "TrackArm",    "DeviceParameter", "DeviceOn", "TransportPlay",   "TransportStop",
-                           "TransportToggle", "Tempo", "SessionClip", "Dj"};
+                           "TransportToggle", "Tempo", "SessionClip", "Dj",
+                           "TransportRecord", "SessionRecord", "SceneLaunch", "SceneRecord", "StopAllClips", "NewClipRecord", "SlotLaunch"};
 constexpr int kNumKinds = (int) (sizeof(kindNames) / sizeof(kindNames[0]));
 
 int kindFromName(const juce::String& n)

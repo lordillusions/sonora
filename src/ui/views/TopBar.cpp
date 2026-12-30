@@ -89,6 +89,7 @@ TopBar::TopBar()
     };
 
     record_ = add<IconButton>(IconButton::Icon::Record);
+    record_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::TransportRecord, 0, 0, 0, {}};
     record_->isOn = [this] {
         if (ctx().transport && ctx().transport->isCountingIn())
         {
@@ -180,6 +181,7 @@ TopBar::TopBar()
     };
     sessionRecord_ = add<IconButton>(IconButton::Icon::SessionRecord);
     sessionRecord_->isOn = [this] { return (ctx().recording || ctx().recordingRequested) && ctx().recordingIsSession; };
+    sessionRecord_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::SessionRecord, 0, 0, 0, {}};
     sessionRecord_->onClick = [this] { if (ctx().toggleSessionRecording) ctx().toggleSessionRecording(); repaint(); };
     drawMode_ = add<IconButton>(IconButton::Icon::Draw);
     drawMode_->isOn = [this] { return ctx().drawMode; };

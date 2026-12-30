@@ -110,6 +110,13 @@ std::optional<float> readControl(const midi::ControlTarget& t, const EngineGraph
         case Kind::TransportStop: return transport.isPlaying() ? 0.0f : 1.0f;
         case Kind::Tempo: return (float) ((transport.tempo() - kTempoMin) / kTempoRange);
         case Kind::Dj:
+        case Kind::TransportRecord:
+        case Kind::SessionRecord:
+        case Kind::SceneLaunch:
+        case Kind::SceneRecord:
+        case Kind::StopAllClips:
+        case Kind::NewClipRecord:
+        case Kind::SlotLaunch:
         case Kind::SessionClip: return std::nullopt; // model resolution is message-thread only
     }
     return std::nullopt;
@@ -194,6 +201,9 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
         case Kind::TransportStop:
             if (change.value < 0.5f && ! change.trigger)
                 return false;
+            // Live: the first press stops, a press while stopped returns to the start.
+            if (! transport.isPlaying() && ! transport.isCountingIn())
+                transport.setPosition(0.0);
             transport.stop();
             return true;
         case Kind::TransportToggle:
@@ -205,6 +215,13 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
             transport.setTempo(kTempoMin + resolve(change, (float) ((transport.tempo() - kTempoMin) / kTempoRange)) * kTempoRange);
             return true;
         case Kind::Dj:
+        case Kind::TransportRecord:
+        case Kind::SessionRecord:
+        case Kind::SceneLaunch:
+        case Kind::SceneRecord:
+        case Kind::StopAllClips:
+        case Kind::NewClipRecord:
+        case Kind::SlotLaunch:
         case Kind::SessionClip: return false;
     }
     return false;

@@ -228,8 +228,9 @@ AppController::AppController() : engine_(host_, midi_)
         return song_ ? engine::clipQuantisationBeats(clip, song_->globalQuantisation, song_->timeSigNumerator, song_->timeSigDenominator) : 0.0;
     };
     ui_.launchClip = [this, launchQuant, sessionClip, clipQuant](int t, int s) {
+        // As in Live: launching over a recording track ends its take and launches
         if (ui_.recording && engine_.recorder().sessionScene(t) >= 0)
-        { ui_.statusText = "Finish Session recording before launching another clip on this track"; return; }
+            engine_.recorder().requestSessionStop(t, engine_.recorder().sessionScene(t) == s);
         auto* g = engine_.latestGraph();
         if (g == nullptr)
             return;
@@ -250,8 +251,10 @@ AppController::AppController() : engine_(host_, midi_)
             engine::stopTrack(*g, engine_.transport(), t, launchQuant());
     };
     ui_.launchScene = [this, launchQuant](int s) {
-        if (ui_.recording && engine_.recorder().sessionRecording())
-        { ui_.statusText = "Finish Session recording before launching another scene"; return; }
+        if (ui_.recording && engine_.recorder().sessionRecording() && song_) // as in Live
+            for (int t = 0; t < (int) song_->tracks.size(); ++t)
+                if (const int taking = engine_.recorder().sessionScene(t); taking >= 0)
+                    engine_.recorder().requestSessionStop(t, taking == s);
         if (auto* g = engine_.latestGraph(); g != nullptr && song_)
             engine::launchScene(*g, engine_.transport(), *song_, s, launchQuant());
     };
@@ -525,6 +528,11 @@ AppController::AppController() : engine_(host_, midi_)
             }
             return;
         }
+        if (t.kind >= midi::ControlTarget::Kind::TransportRecord)
+        {
+            if (change.trigger || (! change.relative && change.value >= 0.5f)) surfaceAction(t); // presses only
+            return;
+        }
         if (t.kind == midi::ControlTarget::Kind::SessionClip)
         {
             if (song_ && engine::applySessionClipControl(t, change, *song_, engine_.latestGraph(), engine_.transport(), &engine_.recorder()))
@@ -541,7 +549,19 @@ AppController::AppController() : engine_(host_, midi_)
             lastOverrideNotice_ = t;
             ui_.statusText = "A MIDI control moved an automated parameter: its lane lets go until Re-Enable Automation (the arrow in the top bar)";
         }
-        if (t.kind == midi::ControlTarget::Kind::TrackArm) { inputPermissionDenied_ = false; ensureAudioInputs(false, core::AccessRequest::UserAction); }
+        if (t.kind == midi::ControlTarget::Kind::TrackArm)
+        {
+            // As in Live: arming a track from a controller selects it and disarms the others (exclusive arm);
+            // a track still recording keeps its arm.
+            if (const auto controls = engine_.controls(); controls && t.track >= 0 && (size_t) t.track < controls->size()
+                && (*controls)[(size_t) t.track].armed.load())
+            {
+                for (size_t i = 0; i < controls->size(); ++i)
+                    if ((int) i != t.track && ! engine_.recorder().capturesTrack((int) i)) (*controls)[i].armed.store(false);
+                if (song_ && (size_t) t.track < song_->tracks.size()) ui_.selectTrack(t.track, false, false);
+            }
+            inputPermissionDenied_ = false; ensureAudioInputs(false, core::AccessRequest::UserAction);
+        }
     };
     midi_.onControl = ui_.mappedControl;
     midi_.onMappingsChanged = [this] {
@@ -2328,6 +2348,84 @@ void AppController::toggleRecording()
     ensureAudioInputs(true);
 }
 
+// Record and scene buttons of a MIDI control surface
+void AppController::surfaceAction(const midi::ControlTarget& t)
+{
+    using Kind = midi::ControlTarget::Kind;
+    if (! song_) return;
+    const bool sceneExists = t.index >= 0 && (size_t) t.index < song_->scenes.size();
+    switch (t.kind)
+    {
+        case Kind::TransportRecord: toggleRecording(); break;
+        case Kind::SessionRecord: toggleSessionRecording(); break;
+        case Kind::StopAllClips: if (ui_.stopAllClips) ui_.stopAllClips(); break;
+        case Kind::SceneLaunch:
+            if (sceneExists && ui_.launchScene)
+            {
+                ui_.launchScene(t.index);
+                // Live's "Select Next Scene on Launch"
+                ui_.selectedSessionScene = (size_t) t.index + 1 < song_->scenes.size() ? t.index + 1 : t.index;
+            }
+            break;
+        case Kind::SlotLaunch: // as a slot key in the Session view
+        {
+            if (t.track < 0 || (size_t) t.track >= song_->tracks.size() || ! sceneExists || ! engine_.controls()) break;
+            const auto& track = song_->tracks[(size_t) t.track];
+            if (track.kind == model::TrackKind::Group) break;
+            ui_.selectedSessionScene = t.index;
+            const bool recordingHere = ui_.recording && engine_.recorder().sessionScene(t.track) == t.index;
+            const bool hasClip = (size_t) t.index < track.slots.size() && track.slots[(size_t) t.index].clip;
+            // Live: the launch button of a recording clip ends that take only, and it goes on playing as a loop
+            if (recordingHere) { if (ui_.recordSessionClip) ui_.recordSessionClip(t.track, t.index); }
+            else if (hasClip) { if (ui_.launchClip) ui_.launchClip(t.track, t.index); }
+            else if ((*engine_.controls())[(size_t) t.track].armed.load())
+            { if (ui_.recordSessionClip) ui_.recordSessionClip(t.track, t.index); }
+            else if (ui_.stopTrack) ui_.stopTrack(t.track); // an empty slot of an unarmed track is a clip stop
+            break;
+        }
+        case Kind::NewClipRecord:
+        {
+            // Live's New button: stop the clips of the armed tracks and select a scene they can all record into,
+            // creating one if needed. It does not record.
+            if (! engine_.controls() || editingDevices_ || syncingModel_ || ui_.recordingRequested) break;
+            std::vector<int> armed;
+            for (size_t i = 0; i < song_->tracks.size() && i < engine_.controls()->size(); ++i)
+                if ((*engine_.controls())[i].armed.load()) armed.push_back((int) i);
+            if (armed.empty()) { ui_.statusText = "Arm a track to record a new clip"; break; }
+            int scene = 0;
+            for (; (size_t) scene < song_->scenes.size(); ++scene)
+                if (std::none_of(armed.begin(), armed.end(), [&](int track) {
+                        const auto& slots = song_->tracks[(size_t) track].slots;
+                        return ((size_t) scene < slots.size() && slots[(size_t) scene].clip)
+                               || (ui_.recording && engine_.recorder().sessionScene(track) == scene); }))
+                    break;
+            for (const int track : armed) if (ui_.stopTrack) ui_.stopTrack(track);
+            if ((size_t) scene >= song_->scenes.size())
+            {
+                applyEdit(model::appendScene(*song_));
+                if (ui_.modelChanged) ui_.modelChanged();
+            }
+            ui_.selectedSessionScene = scene;
+            ui_.statusText = "New clip goes to scene " + std::to_string(scene + 1);
+            break;
+        }
+        case Kind::SceneRecord:
+        {
+            if (ui_.recording || ui_.recordingRequested) { toggleRecording(); break; }
+            if (! engine_.controls() || editingDevices_ || syncingModel_ || ! sceneExists) break;
+            ui_.selectedSessionScene = t.index;
+            forceSessionRecording_ = ui_.recordingIsSession = true;
+            requestedRecordingTrack_ = -1;
+            requestedRecordingScene_ = t.index;
+            ensureAudioInputs(true);
+            if (! ui_.recording && ! ui_.recordingRequested) forceSessionRecording_ = false;
+            break;
+        }
+        default: break;
+    }
+    if (ui_.requestRepaint) ui_.requestRepaint();
+}
+
 void AppController::beginRecording()
 {
     if (! song_ || (ui_.recording && (! engine_.recorder().sessionRecording() || requestedRecordingTrack_ < 0)) || editingDevices_ || syncingModel_) return;
@@ -3199,7 +3297,7 @@ void AppController::saveMappings()
     for (const auto& m : midi_.mappings())
     {
         const auto k = m.target.kind;
-        const bool isGlobal = k == midi::ControlTarget::Kind::Dj || k == midi::ControlTarget::Kind::TransportPlay || k == midi::ControlTarget::Kind::TransportStop
+        const bool isGlobal = midi::isSurfaceMapping(m) || k >= midi::ControlTarget::Kind::TransportRecord || k == midi::ControlTarget::Kind::Dj || k == midi::ControlTarget::Kind::TransportPlay || k == midi::ControlTarget::Kind::TransportStop
                               || k == midi::ControlTarget::Kind::TransportToggle || k == midi::ControlTarget::Kind::Tempo;
         (isGlobal ? global : perSet).push_back(m);
     }

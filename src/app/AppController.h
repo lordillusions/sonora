@@ -430,6 +430,7 @@ private:
     int documentGeneration_ = 0; // rejects sample drops after another set was opened
     void toggleRecording();
     void beginRecording();
+    void surfaceAction(const midi::ControlTarget&); // a press from a control surface
     // `request` says who wants the inputs (COM-15): only a person's action may show the microphone explanation.
     void ensureAudioInputs(bool record = false, core::AccessRequest request = core::AccessRequest::Automatic);
     int requiredInputChannels(bool record) const;
