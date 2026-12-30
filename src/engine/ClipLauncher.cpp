@@ -103,7 +103,8 @@ void launchClipWithMode(EngineGraph& g, Transport& transport, const model::Clip&
     if (clip.launchMode == 2 && sessionNode(g, track) != nullptr)
     {
         const auto state = slotState(g, track, scene);
-        if (state == SlotState::Playing || state == SlotState::Queued)
+        // With the transport stopped an active clip is silent: the press starts it rather than toggling it off.
+        if (state == SlotState::Queued || (state == SlotState::Playing && transport.isPlaying()))
         {
             stopTrack(g, transport, track, quant);
             return;
