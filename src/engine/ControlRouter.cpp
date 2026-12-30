@@ -201,6 +201,9 @@ bool applyControl(const midi::ControlTarget& t, const midi::ControlChange& chang
         case Kind::TransportStop:
             if (change.value < 0.5f && ! change.trigger)
                 return false;
+            // Live: the first press stops, a press while stopped returns to the start.
+            if (! transport.isPlaying() && ! transport.isCountingIn())
+                transport.setPosition(0.0);
             transport.stop();
             return true;
         case Kind::TransportToggle:
