@@ -665,7 +665,7 @@ void showSessionSlotContextMenu(UiContext& ctx, int track, int scene)
                 || (size_t) scene >= song->scenes.size() || ((size_t) scene < current->slots.size() && current->slots[(size_t) scene].clip)) return;
             model::Clip fresh;
             if (model::makeEmptyMidiClip(*song, 0, song->timeSigNumerator * 4.0 / song->timeSigDenominator, fresh))
-            { fresh.colorIndex = current->colorIndex; ctx.applyEdit(model::setSessionClip(*song, track, scene, std::move(fresh))); }
+            { fresh.colorIndex = current->colorIndex; fresh.launchMode = ctx.defaultLaunchMode; ctx.applyEdit(model::setSessionClip(*song, track, scene, std::move(fresh))); }
         }, target->kind == model::TrackKind::Midi && ! ctx.recording && ! ctx.recordingRequested && static_cast<bool>(ctx.applyEdit), "⇧⌘M"},
         {"Remove Stop Button", {}, false, "⌘E"},
     });

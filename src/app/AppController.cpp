@@ -1119,6 +1119,8 @@ void AppController::wirePreferences()
     ui_.countInBars = settings().getIntValue("countInBars", 0);
     if (ui_.countInBars != 1 && ui_.countInBars != 2 && ui_.countInBars != 4) ui_.countInBars = 0;
     ui_.setCountInBars = [this](int bars) { settings().setValue("countInBars", bars); settings().saveIfNeeded(); };
+    ui_.defaultLaunchMode = juce::jlimit(0, 3, settings().getIntValue("defaultLaunchMode", 0));
+    ui_.setDefaultLaunchMode = [this](int mode) { settings().setValue("defaultLaunchMode", mode); settings().saveIfNeeded(); };
     ui_.clipAutomationPolicy = std::clamp(settings().getIntValue("clipAutomationPolicy", 0), 0, 2); // UI-76
     ui_.setClipAutomationPolicy = [this](int policy) { settings().setValue("clipAutomationPolicy", policy); settings().saveIfNeeded(); };
     ui_.uiZoom = (float) settings().getDoubleValue("uiZoom", 1.0);
@@ -1986,6 +1988,7 @@ void AppController::captureMidi()
         }
         clip.colorIndex = song_->tracks[(size_t) track].colorIndex;
         clip.notes = result->notes;
+        clip.launchMode = ui_.defaultLaunchMode;
         if (inSession)
             applyEdit(model::setSessionClip(*song_, track, scene, std::move(clip)));
         else
@@ -2436,6 +2439,7 @@ void AppController::finishRecording()
                 const auto& slots = song_->tracks[(size_t) take.track].slots;
                 if ((size_t) take.scene < slots.size() && slots[(size_t) take.scene].clip)
                 { result.warning = "Recorded Session slot changed; existing clip was left intact"; continue; }
+                take.clip.launchMode = ui_.defaultLaunchMode;
                 commands.push_back(model::setSessionClip(*song_, take.track, take.scene, std::move(take.clip)));
                 if (take.launchAfterRecording) launches.emplace_back(take.track, take.scene);
             }
@@ -2445,6 +2449,7 @@ void AppController::finishRecording()
         for (auto& [track, clip] : result.clips)
         {
             if (std::any_of(result.passes.begin(), result.passes.end(), [track](const auto& p) { return p.first == track; })) continue;
+            if (recordingScene_ >= 0) clip.launchMode = ui_.defaultLaunchMode;
             if (recordingScene_ >= 0)
                 commands.push_back(model::setSessionClip(*song_, track, recordingScene_, std::move(clip)));
             else if (ui_.arrangementOverdub && clip.kind == model::Clip::Kind::Midi)
@@ -3960,7 +3965,7 @@ void AppController::dropBrowserItem(const ui::BrowserDrag& item, int trackIndex,
         }
         if (exporting_) return;
         auto paths = item.files.empty() ? std::vector<std::string>{item.value} : item.files;
-        const io::SampleDropTarget target{trackIndex, beat, scene, item.oneTrackPerFile};
+        const io::SampleDropTarget target{trackIndex, beat, scene, item.oneTrackPerFile, ui_.defaultLaunchMode};
         const auto alive = alive_;
         const double tempoHint = song_->tempo; // estimateSampleTempo breaks octave ties towards the set's tempo
         ui_.statusText = "Reading " + item.label;
@@ -4114,7 +4119,7 @@ void AppController::dropMidiFiles(const ui::BrowserDrag& item, int trackIndex, d
     }
     if (files.empty()) { ui_.statusText = "Could not read " + firstError; return; }
     syncModelFromEngine();
-    auto plan = io::placeMidiFiles(*song_, files, {trackIndex, beat, scene, item.oneTrackPerFile});
+    auto plan = io::placeMidiFiles(*song_, files, {trackIndex, beat, scene, item.oneTrackPerFile, ui_.defaultLaunchMode});
     if (! plan.command.apply) { ui_.statusText = plan.error; return; }
     const bool structural = plan.command.structureChanged;
     if (! applyEdit(std::move(plan.command)).ok) return;

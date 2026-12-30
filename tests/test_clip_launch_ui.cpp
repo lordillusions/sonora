@@ -63,6 +63,25 @@ struct ClipMapUi
 };
 }
 
+TEST_CASE("session view: a new clip takes the Default Launch Mode")
+{
+    ClipMapUi rig;
+    model::EditHistory history;
+    rig.ctx.applyEdit = [&](model::EditCommand command) { history.perform(rig.song, std::move(command)); };
+    rig.ctx.defaultLaunchMode = 2;
+    ui::SessionView* session = nullptr;
+    for (const auto& child : rig.root->children())
+        if (auto* view = dynamic_cast<ui::SessionView*>(child.get())) session = view;
+    REQUIRE(session);
+    REQUIRE(! rig.song.tracks[0].slots[0].clip.has_value());
+    const auto origin = session->boundsInRoot(); const auto& m = rig.ctx.theme.metrics;
+    ui::MouseEvent e; e.clicks = 2; e.x = origin.x + 40; // beside the launch button
+    e.y = origin.y + m.sessionHeaderHeight + 1 + m.sessionSlotHeight * 0.5f;
+    rig.root->dispatchMouseDown(e); rig.root->dispatchMouseUp(e);
+    REQUIRE(rig.song.tracks[0].slots[0].clip.has_value());
+    CHECK(rig.song.tracks[0].slots[0].clip->launchMode == 2);
+}
+
 TEST_CASE("clip mapping UI: real MIDI map click learns a painted Session slot without launching it")
 {
     ClipMapUi rig;

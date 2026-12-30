@@ -29,6 +29,7 @@ struct SampleDropTarget
     double beat = 0;           // Arrangement start (scene < 0)
     int scene = -1;            // >= 0: Session slot of the first file
     bool oneTrackPerFile = false;
+    int launchMode = 0;        // of the Session clips it creates
 };
 
 struct SampleDropPlan

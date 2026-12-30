@@ -466,7 +466,7 @@ void AppController::dropSpliceSample(const ui::BrowserDrag& item, int track, dou
         const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(juce::File(juce::String::fromUTF8(localPath.c_str()))));
         if (! reader) { ui_.statusText = "Could not read " + label; return; }
         io::DroppedSample sample{localPath, reader->sampleRate, (int64_t) reader->lengthInSamples, bpm, 1.0, semis};
-        io::SampleDropTarget target{track, beat, scene, false};
+        io::SampleDropTarget target{track, beat, scene, false, ui_.defaultLaunchMode};
         auto plan = io::placeSamples(*song_, {sample}, target);
         if (! plan.command.apply) { ui_.statusText = plan.error.empty() ? ("Could not place " + label) : plan.error; return; }
         const bool structural = plan.command.structureChanged;

@@ -298,6 +298,8 @@ struct UiContext
     std::unordered_map<std::string, std::array<int, 2>> pluginPadAssignments; // per-document UI bindings
     int countInBars = 0; // persistent application preference: 0, 1, 2, 4
     std::function<void(int)> setCountInBars;
+    int defaultLaunchMode = 0; // persistent application preference: the Launch Mode of new Session clips (as in Live)
+    std::function<void(int)> setDefaultLaunchMode;
     std::function<int()> audioInputChannelCount;
     std::function<std::vector<std::pair<std::string, std::string>>()> midiInputDevices; // id, display name
     std::function<void(int track, bool armed)> armTrack;

@@ -352,6 +352,9 @@ void PreferencesPanel::paint(SkCanvas& c, const Theme& t)
         std::vector<std::string> quants(std::begin(quantNames), std::end(quantNames));
         choice(c, field("Global Launch Quantization"), "Global Launch Quantization", x.song ? quantNames[std::clamp(x.song->globalQuantisation, 0, 13)] : "1 Bar",
                x.song ? quants : std::vector<std::string>{}, [&x](int i) { if (x.song && x.applyEdit) x.applyEdit(model::setGlobalQuantisation(*x.song, i)); });
+        choice(c, field("Default Launch Mode"), "Default Launch Mode",
+               std::vector<std::string>{"Trigger", "Gate", "Toggle", "Repeat"}[(size_t) std::clamp(x.defaultLaunchMode, 0, 3)],
+               {"Trigger", "Gate", "Toggle", "Repeat"}, [&x](int i) { x.defaultLaunchMode = i; if (x.setDefaultLaunchMode) x.setDefaultLaunchMode(i); });
         section("Browser");
         onOff("Browser File Preview", x.browserPreviewEnabled, [&x] {
             x.browserPreviewEnabled = ! x.browserPreviewEnabled; if (! x.browserPreviewEnabled && x.previewSample) x.previewSample("");
