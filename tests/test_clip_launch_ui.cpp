@@ -124,3 +124,15 @@ TEST_CASE("clip mapping UI: typing and modifiers take priority, focus/view/docum
     REQUIRE(rig.changes.size() == 6); CHECK(rig.changes.back().released);
     CHECK(rig.root->heldLaunchKeys().empty()); CHECK(! rig.ctx.mapSelection);
 }
+
+TEST_CASE("session view: Shift+Cmd+I captures and inserts a scene")
+{
+    ClipMapUi rig;
+    int captures = 0;
+    rig.ctx.captureAndInsertScene = [&] { ++captures; };
+    rig.clickClip(); // with a slot focused, as when working in the Session view
+    ui::KeyEvent key;
+    key.keyCode = 'I'; key.textChar = 'I'; key.cmd = key.shift = true;
+    CHECK(rig.root->dispatchKey(key));
+    CHECK(captures == 1);
+}
