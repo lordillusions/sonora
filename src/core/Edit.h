@@ -219,6 +219,30 @@ struct ReturnInsert
     int pointeeEnd = 0;
 };
 EditCommand insertReturnTrack(const Song& song, ReturnInsert insert);
+// One stretch a Session clip played while the Arrangement was recording, in timeline beats.
+struct SessionSpan
+{
+    int track = -1, clip = -1; // the clip's uid, which stays with it if it changes slot during the take
+    Beats launch = 0.0, from = 0.0, to = 0.0;
+};
+// Writes what the Session view played as Arrangement clips, as Live does; it replaces what those ranges held.
+EditCommand recordSessionPerformance(const Song& song, const std::vector<SessionSpan>& spans);
+// A note an armed track received during the take; `end` is negative while it is held.
+struct TakeNote
+{
+    int track = -1, pitch = 0, velocity = 0;
+    Beats start = 0.0, end = -1.0;
+};
+// What an Arrangement take holds so far, for the lanes to draw while it records: the Session clips as they will be
+// written, and (`input`) what armed tracks are capturing. Not part of the song.
+struct TakePreview
+{
+    int track = -1;
+    bool input = false;
+    Clip clip;
+};
+std::vector<TakePreview> arrangementTakePreview(const Song& song, const std::vector<SessionSpan>& clips,
+                                                const std::vector<SessionSpan>& inputs, const std::vector<TakeNote>& notes);
 EditCommand setTracksHidden(const Song& song, const std::vector<int>& selection, bool hidden);
 EditCommand setTracksDeactivated(const Song& song, const std::vector<int>& selection, bool deactivated);
 // Removes the group track at `groupIndex`; its children move up to its parent (or the top level).

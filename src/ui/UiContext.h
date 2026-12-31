@@ -908,6 +908,8 @@ struct UiContext
     // unlisted plugin parameter): what the lane will hold when the take ends (playing) or when the moved control settles
     // (stopped). The lanes draw these instead of the stored envelope; the app fills and clears them.
     std::map<std::pair<int, int>, model::AutomationEnvelope> automationPreview;
+    // The Arrangement take in progress, which the lanes draw over what it replaces; the app fills and clears it.
+    std::vector<model::TakePreview> recordingPreview;
     // UI-76: what goes with an Arrangement clip that is moved, copied or duplicated (Options > Clip Automation):
     // 0 ask when the clip's time range holds automation, 1 always move it with the clip (the reference's default),
     // 2 never (the reference's Lock Envelopes).

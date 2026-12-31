@@ -75,6 +75,7 @@ PreparedClip prepareClip(const model::Clip& c, std::shared_ptr<SampleSlot> sampl
 PreparedClip prepareSessionClip(const model::Clip& c, std::shared_ptr<SampleSlot> sample)
 {
     auto p = prepareClip(c, std::move(sample));
+    p.uid = c.uid;
     p.currentStart = 0.0;
     p.legato = c.legato;
     // Looping clips play until stopped; others play from the start marker to the clip end.

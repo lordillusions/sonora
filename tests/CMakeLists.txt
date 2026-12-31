@@ -15,6 +15,7 @@ set(SONORA_TEST_SOURCES
     test_missing_media.cpp
     test_engine.cpp
     test_engine_rebuild.cpp
+    test_session_to_arrangement.cpp
     test_parallel_engine.cpp
     test_devices.cpp
     test_simpler_parity.cpp

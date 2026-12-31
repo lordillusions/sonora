@@ -204,6 +204,15 @@ void IconButton::paint(SkCanvas& c, const Theme& t)
             paint::line(c, r.centreX() - h, r.centreY(), r.centreX() - h * 0.1f, r.centreY() + h * 0.8f, fg, 1.5f);
             break;
         }
+        case Icon::BackToArrangement:
+        {
+            const float h = s * 0.55f, x = r.centreX(), y = r.centreY();
+            for (int i = -1; i <= 1; ++i)
+                paint::line(c, x + h * 0.15f, y + h * 0.65f * (float) i, x + h, y + h * 0.65f * (float) i, fg, 1.5f);
+            paint::line(c, x - h, y, x - h * 0.2f, y - h * 0.65f, fg, 1.5f);
+            paint::line(c, x - h, y, x - h * 0.2f, y + h * 0.65f, fg, 1.5f);
+            break;
+        }
         case Icon::Capture:
         {
             SkPaint p;

@@ -27,6 +27,7 @@ void releaseMidiControllers(juce::MidiBuffer&, int sample); // pedal releases + 
 struct PreparedClip
 {
     model::Clip::Kind kind = model::Clip::Kind::Midi;
+    int uid = -1; // Session clips only
     double currentStart = 0, currentEnd = 0;
     model::LoopSettings loop;
     std::vector<model::MidiNote> notes; // sorted by start

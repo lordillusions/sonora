@@ -48,6 +48,9 @@ private:
     IconButton* play_ = nullptr;
     IconButton* stop_ = nullptr;
     IconButton* record_ = nullptr;
+    IconButton* backToArrangement_ = nullptr;
+    bool sessionHolds() const; // a track plays the Session view (or was stopped there) instead of the Arrangement
+    bool lastSessionHolds_ = false;
     IconButton* loop_ = nullptr;
     IconButton* metronome_ = nullptr;
     TextButton* countIn_ = nullptr;

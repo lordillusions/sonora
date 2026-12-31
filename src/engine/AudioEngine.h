@@ -16,6 +16,7 @@
 #include "engine/MasterMonitor.h"
 #include "engine/Metronome.h"
 #include "engine/RecordingManager.h"
+#include "engine/SessionPerformanceLog.h"
 #include "engine/SampleCache.h"
 #include "engine/AudioClipPlayer.h" // SPL-4: AudioPlayState for the synced preview
 #include "engine/ClipPlayers.h"     // SPL-4: PreparedClip
@@ -142,6 +143,7 @@ public:
                        OfflineMasterRoute* route = nullptr);
 
     RecordingManager& recorder() { return recorder_; }
+    SessionPerformanceLog& sessionLog() { return sessionLog_; }
     juce::String enableRecordingInputs(int requiredChannels = 2); // the remembered input first, else the first one
     int inputChannelCount() const;
 
@@ -283,6 +285,7 @@ private:
     AudioCapture audioCapture_;
     VoiceTap voiceTap_;
     RecordingManager recorder_;
+    SessionPerformanceLog sessionLog_;
     struct Preview
     {
         std::shared_ptr<SampleSlot> sample;

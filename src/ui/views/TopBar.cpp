@@ -2,6 +2,7 @@
 #include "ui/Locators.h"
 #include "ui/views/CollabPanel.h"
 
+#include "engine/ClipLauncher.h"
 #include "engine/Transport.h"
 #include "engine/DjMixer.h"
 #include "ui/Controls.h"
@@ -220,6 +221,10 @@ TopBar::TopBar()
     dj_->tooltip = "DJ Mode  /  Two decks, recommendations and Auto Mix";
     dj_->isOn = [this] { return ctx().djVisible; };
     dj_->onClick = [this] { if (ctx().toggleDj) ctx().toggleDj(); };
+    backToArrangement_ = add<IconButton>(IconButton::Icon::BackToArrangement);
+    backToArrangement_->isOn = [this] { return sessionHolds(); };
+    backToArrangement_->isEnabled = [this] { return sessionHolds(); };
+    backToArrangement_->onClick = [this] { if (sessionHolds() && ctx().backToArrangement) ctx().backToArrangement(); repaint(); };
     master_ = add<ModeButton>("Master", 0xffffbf77);
     master_->tooltip = "Mastering View  /  Tone groups, reference and delivery";
     master_->isOn = [this] { return ctx().mastering; };
@@ -227,6 +232,7 @@ TopBar::TopBar()
 
     play_->tooltip = "Play  /  Space";
     record_->tooltip = "Record into the Arrangement";
+    backToArrangement_->tooltip = "Back to Arrangement  /  Play what is there instead of the Session clips";
     loop_->tooltip = "Loop the selected range";
     metronome_->tooltip = "Turn the metronome on or off";
     countIn_->tooltip = "Count-in before recording  /  Off, 1, 2 or 4 bars";
@@ -243,6 +249,11 @@ TopBar::TopBar()
     keyMap_->tooltip = "Map computer keys to Session clips";
     midiHit_->tooltip = "MIDI mapping  /  Assign a controller";
     collab_->tooltip = "Share this project or join a session";
+}
+
+bool TopBar::sessionHolds() const
+{
+    return ctx().graph != nullptr && engine::arrangementOverridden(*ctx().graph);
 }
 
 void TopBar::pressKey(char letter)
@@ -364,7 +375,7 @@ void TopBar::layout()
     const float tw = 24, toolW = roomy ? 22.f : 20.f;
     const int tools = tight ? 2 : 6;
     const float positionW = roomy ? 88.f : 76.f;
-    const float centreW = positionW + 10 + 3 * (tw + 4) + 8 + (float) tools * (toolW + 3);
+    const float centreW = positionW + 10 + 3 * (tw + 4) + 8 + (float) (tools + 1) * (toolW + 3);
     const float left = r.x + 6, right = std::max(left, r.right() - centreW - 6);
     Rect centre{std::clamp(localBounds().centreX() - centreW * 0.5f, left, right), r.y, centreW, h};
     positionBox_ = centre.removeFromLeft(positionW);
@@ -375,6 +386,7 @@ void TopBar::layout()
     centre.removeFromLeft(4);
     record_->setBounds(centre.removeFromLeft(tw));
     centre.removeFromLeft(8);
+    backToArrangement_->setBounds(centre.removeFromLeft(toolW)); centre.removeFromLeft(3);
     overdub_->visible = automationArm_->visible = automationWrite_->visible = reEnable_->visible = ! tight;
     if (! tight)
     {
@@ -470,8 +482,10 @@ void TopBar::tick()
     }
     const bool automationOverride = x.automationOverridden && x.automationOverridden();
     const bool canCapture = (x.captureMidiAvailable && x.captureMidiAvailable()) || (x.captureAudioAvailable && x.captureAudioAvailable());
-    if (automationOverride != lastOverridden_ || canCapture != lastCapture_)
+    const bool held = sessionHolds();
+    if (automationOverride != lastOverridden_ || canCapture != lastCapture_ || held != lastSessionHolds_)
     {
+        lastSessionHolds_ = held;
         lastOverridden_ = automationOverride;
         lastCapture_ = canCapture;
         repaint();

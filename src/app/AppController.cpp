@@ -1845,15 +1845,17 @@ void AppController::startAutomationRecording()
     automationPoller_.startTimerHz(60);
 }
 
-void AppController::beginAutomationOnlyRecording()
+void AppController::beginUnarmedRecording()
 {
     automationOnly_ = true;
     ui_.recording = true;
     ui_.recordingIsSession = false;
-    startAutomationRecording();
+    engine_.sessionLog().start(song_->tracks.size());
+    takePreviewPoller_.startTimerHz(30);
+    if (ui_.automationArm) startAutomationRecording();
     if (! engine_.transport().isPlaying() && ui_.countInBars > 0) engine_.transport().playWithCountIn(ui_.countInBars);
     else engine_.transport().play();
-    ui_.statusText = "Recording automation: move a control, press Record again to finish";
+    ui_.statusText = "Recording to Arrangement: launch clips or move controls, press Record again to finish";
     if (ui_.requestRepaint) ui_.requestRepaint();
 }
 
@@ -2308,13 +2310,12 @@ void AppController::toggleRecording()
     }
     if (ui_.recording)
     {
+        if (! engine_.recorder().sessionRecording()) engine_.sessionLog().end();
         if (automationOnly_)
         {
-            // recording that only captures automation ends right away; playback continues
-            automationOnly_ = false;
-            ui_.recording = false;
+            // with no armed track there is nothing to wait for: it ends right away and playback continues
             engine_.transport().cancelCountIn();
-            ui_.statusText = "Automation recording finished; Cmd+Z undoes it";
+            finishRecording();
             return;
         }
         if (engine_.recorder().sessionRecording() && engine_.transport().isPlaying()) engine_.recorder().requestSessionStop();
@@ -2367,16 +2368,20 @@ void AppController::beginRecording()
     std::string error;
     if (! engine_.recorder().start(*song_, *engine_.controls(), folder, engine_.sampleRate(), error, arrangement, arrangement ? nullptr : &plan))
     {
-        if (arrangement && ui_.automationArm && error.rfind("Arm an audio or MIDI track", 0) == 0)
+        if (arrangement && error.rfind("Arm an audio or MIDI track", 0) == 0)
         {
-            beginAutomationOnlyRecording(); // Live records automation even when no track is armed
+            beginUnarmedRecording(); // Live records the Session performance and automation with no track armed
             return;
         }
         ui_.statusText = error;
         return;
     }
-    if (arrangement && ui_.automationArm)
-        startAutomationRecording();
+    if (arrangement)
+    {
+        engine_.sessionLog().start(song_->tracks.size());
+        takePreviewPoller_.startTimerHz(30);
+        if (ui_.automationArm) startAutomationRecording();
+    }
     for (const auto& target : plan.targets)
         if (target.uid >= 0 && (*engine_.controls())[(size_t) target.track].playingSlot.load() != target.scene)
         {
@@ -2388,14 +2393,31 @@ void AppController::beginRecording()
     ui_.recording = true;
     if (! engine_.transport().isPlaying() && ui_.countInBars > 0) engine_.transport().playWithCountIn(ui_.countInBars);
     else engine_.transport().play();
-    ui_.statusText = arrangement ? "Recording armed tracks to Arrangement" : "Session recording queued; Record stops at the next quantisation boundary";
+    ui_.statusText = arrangement ? "Recording armed tracks and Session clips to Arrangement" : "Session recording queued; Record stops at the next quantisation boundary";
     if (ui_.requestRepaint) ui_.requestRepaint();
+}
+
+void AppController::publishTakePreview()
+{
+    ui_.recordingPreview.clear();
+    if (! song_ || ! ui_.recording || ui_.recordingIsSession || editingDevices_ || syncingModel_)
+    {
+        takePreviewPoller_.stopTimer();
+        return;
+    }
+    auto logged = engine_.sessionLog().preview();
+    const double punchIn = song_->punchIn ? song_->loopStart : 0.0;
+    const double punchOut = song_->punchOut ? song_->loopStart + song_->loopLength : std::numeric_limits<double>::max();
+    for (auto* spans : {&logged.clips, &logged.inputs})
+        for (auto& span : *spans) { span.from = std::max(span.from, punchIn); span.to = std::min(span.to, punchOut); }
+    ui_.recordingPreview = model::arrangementTakePreview(*song_, logged.clips, logged.inputs, logged.notes);
 }
 
 void AppController::finishRecording()
 {
     if (editingDevices_ || syncingModel_) return;
-    if (! engine_.recorder().finished())
+    const bool unarmed = automationOnly_ && engine_.sessionLog().ended();
+    if (! unarmed && ! engine_.recorder().finished())
     {
         const int phase = engine_.recorder().sessionPhase();
         if (ui_.recording && engine_.recorder().sessionRecording() && phase != lastRecordingPhase_)
@@ -2406,10 +2428,26 @@ void AppController::finishRecording()
         }
         return;
     }
-    auto result = engine_.recorder().takeResult();
+    auto result = unarmed ? engine::Recorder::Result{} : engine_.recorder().takeResult();
+    if (unarmed) automationOnly_ = false;
     ui_.recording = engine_.recorder().busy();
     lastRecordingPhase_ = -1;
-    if (song_ && (! result.clips.empty() || ! result.session.empty()))
+    takePreviewPoller_.stopTimer();
+    ui_.recordingPreview.clear(); // the recorded clips take its place
+    // What the Session view played during an Arrangement take, within the punch region.
+    auto spans = engine_.sessionLog().take();
+    if (song_)
+    {
+        const double punchIn = song_->punchIn ? song_->loopStart : 0.0;
+        const double punchOut = song_->punchOut ? song_->loopStart + song_->loopLength : std::numeric_limits<double>::max();
+        for (auto& span : spans) { span.from = std::max(span.from, punchIn); span.to = std::min(span.to, punchOut); }
+        spans.erase(std::remove_if(spans.begin(), spans.end(), [this](const model::SessionSpan& span) {
+                        return span.to - span.from < 1e-3 || span.track < 0 || (size_t) span.track >= song_->tracks.size()
+                               || song_->tracks[(size_t) span.track].frozen;
+                    }), spans.end());
+    }
+    const bool performed = ! spans.empty();
+    if (song_ && (! result.clips.empty() || ! result.session.empty() || performed))
     {
         std::vector<model::EditCommand> commands;
         std::vector<std::pair<int, int>> launches;
@@ -2440,6 +2478,36 @@ void AppController::finishRecording()
                 if (take.launchAfterRecording) launches.emplace_back(take.track, take.scene);
             }
         }
+        // A track whose Session clips were captured keeps those in the Arrangement. What came in through its input during
+        // the same take goes to a take lane, so that neither replaces the other; an empty MIDI take is dropped.
+        auto captured = [&](int track) {
+            return std::any_of(spans.begin(), spans.end(), [track](const auto& span) { return span.track == track; });
+        };
+        auto silent = [](const model::Clip& clip) {
+            return clip.kind == model::Clip::Kind::Midi && clip.notes.empty() && clip.envelopes.empty();
+        };
+        std::map<int, std::vector<model::TakeLane>> aside;
+        auto setAside = [&](int track, model::Clip& clip) {
+            if (silent(clip)) return;
+            model::TakeLane lane;
+            lane.name = clip.name;
+            lane.clips.push_back(std::move(clip));
+            aside[track].push_back(std::move(lane));
+        };
+        for (auto& [track, passes] : result.passes) if (captured(track))
+            for (auto& clip : passes) setAside(track, clip);
+        for (auto& [track, clip] : result.clips) if (recordingScene_ < 0 && captured(track)
+            && std::none_of(result.passes.begin(), result.passes.end(), [t = track](const auto& p) { return p.first == t; }))
+            setAside(track, clip);
+        result.passes.erase(std::remove_if(result.passes.begin(), result.passes.end(), [&](const auto& p) { return captured(p.first); }),
+                            result.passes.end());
+        result.clips.erase(std::remove_if(result.clips.begin(), result.clips.end(), [&](const auto& c) { return captured(c.first); }),
+                           result.clips.end());
+        if (performed)
+            if (auto performance = model::recordSessionPerformance(*song_, spans); performance.apply)
+                commands.push_back(std::move(performance));
+        for (auto& [track, lanes] : aside)
+            commands.push_back(model::appendTakeLanes(*song_, track, std::move(lanes)));
         for (auto& [track, passes] : result.passes)
             commands.push_back(model::recordArrangementPasses(*song_, track, std::move(passes)));
         for (auto& [track, clip] : result.clips)
@@ -2456,7 +2524,10 @@ void AppController::finishRecording()
         if (engine_.transport().isPlaying()) for (const auto& [track, scene] : launches)
             engine::launchClip(*engine_.latestGraph(), engine_.transport(), track, scene, 0);
     }
-    ui_.statusText = result.warning.empty() ? (result.clips.empty() && result.session.empty() ? "Recording cancelled; no material captured" : "Recording finished; Cmd+Z undoes the take") : result.warning;
+    ui_.statusText = ! result.warning.empty() ? result.warning
+                     : performed ? "Recording finished; Back to Arrangement plays it, Cmd+Z undoes it"
+                     : ! result.clips.empty() || ! result.session.empty() ? "Recording finished; Cmd+Z undoes the take"
+                     : unarmed ? "Recording finished; Cmd+Z undoes it" : "Recording cancelled; no material captured";
     queueDeferredSong();
     if (ui_.requestRepaint) ui_.requestRepaint();
 }
