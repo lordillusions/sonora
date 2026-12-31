@@ -1562,7 +1562,93 @@ std::vector<ClipPlan> planSessionClips(XmlElement* x, const model::Track& track,
     return plans;
 }
 
-std::vector<std::pair<int, int>> patchScenesAndLocators(XmlElement& liveSet, const model::Song& song)
+// For each scene of the model, the row it has in the file (-1: inserted since). Scenes are matched by their XML Id; the
+// ones without (appended by recording) take the remaining rows in order.
+std::vector<int> sceneRows(const XmlElement& liveSet, const model::Song& song)
+{
+    std::vector<int> ids, rows(song.scenes.size(), -1);
+    if (const auto* scenes = liveSet.getChildByName("Scenes"))
+        for (const auto* e : scenes->getChildWithTagNameIterator("Scene")) ids.push_back(e->getIntAttribute("Id", -1));
+    std::vector<char> taken(ids.size(), 0);
+    for (size_t i = 0; i < rows.size(); ++i)
+        for (size_t j = 0; j < ids.size() && song.scenes[i].xmlId >= 0; ++j)
+            if (! taken[j] && ids[j] == song.scenes[i].xmlId) { rows[i] = (int) j; taken[j] = 1; break; }
+    size_t next = 0;
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        if (song.scenes[i].xmlId >= 0) continue;
+        while (next < ids.size() && taken[next]) ++next;
+        if (next < ids.size()) { rows[i] = (int) next; taken[next] = 1; }
+    }
+    return rows;
+}
+
+// Moves every track's slot elements (Session, freeze and group slots) to the row their scene has now, so clips, stop
+// buttons and unknown slot data stay with their scene.
+void alignSlotRows(XmlElement& element, const std::vector<int>& rows)
+{
+    if (! element.hasTagName("ClipSlotList") && ! element.hasTagName("Slots"))
+    {
+        for (auto* e : element.getChildIterator()) alignSlotRows(*e, rows);
+        return;
+    }
+    std::vector<XmlElement*> old;
+    for (auto* e : element.getChildIterator())
+        if (e->hasTagName("ClipSlot") || e->hasTagName("GroupTrackSlot")) old.push_back(e);
+    if (old.empty()) return; // return tracks have no slots
+    const XmlElement pattern(*old.front());
+    for (auto* e : old) element.removeChildElement(e, false);
+    std::vector<char> used(old.size(), 0);
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        XmlElement* slot = nullptr;
+        if (rows[i] >= 0 && (size_t) rows[i] < old.size()) { slot = old[(size_t) rows[i]]; used[(size_t) rows[i]] = 1; }
+        else
+        {
+            slot = new XmlElement(pattern);
+            if (auto* value = at(slot, "ClipSlot/Value")) value->deleteAllChildElements();
+            if (auto* stop = child(slot, "HasStop")) setValueAttr(stop, "true");
+        }
+        slot->setAttribute("Id", (int) i);
+        element.addChildElement(slot);
+    }
+    for (size_t i = 0; i < old.size(); ++i) if (! used[i]) delete old[i];
+}
+
+// True when no scene of the file changed its row (appending rows does not count).
+bool sameSceneRows(const std::vector<int>& rows)
+{
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (rows[i] >= 0 && rows[i] != (int) i) return false;
+        else if (rows[i] < 0)
+            for (size_t j = i + 1; j < rows.size(); ++j)
+                if (rows[j] >= 0) return false;
+    return true;
+}
+
+// A track the reference froze keeps its renders in the file, so a row inserted here needs its render written.
+void writeInsertedFreezeRenders(XmlElement& x, const model::Track& t, const std::vector<int>& rows)
+{
+    if (! t.frozen || ! t.frozenInFile) return;
+    auto* list = at(&x, "DeviceChain/FreezeSequencer/ClipSlotList");
+    if (! list) return;
+    size_t i = 0;
+    for (auto* slot : list->getChildWithTagNameIterator("ClipSlot"))
+    {
+        if (i < rows.size() && rows[i] < 0 && i < t.frozenSlots.size() && t.frozenSlots[i].clip)
+            if (auto* value = at(slot, "ClipSlot/Value"))
+                if (auto audio = juce::XmlDocument::parse(juce::String(audioClipTemplate(*t.frozenSlots[i].clip))))
+                {
+                    patchClip(audio.get(), *t.frozenSlots[i].clip);
+                    audio->setAttribute("Id", (int) i);
+                    value->addChildElement(audio.release());
+                }
+        ++i;
+    }
+}
+
+std::vector<std::pair<int, int>> patchScenesAndLocators(XmlElement& liveSet, const model::Song& song,
+                                                        const std::vector<int>& rows)
 {
     auto ensure = [](XmlElement* parent, const char* name) {
         auto* e = child(parent, name);
@@ -1574,17 +1660,34 @@ std::vector<std::pair<int, int>> patchScenesAndLocators(XmlElement& liveSet, con
     {
         std::vector<XmlElement*> old;
         for (auto* e : scenes->getChildWithTagNameIterator("Scene")) old.push_back(e);
+        std::set<int> ids;
+        int nextId = 0;
+        for (const auto* e : old)
+        {
+            ids.insert(e->getIntAttribute("Id", -1));
+            nextId = std::max(nextId, e->getIntAttribute("Id", -1) + 1);
+        }
+        for (const auto& scene : song.scenes) nextId = std::max(nextId, scene.xmlId + 1);
+        std::unique_ptr<XmlElement> pattern(old.empty() ? nullptr : new XmlElement(*old.front()));
+        for (auto* e : old) scenes->removeChildElement(e, false);
+        std::vector<char> used(old.size(), 0);
         for (size_t i = 0; i < song.scenes.size(); ++i)
         {
             const auto& scene = song.scenes[i];
-            auto* e = i < old.size() ? old[i] : nullptr;
-            if (! e)
+            XmlElement* e = nullptr;
+            if (i < rows.size() && rows[i] >= 0) { e = old[(size_t) rows[i]]; used[(size_t) rows[i]] = 1; scenes->addChildElement(e); }
+            else
             {
-                e = old.empty() ? new XmlElement("Scene") : new XmlElement(*old.front());
-                e->setAttribute("Id", (int) i);
+                e = pattern ? new XmlElement(*pattern) : new XmlElement("Scene");
+                e->setAttribute("Id", scene.xmlId >= 0 && ! ids.count(scene.xmlId) ? scene.xmlId : nextId++);
+                ids.insert(e->getIntAttribute("Id"));
                 scenes->addChildElement(e);
                 setValueAttr(at(e, "FollowAction/FollowActionEnabled"), "false");
                 setValueAttr(child(e, "IsTempoEnabled"), "false");
+                // Nothing else of the scene it was copied from: no mapping, info text or time signature.
+                if (auto* mapping = child(e, "KeyMidi")) e->removeChildElement(mapping, true);
+                if (auto* note = child(e, "Annotation")) setValueAttr(note, "");
+                if (auto* signature = child(e, "IsTimeSignatureEnabled")) setValueAttr(signature, "false");
             }
             setValueAttr(ensure(e, "Name"), juce::String::fromUTF8(scene.name.c_str()));
             if (child(e, "Color") || scene.colorIndex >= 0) setNumber(ensure(e, "Color"), scene.colorIndex);
@@ -1592,7 +1695,7 @@ std::vector<std::pair<int, int>> patchScenesAndLocators(XmlElement& liveSet, con
                 setValueAttr(ensure(e, "IsTempoEnabled"), scene.tempo ? "true" : "false");
             if (scene.tempo) setNumber(ensure(e, "Tempo"), *scene.tempo);
         }
-        for (size_t i = song.scenes.size(); i < old.size(); ++i) scenes->removeChildElement(old[i], true);
+        for (size_t i = 0; i < old.size(); ++i) if (! used[i]) delete old[i];
     }
     // Locators are matched to their file elements by Id (UI-3b), so deleting or moving one never hands its XML
     // (mapping, unknown children) to another. Elements are re-ordered by time, as the reference writes them.
@@ -1830,6 +1933,7 @@ AlsSaveResult patchAlsDom(const model::Song& song, XmlElement& root)
     newPointeeIds = &pointeeCounter;
     struct Reset { ~Reset() { newPointeeIds = nullptr; } } resetPointees;
 
+    const auto rows = sceneRows(*liveSet, song);
     if (auto* tracksX = liveSet->getChildByName("Tracks"))
     {
         reconcileTracks(*tracksX, song, r);
@@ -1857,6 +1961,7 @@ AlsSaveResult patchAlsDom(const model::Song& song, XmlElement& root)
         if (! r.error.empty()) return r;
         const auto index = indexClips(*liveSet);
         const auto sessions = indexSessionClips(*liveSet);
+        if (! sameSceneRows(rows)) alignSlotRows(*liveSet, rows); // after the clip indices, which address the file as it was
 
         // Phase 1: everything that needs the untouched elements (clones). Phase 2: change the file.
         std::vector<ClipPlan> plans;
@@ -1864,6 +1969,7 @@ AlsSaveResult patchAlsDom(const model::Song& song, XmlElement& root)
             if (byId.count(t.id))
             {
                 patchTrackMixerAndDevices(byId[t.id], t);
+                writeInsertedFreezeRenders(*byId[t.id], t, rows);
                 patchTakeLanes(*byId[t.id], t, r);
                 plans.push_back(planClips(byId[t.id], t, song, index, sessions, r));
                 auto sessionPlans = planSessionClips(byId[t.id], t, song, index, sessions, r);
@@ -1877,7 +1983,7 @@ AlsSaveResult patchAlsDom(const model::Song& song, XmlElement& root)
             applyClipPlan(plan, r);
     }
 
-    const auto locatorColours = patchScenesAndLocators(*liveSet, song);
+    const auto locatorColours = patchScenesAndLocators(*liveSet, song, rows);
     if (song.pointeeIdsAllocated)
     {
         if (auto* next = child(liveSet, "NextPointeeId"))

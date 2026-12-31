@@ -335,7 +335,8 @@ private:
     void saveMappings();
     void wirePreferences();
     void afterEdit(const std::vector<int>& tracks, bool songLevel, bool devicesChanged = false, bool takesOnly = false,
-                   bool structureChanged = false, const std::vector<int>& gainTracks = {});
+                   bool structureChanged = false, const std::vector<int>& gainTracks = {},
+                   const std::optional<model::SceneShift>& sceneShift = {}, bool sceneInserted = true);
     // Track groups: tracks were inserted/removed, so the engine graph is rebuilt and per-track UI state follows track ids.
     void captureMidi();
     // Automation Arm: controls moved while recording to the Arrangement are written into their lanes.

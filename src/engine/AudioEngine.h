@@ -76,7 +76,8 @@ public:
 
     // Replaces arrangement/session clips and arrangement automation of one track while audio runs (message thread). `trackIndex` is the
     // ControlBank / node index; `song` is the edited model. Cheap: only that track's clips are rebuilt.
-    void updateTrackClips(int trackIndex, const model::Song& song, bool takesOnly = false);
+    // `shift`: scene rows moved with this change; the audio thread renumbers what is playing and queued with it.
+    void updateTrackClips(int trackIndex, const model::Song& song, bool takesOnly = false, const SlotShift* shift = nullptr);
     // Message thread: prepare inserted processors, briefly pause the device callback to edit the
     // chain, retain existing instances/state, refresh bindings and latency, then resume.
     std::vector<std::string> updateTrackDevices(int trackIndex, const model::Song& song);

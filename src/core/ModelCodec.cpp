@@ -646,6 +646,7 @@ template <class IO> void visitSongHeader(IO& io, Song& s)
         io.v(scene.name);
         io.v(scene.colorIndex);
         io.opt(scene.tempo, [&](double& tempo) { io.v(tempo); });
+        io.v(scene.xmlId);
     }, 3);
     io.vec(s.locators, [&](Locator& l) {
         io.v(l.time); io.v(l.name); io.v(l.id); io.v(l.annotation); io.v(l.isSongStart); io.v(l.colorIndex);

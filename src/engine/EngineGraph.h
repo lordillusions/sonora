@@ -6,6 +6,7 @@
 // While the audio thread owns a graph, nothing else may touch its nodes — UI talks to it
 // only through TrackControls (atomics).
 
+#include "core/Edit.h"
 #include "core/Model.h"
 #include "core/InputRouting.h"
 #include "devices/DeviceFactory.h"
@@ -111,8 +112,18 @@ struct PreparedTakeLane
     std::vector<ClipEnvelopeBinding> envelopes;
 };
 
+// A scene inserted or removed (model::SceneShift) that the audio thread has to apply together with the new slots.
+struct SlotShift
+{
+    model::SceneShift shift;
+    bool inserted = true;
+    int track = -1;
+};
+
 struct ClipSet
 {
+    std::vector<SlotShift> shifts;
+    bool seamless = false; // only scene rows moved: what sounds keeps sounding
     bool takesOnly = false;
     int auditionLane = -1;
     std::vector<PreparedTakeLane> takes;

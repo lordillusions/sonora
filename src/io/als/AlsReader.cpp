@@ -1081,6 +1081,7 @@ AlsLoadResult parseAls(const XmlElement& root, const std::string& sourcePath)
             Scene s;
             s.name = str(sx, "Name").toStdString();
             s.colorIndex = integer(sx, "Color", -1);
+            s.xmlId = sx->getIntAttribute("Id", -1);
             if (boolean(sx, "IsTempoEnabled", false))
                 s.tempo = num(sx, "Tempo", 120.0);
             song->scenes.push_back(std::move(s));

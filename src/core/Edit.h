@@ -19,6 +19,18 @@
 namespace sonora::model
 {
 
+// A scene row that apply() inserts and revert() removes. Session slot numbers from `row` on move with it, also the ones
+// the engine is playing: a clip captured into the new row keeps sounding from there.
+struct SceneShift
+{
+    int row = -1;
+    std::vector<int> from; // per track: the slot (numbered before the insertion) whose clip was captured into `row`, or -1
+};
+
+// Where `slot` of `track` is after the row was inserted (or removed again). `playing` is what that track plays now.
+// Returns -1 when the slot is gone with the removed row.
+int shiftedSlot(const SceneShift&, bool inserted, int track, int playing, int slot);
+
 struct EditCommand
 {
     std::string label;                   // "Move Clip", shown in the Edit menu
@@ -33,6 +45,7 @@ struct EditCommand
     bool inputSettingsChanged = false;   // includes monitor-only edits
     bool recordingRangeChanged = false; // immutable punch/loop schedule during a take
     bool structureChanged = false;       // tracks were inserted/removed: the engine graph is rebuilt, track indices shift
+    std::optional<SceneShift> sceneShift; // a scene row was inserted: the engine and the selection renumber their slots
     uint64_t historyBefore = 0, historyAfter = 0; // assigned by EditHistory, unique across branches
 };
 
@@ -219,6 +232,9 @@ struct ReturnInsert
     int pointeeEnd = 0;
 };
 EditCommand insertReturnTrack(const Song& song, ReturnInsert insert);
+// Live's Create > Capture and Insert Scene: a new scene at `row` with a copy of the clip in slot `playing[track]` of each
+// track (-1, or missing: that slot stays empty).
+EditCommand captureAndInsertScene(const Song& song, int row, std::vector<int> playing);
 EditCommand setTracksHidden(const Song& song, const std::vector<int>& selection, bool hidden);
 EditCommand setTracksDeactivated(const Song& song, const std::vector<int>& selection, bool deactivated);
 // Removes the group track at `groupIndex`; its children move up to its parent (or the top level).
