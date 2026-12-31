@@ -382,6 +382,14 @@ private:
         void timerCallback() override { owner_.pollAutomation(); }
         AppController& owner_;
     } automationPoller_{*this};
+    // Draws the Arrangement take while it records (ui_.recordingPreview).
+    struct TakePreviewPoller : juce::Timer
+    {
+        explicit TakePreviewPoller(AppController& owner) : owner_(owner) {}
+        void timerCallback() override { owner_.publishTakePreview(); }
+        AppController& owner_;
+    } takePreviewPoller_{*this};
+    void publishTakePreview();
     void toggleSessionRecording();
     midi::MidiCapture capture_;
     bool forceSessionRecording_ = false; // the circle button: the next take records into Session slots even from the Arrangement view

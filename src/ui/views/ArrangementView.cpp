@@ -1263,6 +1263,35 @@ void ArrangementView::paint(SkCanvas& c, const Theme& t)
                             if (right > left) paint::fill(c, {beatToX(left), lane.y + clipHeight - 4, (float) ((right - left) * x.pixelsPerBeat), 3}, t.color("ChosenDefault"));
                         }
             }
+        // The take being recorded: Session clips as they will be written, and what armed tracks capture, outlined in red.
+        if (lane.takeLaneId < 0)
+            for (const auto& take : x.recordingPreview)
+            {
+                const auto& clip = take.clip;
+                if (take.track != lane.controlIndex || clip.currentEnd < firstBeat || clip.currentStart > lastBeat) continue;
+                const float x0 = beatToX(clip.currentStart);
+                const Rect block{x0, lane.y + 1, std::max(2.0f, beatToX(clip.currentEnd) - x0), clipHeight - 2};
+                const SkColor red = t.color("ChosenRecord");
+                if (take.input)
+                {
+                    // Translucent: an overdub joins what is underneath.
+                    paint::fill(c, block, paint::withAlpha(red, 70));
+                    paint::text(c, clip.name, block.withHeight(std::min(12.0f, block.h)).reduced(3, 0), t.color("ControlForeground"), m.smallFontSize);
+                    // Note rows fit the range played so far, at least an octave, as the recorded clip will show them.
+                    const Rect body{block.x, block.y + 13, block.w, block.h - 15};
+                    int lo = 127, hi = 0;
+                    for (const auto& note : clip.notes) { lo = std::min(lo, note.pitch); hi = std::max(hi, note.pitch); }
+                    const int rows = std::max(12, hi - lo + 1), top = hi + (rows - (hi - lo + 1)) / 2;
+                    const float row = body.h / (float) rows;
+                    for (const auto& note : clip.notes)
+                        if (body.h > 3)
+                            paint::fill(c, {beatToX(clip.currentStart + note.start), body.y + row * (float) (top - note.pitch),
+                                            std::max(2.0f, (float) (note.duration * x.pixelsPerBeat)), std::max(2.0f, row - 1.0f)}, t.color("ControlForeground"));
+                }
+                else
+                    drawClip(c, t, clip, block, (float) x.pixelsPerBeat, waveFor(clip), false, false, false);
+                paint::stroke(c, block.reduced(0.5f), red);
+            }
         c.restore();
         if (movingRegion)
         {

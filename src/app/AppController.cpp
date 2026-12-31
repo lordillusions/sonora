@@ -1851,6 +1851,7 @@ void AppController::beginUnarmedRecording()
     ui_.recording = true;
     ui_.recordingIsSession = false;
     engine_.sessionLog().start(song_->tracks.size());
+    takePreviewPoller_.startTimerHz(30);
     if (ui_.automationArm) startAutomationRecording();
     if (! engine_.transport().isPlaying() && ui_.countInBars > 0) engine_.transport().playWithCountIn(ui_.countInBars);
     else engine_.transport().play();
@@ -2378,6 +2379,7 @@ void AppController::beginRecording()
     if (arrangement)
     {
         engine_.sessionLog().start(song_->tracks.size());
+        takePreviewPoller_.startTimerHz(30);
         if (ui_.automationArm) startAutomationRecording();
     }
     for (const auto& target : plan.targets)
@@ -2393,6 +2395,22 @@ void AppController::beginRecording()
     else engine_.transport().play();
     ui_.statusText = arrangement ? "Recording armed tracks and Session clips to Arrangement" : "Session recording queued; Record stops at the next quantisation boundary";
     if (ui_.requestRepaint) ui_.requestRepaint();
+}
+
+void AppController::publishTakePreview()
+{
+    ui_.recordingPreview.clear();
+    if (! song_ || ! ui_.recording || ui_.recordingIsSession || editingDevices_ || syncingModel_)
+    {
+        takePreviewPoller_.stopTimer();
+        return;
+    }
+    auto logged = engine_.sessionLog().preview();
+    const double punchIn = song_->punchIn ? song_->loopStart : 0.0;
+    const double punchOut = song_->punchOut ? song_->loopStart + song_->loopLength : std::numeric_limits<double>::max();
+    for (auto* spans : {&logged.clips, &logged.inputs})
+        for (auto& span : *spans) { span.from = std::max(span.from, punchIn); span.to = std::min(span.to, punchOut); }
+    ui_.recordingPreview = model::arrangementTakePreview(*song_, logged.clips, logged.inputs, logged.notes);
 }
 
 void AppController::finishRecording()
@@ -2414,6 +2432,8 @@ void AppController::finishRecording()
     if (unarmed) automationOnly_ = false;
     ui_.recording = engine_.recorder().busy();
     lastRecordingPhase_ = -1;
+    takePreviewPoller_.stopTimer();
+    ui_.recordingPreview.clear(); // the recorded clips take its place
     // What the Session view played during an Arrangement take, within the punch region.
     auto spans = engine_.sessionLog().take();
     if (song_)

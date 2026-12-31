@@ -200,6 +200,9 @@ close at punch-out. Transport keeps playing after punch-out. Session recording i
 flags. Punch/loop settings and their undo/redo are guarded during a take because its schedule is immutable.
 The Loop button now uses a saved/undoable edit. Minimum-window transport layout was reviewed at 900×560.
 
+While an Arrangement take records, its lanes draw it, outlined in red: each Session clip as it will be written, growing
+with the playhead, and what armed tracks capture, with the MIDI notes as they arrive.
+
 **Session to Arrangement.** As in Live, an Arrangement take also records what the Session view plays: every clip that sounds
 is written on its track at the times it played, whether or not the track is armed, with its own notes or audio and at the
 right place in its loop (one undo step "Record Take"). Clips keep sounding when recording starts, and Record works with no

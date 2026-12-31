@@ -86,7 +86,7 @@ TEST_CASE("session to arrangement: a one-shot ends with its content")
     song.tracks[0].slots[0].clip->loop.enabled = false;
     model::EditHistory history;
     const int uid = song.tracks[0].slots[0].clip->uid;
-    // A scene inserted above it during the take moves the slot; the clip is still found.
+    // The clip changes slot during the take; it is still found.
     song.tracks[0].slots.insert(song.tracks[0].slots.begin(), model::ClipSlot{});
     history.perform(song, model::recordSessionPerformance(song, {{0, uid, 0.0, 0.0, 12.0}}));
     REQUIRE(song.tracks[0].arrangementClips.size() == 1);
@@ -135,6 +135,61 @@ TEST_CASE("session to arrangement: the engine logs what each slot plays, and an 
     for (float v : output[0]) peak = std::max(peak, std::abs(v));
     CHECK(peak > 1e-4f);
     CHECK(output[0] == output[1]); // arming and recording does not silence the clip
+}
+
+TEST_CASE("session to arrangement: the take is previewed while it records, and matches what is written")
+{
+    auto song = loopingPattern();
+    song.tracks.push_back(song.tracks[0]);
+    song.tracks[1].name = "Keys";
+    const int uid = song.tracks[0].slots[0].clip->uid;
+    const std::vector<model::SessionSpan> spans{{0, uid, 0.0, 0.0, 6.0}};
+    const auto preview = model::arrangementTakePreview(song, spans, {{0, -1, 0.0, 0.0, 6.0}, {1, -1, 2.0, 2.0, 6.0}},
+                                                       {{1, 64, 100, 3.0, 3.5}, {1, 67, 90, 5.0, -1.0}});
+    REQUIRE(preview.size() == 2); // track 1 shows its clip, not also its input
+    CHECK(! preview[0].input);
+    CHECK_NEAR(preview[0].clip.currentEnd, 6.0, 1e-9);
+    CHECK(preview[1].input);
+    REQUIRE(preview[1].clip.notes.size() == 2);
+    CHECK_NEAR(preview[1].clip.notes[0].start, 1.0, 1e-9);
+    CHECK_NEAR(preview[1].clip.notes[1].duration, 1.0, 1e-9); // still held: up to the playhead
+    model::EditHistory history;
+    history.perform(song, model::recordSessionPerformance(song, spans));
+    REQUIRE(song.tracks[0].arrangementClips.size() == 1);
+    CHECK_NEAR(song.tracks[0].arrangementClips[0].currentEnd, preview[0].clip.currentEnd, 1e-9);
+}
+
+TEST_CASE("session to arrangement: an armed track's notes reach the preview as they are played")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    plugins::PluginHost host;
+    midi::MidiManager midiManager;
+    engine::AudioEngine eng(host, midiManager);
+    auto song = loopingPattern();
+    model::setInputSelection(song.tracks[0], {model::InputKind::Midi, 0, {}});
+    eng.loadSong(song);
+    (*eng.controls())[0].armed.store(true);
+    juce::TemporaryFile folder;
+    std::string error;
+    REQUIRE(eng.recorder().start(song, *eng.controls(), folder.getFile(), 44100, error, true));
+    eng.sessionLog().start(song.tracks.size());
+    eng.transport().play();
+    render(eng, 10);
+    midiManager.handleMessage(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 101), true, false);
+    render(eng, 20);
+    auto logged = eng.sessionLog().preview();
+    REQUIRE(logged.inputs.size() == 1);
+    CHECK(logged.inputs[0].to > logged.inputs[0].from);
+    REQUIRE(logged.notes.size() == 1);
+    CHECK(logged.notes[0].pitch == 60);
+    CHECK(logged.notes[0].end < 0.0); // held
+    midiManager.handleMessage(juce::MidiMessage::noteOff(1, 60), true, false);
+    render(eng, 10);
+    logged = eng.sessionLog().preview();
+    REQUIRE(logged.notes.size() == 1);
+    CHECK(logged.notes[0].end > logged.notes[0].start);
+    eng.transport().stop();
+    render(eng, 4);
 }
 
 TEST_CASE("session to arrangement: the recorded clips survive saving and reopening")

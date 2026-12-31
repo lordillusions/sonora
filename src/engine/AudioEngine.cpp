@@ -951,11 +951,26 @@ void AudioEngine::renderTrackClips(TrackNode& node, TrackControls& c, const Bloc
         };
         const int end = seg.sampleOffset + seg.numSamples;
         int recordStart = -1, recordEnd = -1;
+        // For drawing the take as it records: what this armed track captures, and the notes it receives.
+        auto logInput = [&](int from, int to) {
+            auto beat = [&](int sample) { return seg.startBeats + (sample - seg.sampleOffset) / seg.samplesPerBeat; };
+            sessionLog_.input(node.controlIndex, beat(from), beat(to));
+            for (const auto event : node.inputMidi)
+                if (event.samplePosition >= from && event.samplePosition < to)
+                {
+                    const auto message = event.getMessage();
+                    if (message.isNoteOnOrOff())
+                        sessionLog_.note(node.controlIndex, message.getNoteNumber(), message.isNoteOn() ? message.getVelocity() : 0,
+                                         beat(event.samplePosition));
+                }
+        };
         if (ranges) for (int i = 0; i < numSegs; ++i)
             if (ranges[i].count > 0 && ranges[i].offset < end && ranges[i].offset + ranges[i].count > seg.sampleOffset)
             { recordStart = ranges[i].offset; recordEnd = recordStart + ranges[i].count; break; }
         if (recordStart < 0 || recordEnd <= seg.sampleOffset || recordStart >= end)
         { renderPlayback(seg, part, partLaunch, arrangementActive); advanceSession(); return; }
+        if (! recorder_.audioSessionRecording(node.controlIndex))
+            logInput(std::max(seg.sampleOffset, recordStart), std::min(end, recordEnd));
         // As in Live, an Arrangement take leaves a playing Session clip sounding (it is recorded as that clip), next to
         // whatever the input monitors.
         if (part >= 0 && ! recorder_.audioSessionRecording(node.controlIndex) && ! recorder_.overdubsTrack(node.controlIndex))
