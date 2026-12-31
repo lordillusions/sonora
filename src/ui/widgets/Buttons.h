@@ -73,6 +73,7 @@ public:
         FoldClosed,     // UI-83: disclosure triangle pointing right (only the compact face is shown; a click unfolds it)
         SessionView,
         ArrangementView,
+        BackToArrangement, // arrangement lines behind a left arrow: orange while the Session view holds a track
     };
 
     // UI-112: opening a plug-in's window, a device's own window or folding a device still works in MIDI/Key Map mode:

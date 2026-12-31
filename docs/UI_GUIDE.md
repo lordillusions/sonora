@@ -204,6 +204,7 @@ The Loop button now uses a saved/undoable edit. Minimum-window transport layout 
 is written on its track at the times it played, whether or not the track is armed, with its own notes or audio and at the
 right place in its loop (one undo step "Record Take"). Clips keep sounding when recording starts, and Record works with no
 track armed. Back to Arrangement plays the result. Where a track's slot was stopped, the Arrangement keeps what it had.
+The **Back to Arrangement** button next to Record lights while the Session view holds a track; press it to hear the result.
 If a track that played a clip is also armed, what came in through its input goes to a take lane. Punch in/out limit the
 capture; frozen tracks are left alone.
 Full popup metronome options and changing punch bounds during a take remain follow-ups.

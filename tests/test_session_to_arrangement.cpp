@@ -8,6 +8,10 @@
 #include "io/als/AlsWriter.h"
 #include "midi/MidiManager.h"
 #include "plugins/PluginHost.h"
+#include "ui/RootWidget.h"
+#include "ui/views/MainLayout.h"
+#include "ui/views/TopBar.h"
+#include "ui/widgets/Buttons.h"
 
 #include <juce_events/juce_events.h>
 
@@ -152,4 +156,41 @@ TEST_CASE("session to arrangement: the recorded clips survive saving and reopeni
     CHECK_NEAR(clips.back().currentEnd, 72.0, 1e-9);
     CHECK(clips.back().notes.size() == source.notes.size());
     REQUIRE(reopened.song->tracks[0].slots[1].clip); // the slot it came from is untouched
+}
+
+TEST_CASE("session to arrangement: the Back to Arrangement button lights while a clip holds the track")
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    plugins::PluginHost host;
+    midi::MidiManager midiManager;
+    engine::AudioEngine eng(host, midiManager);
+    auto song = loopingPattern();
+    eng.loadSong(song);
+    ui::UiContext ctx;
+    ctx.song = &song;
+    ctx.transport = &eng.transport();
+    ctx.graph = eng.latestGraph();
+    ctx.backToArrangement = [&] { engine::backToArrangement(*eng.latestGraph()); };
+    ui::MainLayout root(ctx);
+    root.setBounds({0, 0, 900, 560}); // the smallest window keeps it
+    root.layout();
+    std::function<ui::IconButton*(ui::Widget&)> find = [&](ui::Widget& widget) -> ui::IconButton* {
+        if (auto* button = dynamic_cast<ui::IconButton*>(&widget); button && button->tooltip.rfind("Back to Arrangement", 0) == 0) return button;
+        for (const auto& child : widget.children()) if (auto* found = find(*child)) return found;
+        return nullptr;
+    };
+    auto* button = find(root);
+    REQUIRE(button);
+    CHECK(button->visible);
+    CHECK(! button->isOn());
+    engine::launchClip(*eng.latestGraph(), eng.transport(), 0, 0, 0.0);
+    render(eng, 20);
+    CHECK(button->isOn());
+    const auto box = button->boundsInRoot();
+    ui::MouseEvent e;
+    e.x = box.centreX(); e.y = box.centreY();
+    root.dispatchMouseDown(e);
+    root.dispatchMouseUp(e);
+    render(eng, 20);
+    CHECK(! button->isOn());
 }
