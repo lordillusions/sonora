@@ -26,6 +26,8 @@ class AudioPlayState
 public:
     void prepare(double sampleRate, int maxBlockSize);
     void reset() { active_ = nullptr; }
+    // The same clip now lives at another address: play on without a restart.
+    void retarget(const PreparedClip& from, const PreparedClip& to) { if (active_ == &from) active_ = &to; }
 
     // Adds the clip's audio for `seg` into `out` (2 channels).
     void render(const PreparedClip& clip, const BlockSegment& seg, double tempo, juce::AudioBuffer<float>& out);

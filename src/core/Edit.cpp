@@ -1481,6 +1481,87 @@ EditCommand setSessionClip(const Song& song, int track, int scene, Clip clip)
     return c;
 }
 
+int shiftedSlot(const SceneShift& shift, bool inserted, int track, int playing, int slot)
+{
+    if (slot < 0) return slot; // nothing, or a queued stop
+    const int from = track >= 0 && (size_t) track < shift.from.size() ? shift.from[(size_t) track] : -1;
+    if (inserted)
+    {
+        if (from >= 0 && playing == from && slot == from) return shift.row; // the captured clip plays on as its copy
+        return slot >= shift.row ? slot + 1 : slot;
+    }
+    if (slot == shift.row) return from;
+    return slot > shift.row ? slot - 1 : slot;
+}
+
+EditCommand captureAndInsertScene(const Song& song, int row, std::vector<int> playing)
+{
+    row = std::clamp(row, 0, (int) song.scenes.size());
+    playing.resize(song.tracks.size(), -1);
+    Scene scene;
+    scene.xmlId = (int) song.scenes.size();
+    for (const auto& s : song.scenes) scene.xmlId = std::max(scene.xmlId, s.xmlId + 1);
+
+    EditCommand c;
+    c.label = "Capture and Insert Scene";
+    std::vector<std::optional<Clip>> copies(song.tracks.size());
+    std::vector<size_t> slotCounts, frozenCounts;
+    for (size_t t = 0; t < song.tracks.size(); ++t)
+    {
+        const auto& track = song.tracks[t];
+        c.tracks.push_back((int) t);
+        slotCounts.push_back(track.slots.size());
+        frozenCounts.push_back(track.frozenSlots.size());
+        int& from = playing[t];
+        if (from < 0 || (size_t) from >= track.slots.size() || ! track.slots[(size_t) from].clip) { from = -1; continue; }
+        Clip copy = *track.slots[(size_t) from].clip;
+        markAsCopy(copy, song, (int) t);
+        copy.cloneOfSessionSlot = from;
+        copy.uid = allocateClipUid();
+        copies[t] = std::move(copy);
+    }
+    c.sceneShift = SceneShift{row, playing};
+
+    c.apply = [row, scene, copies, playing](Song& s) {
+        const size_t rows = std::max(s.scenes.size(), (size_t) row);
+        for (size_t t = 0; t < s.tracks.size(); ++t)
+        {
+            auto& track = s.tracks[t];
+            auto insert = [&](std::vector<ClipSlot>& slots, ClipSlot value) {
+                if (slots.size() < rows) slots.resize(rows);
+                slots.insert(slots.begin() + row, std::move(value));
+            };
+            insert(track.slots, ClipSlot{t < copies.size() ? copies[t] : std::nullopt});
+            if (track.frozenSlots.empty()) continue;
+            ClipSlot frozen;
+            if (const int from = t < playing.size() ? playing[t] : -1; from >= 0 && (size_t) from < track.frozenSlots.size())
+                frozen = track.frozenSlots[(size_t) from];
+            insert(track.frozenSlots, std::move(frozen));
+        }
+        s.scenes.insert(s.scenes.begin() + std::min((size_t) row, s.scenes.size()), scene);
+    };
+    c.revert = [row, slotCounts, frozenCounts](Song& s) {
+        if ((size_t) row < s.scenes.size()) s.scenes.erase(s.scenes.begin() + row);
+        for (size_t t = 0; t < s.tracks.size() && t < slotCounts.size(); ++t)
+        {
+            auto remove = [&](std::vector<ClipSlot>& slots, size_t count) {
+                if ((size_t) row < slots.size()) slots.erase(slots.begin() + row);
+                slots.resize(count);
+            };
+            remove(s.tracks[t].slots, slotCounts[t]);
+            if (frozenCounts[t] > 0) remove(s.tracks[t].frozenSlots, frozenCounts[t]);
+        }
+    };
+    return c;
+}
+
+EditCommand insertScene(const Song& song, int row)
+{
+    auto c = captureAndInsertScene(song, row, {});
+    c.label = "Insert Scene";
+    return c;
+}
+
 EditCommand setAutomation(const Song& song, int track, AutomationEnvelope envelope)
 {
     EditCommand c;

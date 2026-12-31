@@ -522,6 +522,7 @@ struct Scene
     std::string name;
     int colorIndex = -1;
     std::optional<double> tempo;
+    int xmlId = -1; // the .als <Scene Id>: the writer keeps each row's XML with its scene when scenes are inserted
 };
 
 // An Arrangement locator (<Locators/Locators/Locator>, UI-3b). `id` is the file's Locator Id: stable across edits and

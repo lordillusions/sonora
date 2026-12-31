@@ -407,6 +407,36 @@ AppController::AppController() : engine_(host_, midi_)
         ui_.detailTab = ui::DetailTab::Devices;
         if (ui_.modelChanged) ui_.modelChanged();
     };
+    // Both scene commands: the new row goes below the selected scene and becomes the selection.
+    auto insertScene = [this](bool capture) {
+        if (! song_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_ || exporting_) return;
+        // Others in a session would not renumber what they are playing with the rows.
+        if (inCollabSession())
+        {
+            ui_.statusText = "Scenes cannot be inserted in a shared session";
+            if (ui_.requestRepaint) ui_.requestRepaint();
+            return;
+        }
+        const int row = std::min(ui_.selectedSessionScene + 1, (int) song_->scenes.size());
+        std::vector<int> playing(song_->tracks.size(), -1);
+        if (auto controls = engine_.controls(); capture && controls)
+            for (size_t t = 0; t < playing.size() && t < controls->size(); ++t)
+                playing[t] = (*controls)[t].playingSlot.load();
+        auto command = capture ? model::captureAndInsertScene(*song_, row, std::move(playing)) : model::insertScene(*song_, row);
+        if (! applyEdit(std::move(command)).ok) return;
+        ui_.selectedSessionScene = row;
+        const auto* track = ui_.trackAt(ui_.selectedTrack);
+        const auto* clip = track && ui_.selectedTrack < ui_.numTracks() && (size_t) row < track->slots.size() && track->slots[(size_t) row].clip
+                               ? &*track->slots[(size_t) row].clip : nullptr;
+        ui_.selectedClipTrack = clip ? ui_.selectedTrack : -1;
+        ui_.selectedClipUid = clip ? clip->uid : -1;
+        ui_.selectedClipScene = clip ? row : -1;
+        ui_.selectedTakeLane = -1;
+        ui_.sessionTrackSelection = false;
+        if (ui_.requestRepaint) ui_.requestRepaint();
+    };
+    ui_.insertScene = [insertScene] { insertScene(false); };
+    ui_.captureAndInsertScene = [insertScene] { insertScene(true); };
     ui_.insertReturnTrack = [this] {
         if (! song_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_ || exporting_) return;
         if (song_->returns.size() >= model::maxReturnTracks)
@@ -1277,7 +1307,7 @@ control::ApplyResult AppController::applyEdit(model::EditCommand cmd, bool model
         return control::ApplyResult::failure("collab_read_only", ui_.statusText);
     }
     if (! cmd.apply || ! cmd.revert) return control::ApplyResult::failure("invalid_edit", "Empty edit command");
-    if (! cmd.structureChanged && cmd.gainTracks.empty())
+    if (! cmd.structureChanged && cmd.gainTracks.empty() && ! cmd.sceneShift)
         for (int track : cmd.tracks)
             if (const auto* current = model::trackAt(*song_, track); current && current->frozen)
             { ui_.statusText = "Unfreeze this track before editing its clips or devices"; return control::ApplyResult::failure("frozen_track", ui_.statusText); }
@@ -1291,6 +1321,7 @@ control::ApplyResult AppController::applyEdit(model::EditCommand cmd, bool model
     const bool songLevel = cmd.songLevel;
     const bool devicesChanged = cmd.devicesChanged;
     const bool takesOnly = cmd.takeLanesOnly;
+    const auto sceneShift = cmd.sceneShift;
     if (cmd.inputChanged && ui_.recording) { ui_.statusText = "Finish recording before changing inputs"; return control::ApplyResult::failure("recording_conflict", ui_.statusText); }
     if (cmd.recordingRangeChanged && ui_.recording) { ui_.statusText = "Finish recording before changing the punch/loop region"; return control::ApplyResult::failure("recording_conflict", ui_.statusText); }
     const bool inputSettingsChanged = cmd.inputSettingsChanged;
@@ -1323,7 +1354,7 @@ control::ApplyResult AppController::applyEdit(model::EditCommand cmd, bool model
                 for (int t : sync.tracks) if (std::find(changed.begin(), changed.end(), t) == changed.end()) changed.push_back(t);
                 history_.amendLast(*song_, std::move(sync)); // one undo step with the edit that caused it
             }
-        afterEdit(changed, songLevel, devicesChanged, takesOnly, structure, gainTracks);
+        afterEdit(changed, songLevel, devicesChanged, takesOnly, structure, gainTracks, sceneShift);
         if (inputSettingsChanged)
         {
             // COM-15: an input or monitoring choice is the person's own: it may explain the microphone access.
@@ -1376,7 +1407,7 @@ void AppController::undo()
         if (const auto* c = history_.undo(*song_))
         {
             ui_.statusText = "Undo " + c->label;
-            afterEdit(c->tracks, c->songLevel, c->devicesChanged, c->takeLanesOnly, c->structureChanged, c->gainTracks);
+            afterEdit(c->tracks, c->songLevel, c->devicesChanged, c->takeLanesOnly, c->structureChanged, c->gainTracks, c->sceneShift, false);
         }
         else if (editingDevices_) { editingDevices_ = false; editingDevicesSince_ = 0; ui_.song = song_.get(); }
     }
@@ -1409,7 +1440,7 @@ void AppController::redo()
         if (const auto* c = history_.redo(*song_))
         {
             ui_.statusText = "Redo " + c->label;
-            afterEdit(c->tracks, c->songLevel, c->devicesChanged, c->takeLanesOnly, c->structureChanged, c->gainTracks);
+            afterEdit(c->tracks, c->songLevel, c->devicesChanged, c->takeLanesOnly, c->structureChanged, c->gainTracks, c->sceneShift);
         }
         else if (editingDevices_) { editingDevices_ = false; editingDevicesSince_ = 0; ui_.song = song_.get(); }
     }
@@ -1468,9 +1499,21 @@ void AppController::beginDeviceEdit()
 }
 
 // Tells the engine which tracks / song settings changed and refreshes the UI.
-void AppController::afterEdit(const std::vector<int>& tracks, bool songLevel, bool devicesChanged, bool takesOnly, bool structureChanged, const std::vector<int>& gainTracks)
+void AppController::afterEdit(const std::vector<int>& tracks, bool songLevel, bool devicesChanged, bool takesOnly, bool structureChanged, const std::vector<int>& gainTracks,
+                              const std::optional<model::SceneShift>& sceneShift, bool sceneInserted)
 {
     if (devicesChanged) closePluginWindows();
+    if (sceneShift)
+    {
+        // The selection stays on the clips it was on.
+        const auto& shift = *sceneShift;
+        auto follow = [&](int scene, int track) {
+            return scene < 0 ? scene : sceneInserted ? scene + (scene >= shift.row ? 1 : 0)
+                                                     : model::shiftedSlot(shift, false, track, -1, scene);
+        };
+        ui_.selectedClipScene = follow(ui_.selectedClipScene, ui_.selectedClipTrack);
+        ui_.selectedSessionScene = std::max(0, follow(ui_.selectedSessionScene, -1));
+    }
     if (structureChanged)
     {
         remapTrackUi(idsBeforeStructureEdit_);
@@ -1488,6 +1531,11 @@ void AppController::afterEdit(const std::vector<int>& tracks, bool songLevel, bo
         {
             const auto log = engine_.updateTrackDevices(t, *song_);
             ui_.buildLog.insert(ui_.buildLog.end(), log.begin(), log.end());
+        }
+        else if (sceneShift)
+        {
+            const engine::SlotShift slots{*sceneShift, sceneInserted, t};
+            engine_.updateTrackClips(t, *song_, false, &slots);
         }
         else engine_.updateTrackClips(t, *song_, takesOnly);
     if (songLevel)

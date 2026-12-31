@@ -1063,6 +1063,34 @@ void AudioEngine::applyPendingClips(TrackNode& node, TrackControls& controls)
         for (auto& take : node.takes) restore(take.envelopes);
         if (! set->takesOnly || node.auditionLane != set->auditionLane) restore(node.sessionEnvelopes);
         const bool audibleChanged = ! set->takesOnly || node.auditionLane >= 0 || set->auditionLane >= 0;
+        // Scene rows moved: renumber the slots, and remember which clip is sounding so it can carry on.
+        const int before = controls.playingSlot.load(std::memory_order_relaxed);
+        int after = before;
+        bool stopped = false;
+        for (const auto& s : set->shifts)
+        {
+            const int playing = after;
+            auto move = [&](std::atomic<int>& slot) {
+                const int old = slot.load(std::memory_order_acquire);
+                if (old < 0) return;
+                const int moved = model::shiftedSlot(s.shift, s.inserted, s.track, playing, old);
+                slot.store(moved >= 0 ? moved : TrackControls::kNoSlot, std::memory_order_release);
+            };
+            if (const int queued = controls.queuedSlot.load(std::memory_order_acquire); queued >= 0)
+            {
+                const int moved = model::shiftedSlot(s.shift, s.inserted, s.track, playing, queued);
+                controls.queuedSlot.store(moved >= 0 ? moved : TrackControls::kNothingQueued, std::memory_order_release);
+            }
+            move(controls.repeatSlot);
+            if (playing >= 0) after = model::shiftedSlot(s.shift, s.inserted, s.track, playing, playing);
+            stopped |= playing >= 0 && after < 0;
+        }
+        if (after != before) controls.playingSlot.store(after >= 0 ? after : TrackControls::kNoSlot, std::memory_order_relaxed);
+        const bool seamless = set->seamless && ! stopped && ! set->takesOnly;
+        const PreparedClip* soundingSession = seamless && before >= 0 && (size_t) before < node.sessionClips.size()
+                                                  ? &node.sessionClips[(size_t) before] : nullptr;
+        const PreparedClip* oldArrangement = node.clips.data();
+        const size_t arrangementCount = node.clips.size();
         if (! set->takesOnly)
         {
             std::swap(node.clips, set->arrangement);
@@ -1076,7 +1104,20 @@ void AudioEngine::applyPendingClips(TrackNode& node, TrackControls& controls)
         std::swap(node.takes, set->takes);
         node.auditionLane = set->auditionLane;
         controls.auditionLane.store(node.auditionLane, std::memory_order_relaxed);
-        if (audibleChanged)
+        if (seamless)
+        {
+            if (soundingSession != nullptr && (size_t) after < node.sessionClips.size())
+            {
+                const auto& clip = node.sessionClips[(size_t) after];
+                node.audioState.retarget(*soundingSession, clip);
+                // Note chance follows the clip's identity, so the copy may skip a note-off the original owes.
+                node.clipsEdited |= std::any_of(clip.notes.begin(), clip.notes.end(),
+                                                [](const auto& note) { return note.probability < 1.0f; });
+            }
+            for (size_t i = 0; i < std::min(arrangementCount, node.clips.size()); ++i)
+                node.audioState.retarget(oldArrangement[i], node.clips[i]);
+        }
+        else if (audibleChanged)
         {
             node.clipsEdited = true;
             node.audioState.reset(); // a sounding clip may belong to the retired set
@@ -1085,7 +1126,7 @@ void AudioEngine::applyPendingClips(TrackNode& node, TrackControls& controls)
     }
 }
 
-void AudioEngine::updateTrackClips(int trackIndex, const model::Song& song, bool takesOnly)
+void AudioEngine::updateTrackClips(int trackIndex, const model::Song& song, bool takesOnly, const SlotShift* shift)
 {
     auto* graph = latest_;
     const model::Track* track = nullptr;
@@ -1111,11 +1152,21 @@ void AudioEngine::updateTrackClips(int trackIndex, const model::Song& song, bool
     // Coalescing a lane edit with an unpublished main edit must preserve that main edit.
     auto* previous = swap.pending.exchange(nullptr, std::memory_order_acq_rel);
     if (previous && ! previous->takesOnly) takesOnly = false;
+    std::vector<SlotShift> shifts;
+    bool seamless = shift != nullptr;
+    if (previous)
+    {
+        shifts = std::move(previous->shifts);
+        seamless &= previous->seamless;
+    }
+    if (shift) shifts.push_back(*shift);
     delete previous;
     delete swap.retired.exchange(nullptr, std::memory_order_acq_rel);
     std::vector<std::string> log;
     auto set = buildClipSet(*track, node, song, samples_, log, takesOnly);
     if (! takesOnly) node.sessionAvailability = set->hasSessionClip;
+    set->shifts = std::move(shifts);
+    set->seamless = seamless;
     delete swap.pending.exchange(set.release(), std::memory_order_acq_rel);
 
 }

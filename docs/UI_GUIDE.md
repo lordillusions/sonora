@@ -115,6 +115,8 @@ Options > Load Live Theme (.ask) imports any Live 12 theme, e.g.
 | Cmd+L | Loop Selection: loop brace = selected notes (note editor), take range or selected Arrangement clip, loop on |
 | Delete (Device View) | remove the device you last clicked (also right-click a device title > Delete, Edit > Delete Device); undo restores it |
 | Shift+Cmd+M / Create menu | insert an empty one-bar MIDI clip on the selected MIDI track |
+| Cmd+I / Create menu (Session view) | Insert Scene: an empty scene below the selected one; what is playing is not touched (not while recording or in a shared session) |
+| Shift+Cmd+I / Create menu | Capture and Insert Scene: a new scene below the selected one with copies of the playing clips, which carry on without a break (not while recording or in a shared session) |
 | Double-click knob / fader | reset to default |
 | Shift+drag | fine adjust |
 

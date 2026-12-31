@@ -578,6 +578,10 @@ bool MainLayout::keyPressed(const KeyEvent& k)
     }
     if (k.cmd && ! k.alt && k.shift && ch == 'm')
     { if (x.insertMidiClip) x.insertMidiClip(); return true; }
+    if (k.cmd && ! k.alt && ! k.shift && ch == 'i' && x.mainView == MainView::Session && ! x.djVisible)
+    { if (x.insertScene) x.insertScene(); layout(); markDirty(); return true; }
+    if (k.cmd && ! k.alt && k.shift && ch == 'i')
+    { if (x.captureAndInsertScene) x.captureAndInsertScene(); layout(); markDirty(); return true; }
     if (! k.cmd && k.alt && k.shift && ! k.ctrl && ch == 't')
     { insertEmptyTakeLane(x); layout(); markDirty(); return true; }
     if (! k.cmd && ! k.alt && ! k.ctrl && (ch == 'm' || ch == 's' || ch == 'c'))
