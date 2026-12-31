@@ -5,13 +5,15 @@
 // Clip grid is painted directly (no widget per slot) for speed; mixer controls are real
 // widgets rebuilt when the song changes.
 // Clicking a clip slot launches it (quantised, ENG-6); an empty slot stops the track; the Main
-// column launches scenes and has "Stop All Clips".
+// column launches scenes and has "Stop All Clips" and "Launch Next Scene".
 
 #include "ui/UiContext.h"
 #include "ui/Widget.h"
 
 namespace sonora::ui
 {
+
+class IconButton;
 
 class SessionView : public Widget
 {
@@ -65,6 +67,8 @@ private:
     uint64_t builtStructure_ = 0, builtFold_ = 0;
     std::vector<bool> visibleColumns_;
     std::vector<Widget*> mixerStrips_;
+    IconButton* nextScene_ = nullptr; // at the right of the Main column's stop row
+    void launchNextScene();
 };
 
 } // namespace sonora::ui

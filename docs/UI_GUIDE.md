@@ -660,6 +660,12 @@ Select an audio clip (Arrangement/Session) and open the Clip tab. Left: the **Cl
   warp-marker insertion.
 - **Complex Pro** shows Formants and Envelope (stored in the set, the engine does not apply them yet).
 
+## Launch Next Scene
+
+The button at the right of the Main column's stop row launches the scene below the last one launched (the first one before
+any launch), at the launch quantisation, and selects it. It is dimmed after the last row, and an empty row stops the
+clips, as launching it does. Assign it to a controller button with MIDI Map Mode (Cmd+M); the assignment applies to every set.
+
 ## MIDI clips and the Launch section
 
 The same panel serves MIDI clips: **Clip** (start/end/loop/position/length, editable **Signature**), **Notes** (Rev, Inv,

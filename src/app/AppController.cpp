@@ -253,7 +253,10 @@ AppController::AppController() : engine_(host_, midi_)
         if (ui_.recording && engine_.recorder().sessionRecording())
         { ui_.statusText = "Finish Session recording before launching another scene"; return; }
         if (auto* g = engine_.latestGraph(); g != nullptr && song_)
+        {
             engine::launchScene(*g, engine_.transport(), *song_, s, launchQuant());
+            ui_.launchedScene = s;
+        }
     };
     ui_.stopAllClips = [this, launchQuant] {
         if (ui_.recording && engine_.recorder().sessionRecording())
@@ -523,6 +526,12 @@ AppController::AppController() : engine_(host_, midi_)
                 engine_.dj().control(t.track, static_cast<midi::DjControl>(t.index), change);
                 if (ui_.requestRepaint) ui_.requestRepaint();
             }
+            return;
+        }
+        if (t.kind == midi::ControlTarget::Kind::NextScene)
+        {
+            if (change.trigger || change.value >= 0.5f) ui_.launchNextScene(); // not on the release of a CC button
+            if (ui_.requestRepaint) ui_.requestRepaint();
             return;
         }
         if (t.kind == midi::ControlTarget::Kind::SessionClip)
@@ -1018,6 +1027,7 @@ void AppController::installSong(std::unique_ptr<model::Song> song)
     ui_.masterBypassIds.clear();
     engine_.reference().install({});
     ++documentGeneration_;
+    ui_.launchedScene = -1;
     ui_.trackRename = {}; // track ids belong to the previous document
     ui_.valueEntry = {};
     controlEndpoint_.disable();
@@ -3200,7 +3210,7 @@ void AppController::saveMappings()
     {
         const auto k = m.target.kind;
         const bool isGlobal = k == midi::ControlTarget::Kind::Dj || k == midi::ControlTarget::Kind::TransportPlay || k == midi::ControlTarget::Kind::TransportStop
-                              || k == midi::ControlTarget::Kind::TransportToggle || k == midi::ControlTarget::Kind::Tempo;
+                              || k == midi::ControlTarget::Kind::TransportToggle || k == midi::ControlTarget::Kind::Tempo || k == midi::ControlTarget::Kind::NextScene;
         (isGlobal ? global : perSet).push_back(m);
     }
     midi::saveMappings(midi::sidecarFor(juce::File(song_->sourcePath)), midi::mappingsForSave(*song_, std::move(perSet)));

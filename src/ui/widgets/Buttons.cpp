@@ -204,6 +204,12 @@ void IconButton::paint(SkCanvas& c, const Theme& t)
             paint::line(c, r.centreX() - h, r.centreY(), r.centreX() - h * 0.1f, r.centreY() + h * 0.8f, fg, 1.5f);
             break;
         }
+        case Icon::NextScene:
+        {
+            paint::playTriangle(c, icon.translated(-s * 0.18f, 0), fg);
+            paint::fill(c, {icon.right() - s * 0.08f, icon.y, std::max(1.5f, s * 0.18f), icon.h}, fg);
+            break;
+        }
         case Icon::Capture:
         {
             SkPaint p;

@@ -26,7 +26,7 @@ void rebindTrackMappings(const std::vector<model::TrackId>& before, const std::v
     {
         auto& t = mapping.target;
         if (t.kind == ControlTarget::Kind::Dj || t.kind == ControlTarget::Kind::TransportPlay || t.kind == ControlTarget::Kind::TransportStop
-            || t.kind == ControlTarget::Kind::TransportToggle || t.kind == ControlTarget::Kind::Tempo) continue;
+            || t.kind == ControlTarget::Kind::TransportToggle || t.kind == ControlTarget::Kind::Tempo || t.kind == ControlTarget::Kind::NextScene) continue;
         if (! t.trackBound && t.track >= 0 && (size_t) t.track < before.size()) { t.boundTrackId = before[(size_t) t.track]; t.trackBound = true; }
         if (t.trackBound)
         {
@@ -64,7 +64,7 @@ namespace
 {
 const char* kindNames[] = {"TrackVolume", "TrackPan",  "TrackSend",       "TrackActivator",  "TrackSolo",
                            "TrackArm",    "DeviceParameter", "DeviceOn", "TransportPlay",   "TransportStop",
-                           "TransportToggle", "Tempo", "SessionClip", "Dj"};
+                           "TransportToggle", "Tempo", "SessionClip", "Dj", "NextScene"};
 constexpr int kNumKinds = (int) (sizeof(kindNames) / sizeof(kindNames[0]));
 
 int kindFromName(const juce::String& n)

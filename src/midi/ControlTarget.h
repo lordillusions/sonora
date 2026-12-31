@@ -32,6 +32,7 @@ struct ControlTarget
         Tempo,
         SessionClip,
         Dj,
+        NextScene, // button: launch the Session scene below the last one launched
     };
     Kind kind = Kind::TrackVolume;
     int track = 0;  // ControlBank index (tracks..., returns..., main)
