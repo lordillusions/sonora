@@ -342,7 +342,7 @@ private:
     void startAutomationRecording();
     void pollAutomation();
     void finishAutomationRecording();
-    void beginAutomationOnlyRecording();
+    void beginUnarmedRecording();
     void duplicateSelectedTracks(bool withAutomation);
     // UI-77 Automation Write mode: a capture runs whenever the transport plays; stopped, a touched control writes one point.
     void setAutomationWriteMode(bool on);
@@ -374,7 +374,7 @@ private:
     void publishCapturePreview(const engine::EngineGraph&);
     engine::AutomationCapture automationCapture_;
     std::optional<midi::ControlTarget> lastOverrideNotice_; // UI-118: the mapped control the status bar last warned about
-    bool automationRecording_ = false, automationOnly_ = false; // automationOnly_: recording without any armed track
+    bool automationRecording_ = false, automationOnly_ = false; // automationOnly_: recording without any armed track (Session clips, automation)
     double lastAutomationBeat_ = 0.0;
     struct AutomationPoller : juce::Timer
     {

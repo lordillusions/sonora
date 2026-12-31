@@ -199,6 +199,13 @@ when Loop is off. Existing clips play outside the captured range; held input not
 close at punch-out. Transport keeps playing after punch-out. Session recording ignores Arrangement punch
 flags. Punch/loop settings and their undo/redo are guarded during a take because its schedule is immutable.
 The Loop button now uses a saved/undoable edit. Minimum-window transport layout was reviewed at 900×560.
+
+**Session to Arrangement.** As in Live, an Arrangement take also records what the Session view plays: every clip that sounds
+is written on its track at the times it played, whether or not the track is armed, with its own notes or audio and at the
+right place in its loop (one undo step "Record Take"). Clips keep sounding when recording starts, and Record works with no
+track armed. Back to Arrangement plays the result. Where a track's slot was stopped, the Arrangement keeps what it had.
+If a track that played a clip is also armed, what came in through its input goes to a take lane. Punch in/out limit the
+capture; frozen tracks are left alone.
 Full popup metronome options and changing punch bounds during a take remain follow-ups.
 
 `recording_probe source.als new-copy.als` creates a separate interoperability set with a two-second

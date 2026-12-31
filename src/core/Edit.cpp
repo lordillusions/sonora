@@ -1215,6 +1215,65 @@ EditCommand recordArrangementTake(const Song& song, int track, Clip clip)
     return compose("Record Take", std::move(parts));
 }
 
+EditCommand recordSessionPerformance(const Song& song, const std::vector<SessionSpan>& spans)
+{
+    // Launches and stops land on the sample after the quantisation boundary: put the clip edges back on it.
+    auto snap = [](Beats beat) {
+        const Beats grid = std::round(beat * 8.0) / 8.0;
+        return std::abs(beat - grid) < 2e-3 ? grid : beat;
+    };
+    std::vector<EditCommand> parts;
+    for (int track = 0; track < (int) song.tracks.size(); ++track)
+    {
+        const auto& source = song.tracks[(size_t) track];
+        if (source.frozen) continue;
+        Song staging; staging.tempo = song.tempo; staging.tracks.resize(1);
+        staging.tracks[0].id = source.id;
+        staging.tracks[0].arrangementClips = source.arrangementClips;
+        bool written = false;
+        for (const auto& span : spans)
+        {
+            if (span.track != track || span.clip < 0) continue;
+            const auto slot = std::find_if(source.slots.begin(), source.slots.end(),
+                                           [&span](const auto& s) { return s.clip && s.clip->uid == span.clip; });
+            if (slot == source.slots.end()) continue; // deleted while recording
+            Clip clip = *slot->clip;
+            const bool seconds = clip.kind == Clip::Kind::Audio && ! clip.warped; // its content positions are in seconds
+            const Beats launch = snap(span.launch), from = snap(span.from);
+            Beats to = snap(span.to);
+            if (! clip.loop.enabled)
+            {
+                const Beats length = seconds ? clip.currentEnd - clip.currentStart
+                                             : std::max(clip.loop.loopEnd, clip.currentEnd)
+                                                   - (clip.loop.loopStart + clip.loop.startRelative);
+                to = std::min(to, launch + std::max(0.25, length));
+            }
+            if (to - from < 1e-6) continue;
+            const Beats offset = std::max(0.0, from - launch);
+            if (seconds) clip.loop.startRelative += offset * 60.0 / std::max(20.0, song.tempo);
+            else
+                clip.loop.startRelative = clipContentPosition(offset, 0.0, clip.loop.loopStart, clip.loop.loopEnd,
+                                                              clip.loop.startRelative, clip.loop.enabled)
+                                          - clip.loop.loopStart;
+            clip.currentStart = clip.time = from;
+            clip.currentEnd = to;
+            markAsCopy(clip, song, track);
+            clip.cloneOfSessionSlot = (int) std::distance(source.slots.begin(), slot);
+            clip.uid = allocateClipUid();
+            recordArrangementTake(staging, 0, std::move(clip)).apply(staging);
+            written = true;
+        }
+        if (! written) continue;
+        EditCommand command; command.label = "Record Session Performance"; command.tracks = {track};
+        const auto before = source.arrangementClips;
+        const auto after = staging.tracks[0].arrangementClips;
+        command.apply = [track, after](Song& s) { s.tracks[(size_t) track].arrangementClips = after; };
+        command.revert = [track, before](Song& s) { s.tracks[(size_t) track].arrangementClips = before; };
+        parts.push_back(std::move(command));
+    }
+    return parts.empty() ? EditCommand{} : compose("Record Session Performance", std::move(parts));
+}
+
 EditCommand recordArrangementOverdub(const Song& song, int track, Clip take)
 {
     constexpr double tol = 1e-9;

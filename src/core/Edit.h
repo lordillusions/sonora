@@ -219,6 +219,14 @@ struct ReturnInsert
     int pointeeEnd = 0;
 };
 EditCommand insertReturnTrack(const Song& song, ReturnInsert insert);
+// One stretch a Session clip played while the Arrangement was recording, in timeline beats.
+struct SessionSpan
+{
+    int track = -1, clip = -1; // the clip's uid: its slot can move while recording (a scene inserted above it)
+    Beats launch = 0.0, from = 0.0, to = 0.0;
+};
+// Writes what the Session view played as Arrangement clips, as Live does; it replaces what those ranges held.
+EditCommand recordSessionPerformance(const Song& song, const std::vector<SessionSpan>& spans);
 EditCommand setTracksHidden(const Song& song, const std::vector<int>& selection, bool hidden);
 EditCommand setTracksDeactivated(const Song& song, const std::vector<int>& selection, bool deactivated);
 // Removes the group track at `groupIndex`; its children move up to its parent (or the top level).
