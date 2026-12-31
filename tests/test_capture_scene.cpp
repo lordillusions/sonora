@@ -99,6 +99,21 @@ TEST_CASE("capture and insert scene: the row gets copies of the playing slots an
     CHECK(song.tracks[0].slots[1].clip->uid == original.uid);
 }
 
+TEST_CASE("insert scene: an empty row that moves what plays below it")
+{
+    auto song = pattern();
+    model::EditHistory history;
+    history.perform(song, model::insertScene(song, 0));
+    CHECK(history.undoLabel() == "Insert Scene");
+    REQUIRE(song.scenes.size() == 3);
+    REQUIRE(song.tracks[0].slots.size() == 3);
+    CHECK(! song.tracks[0].slots[0].clip);
+    CHECK(song.tracks[0].slots[1].clip);
+    const auto& shift = *history.nextUndo()->sceneShift;
+    CHECK(model::shiftedSlot(shift, true, 0, 0, 0) == 1);
+    CHECK(model::shiftedSlot(shift, false, 0, 1, 1) == 0);
+}
+
 TEST_CASE("capture and insert scene: playing and queued slots follow their clips")
 {
     const model::SceneShift shift{1, {2}};

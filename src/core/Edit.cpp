@@ -1555,6 +1555,13 @@ EditCommand captureAndInsertScene(const Song& song, int row, std::vector<int> pl
     return c;
 }
 
+EditCommand insertScene(const Song& song, int row)
+{
+    auto c = captureAndInsertScene(song, row, {});
+    c.label = "Insert Scene";
+    return c;
+}
+
 EditCommand setAutomation(const Song& song, int track, AutomationEnvelope envelope)
 {
     EditCommand c;

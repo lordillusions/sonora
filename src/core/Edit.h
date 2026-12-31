@@ -235,6 +235,8 @@ EditCommand insertReturnTrack(const Song& song, ReturnInsert insert);
 // Live's Create > Capture and Insert Scene: a new scene at `row` with a copy of the clip in slot `playing[track]` of each
 // track (-1, or missing: that slot stays empty).
 EditCommand captureAndInsertScene(const Song& song, int row, std::vector<int> playing);
+// Create > Insert Scene: an empty scene at `row`.
+EditCommand insertScene(const Song& song, int row);
 EditCommand setTracksHidden(const Song& song, const std::vector<int>& selection, bool hidden);
 EditCommand setTracksDeactivated(const Song& song, const std::vector<int>& selection, bool deactivated);
 // Removes the group track at `groupIndex`; its children move up to its parent (or the top level).

@@ -92,7 +92,7 @@ enum MenuIds
     FocusControlBar, FocusBrowser, FocusSession, FocusArrangement, FocusClip, FocusDevices,
     ReadManual, ImportAudio, Rename, EditInfoText, AddLocator, ContentEditor, EnvelopeEditor, ExpressionEditor, ShowGroupedTrack, TripletLaunchQuant, InvertNotes,
     FoldNotes, FoldScale, HighlightScales, PianoPreview,
-    InsertTakeLane, CaptureInsertScene, FreezeTrack, BounceTrack, BounceNew, ConsolidateClips, ConvertMelody, ConvertHarmony, ConvertDrums, SliceMidi, ResynthesizeClip,
+    InsertTakeLane, InsertScene, CaptureInsertScene, FreezeTrack, BounceTrack, BounceNew, ConsolidateClips, ConvertMelody, ConvertHarmony, ConvertDrums, SliceMidi, ResynthesizeClip,
     DeactivateTrack, HideTrack, ShowHiddenTracks, StripSilence, NextTransient, PreviousTransient,
     CheckForUpdates, AboutSonora, OpenWebsite,
     ShareSession, JoinSession, LeaveSession, SessionChat,
@@ -618,9 +618,9 @@ juce::PopupMenu MainWindow::getMenuForIndex(int index, const juce::String&)
                   && ui.song->returns.size() < model::maxReturnTracks);
         m.addItem(InsertTakeLane, "Insert Take Lane    (Opt+Shift+T)", loaded && ui.selectedTrack >= 0 && ui.selectedTrack < ui.numTracks()
                   && ui.trackAt(ui.selectedTrack)->kind != model::TrackKind::Group && ! ui.recording && ! ui.recordingRequested);
-        unavailable(m, {"Insert Scene"});
-        m.addItem(CaptureInsertScene, "Capture and Insert Scene    (Shift+Cmd+I)",
-                  loaded && ! ui.recording && ! ui.recordingRequested && ! app_.inCollabSession());
+        const bool canInsertScene = loaded && ! ui.recording && ! ui.recordingRequested && ! app_.inCollabSession();
+        m.addItem(InsertScene, "Insert Scene    (Cmd+I)", canInsertScene && ui.mainView == ui::MainView::Session);
+        m.addItem(CaptureInsertScene, "Capture and Insert Scene    (Shift+Cmd+I)", canInsertScene);
         unavailable(m, {"Consolidate Time to New Scene"});
         const auto* track = ui.trackAt(ui.selectedTrack);
         const bool emptySlot = ui.mainView != ui::MainView::Session || (track && ui.selectedSessionScene >= 0
@@ -1053,6 +1053,7 @@ void MainWindow::menuItemSelected(int itemId, int)
         case HighlightScales: ui.scaleHighlight = ! ui.scaleHighlight; break;
         case PianoPreview: ui.pianoPreview = ! ui.pianoPreview; if (! ui.pianoPreview) layout_->releaseMappedKeys(); break;
         case InsertTakeLane: ui::insertEmptyTakeLane(ui); break;
+        case InsertScene: if (ui.insertScene) ui.insertScene(); break;
         case CaptureInsertScene: if (ui.captureAndInsertScene) ui.captureAndInsertScene(); break;
         case GroupTracks: if (ui.groupSelectedTracks) ui.groupSelectedTracks(); break;
         case UngroupTracks: if (ui.ungroupSelectedTracks) ui.ungroupSelectedTracks(); break;

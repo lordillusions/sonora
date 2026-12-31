@@ -976,6 +976,7 @@ struct UiContext
     std::function<void()> undo, redo, saveFile, saveFileAs, newProject, saveCopy, collectAllAndSave;
     std::function<void(bool midi)> insertTrack;
     std::function<void()> insertReturnTrack; // TRK-2: Option+Cmd+T
+    std::function<void()> insertScene;           // Cmd+I in the Session view
     std::function<void()> captureAndInsertScene; // Shift+Cmd+I
     std::function<void()> renameSelection;
     TrackRename trackRename; // UI-58: the track name being edited in place

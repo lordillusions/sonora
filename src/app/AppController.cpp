@@ -407,21 +407,23 @@ AppController::AppController() : engine_(host_, midi_)
         ui_.detailTab = ui::DetailTab::Devices;
         if (ui_.modelChanged) ui_.modelChanged();
     };
-    ui_.captureAndInsertScene = [this] {
+    // Both scene commands: the new row goes below the selected scene and becomes the selection.
+    auto insertScene = [this](bool capture) {
         if (! song_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_ || exporting_) return;
         // Others in a session would not renumber what they are playing with the rows.
         if (inCollabSession())
         {
-            ui_.statusText = "Capture and Insert Scene is not available in a shared session";
+            ui_.statusText = "Scenes cannot be inserted in a shared session";
             if (ui_.requestRepaint) ui_.requestRepaint();
             return;
         }
+        const int row = std::min(ui_.selectedSessionScene + 1, (int) song_->scenes.size());
         std::vector<int> playing(song_->tracks.size(), -1);
-        if (auto controls = engine_.controls())
+        if (auto controls = engine_.controls(); capture && controls)
             for (size_t t = 0; t < playing.size() && t < controls->size(); ++t)
                 playing[t] = (*controls)[t].playingSlot.load();
-        const int row = std::min(ui_.selectedSessionScene + 1, (int) song_->scenes.size());
-        if (! applyEdit(model::captureAndInsertScene(*song_, row, std::move(playing))).ok) return;
+        auto command = capture ? model::captureAndInsertScene(*song_, row, std::move(playing)) : model::insertScene(*song_, row);
+        if (! applyEdit(std::move(command)).ok) return;
         ui_.selectedSessionScene = row;
         const auto* track = ui_.trackAt(ui_.selectedTrack);
         const auto* clip = track && ui_.selectedTrack < ui_.numTracks() && (size_t) row < track->slots.size() && track->slots[(size_t) row].clip
@@ -433,6 +435,8 @@ AppController::AppController() : engine_(host_, midi_)
         ui_.sessionTrackSelection = false;
         if (ui_.requestRepaint) ui_.requestRepaint();
     };
+    ui_.insertScene = [insertScene] { insertScene(false); };
+    ui_.captureAndInsertScene = [insertScene] { insertScene(true); };
     ui_.insertReturnTrack = [this] {
         if (! song_ || ui_.recording || ui_.recordingRequested || editingDevices_ || syncingModel_ || exporting_) return;
         if (song_->returns.size() >= model::maxReturnTracks)
