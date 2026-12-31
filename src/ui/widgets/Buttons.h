@@ -73,6 +73,7 @@ public:
         FoldClosed,     // UI-83: disclosure triangle pointing right (only the compact face is shown; a click unfolds it)
         SessionView,
         ArrangementView,
+        NextScene, // play triangle against a bar: launch the next Session scene
     };
 
     // UI-112: opening a plug-in's window, a device's own window or folding a device still works in MIDI/Key Map mode:

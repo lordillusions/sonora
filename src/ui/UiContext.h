@@ -236,6 +236,7 @@ struct UiContext
     MainView mainView = MainView::Arrangement;
     int selectedTrack = 0;     // ControlBank index space: tracks..., returns..., main
     int selectedSessionScene = 0;
+    int launchedScene = -1; // the last scene launched from anywhere; "next scene" continues below it
     bool sessionTrackSelection = false; // header/range selection, separate from the track containing the focused clip
     bool browserVisible = true;
     bool detailVisible = true;
@@ -1105,6 +1106,20 @@ struct UiContext
     std::function<void(int track, int scene)> releaseClip; // mouse released on a Gate/Repeat launch button
     std::function<void(int track)> stopTrack;
     std::function<void(int scene)> launchScene;
+    // The row below the last scene launched (the first one before any launch), -1 past the last row.
+    int nextScene() const
+    {
+        const int next = launchedScene + 1;
+        return song != nullptr && next < (int) song->scenes.size() ? next : -1;
+    }
+    void launchNextScene()
+    {
+        if (const int next = nextScene(); next >= 0 && launchScene)
+        {
+            selectedSessionScene = next;
+            launchScene(next);
+        }
+    }
     std::function<void()> stopAllClips;
     std::function<void()> backToArrangement;
     std::function<void()> scanPlugins;

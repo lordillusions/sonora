@@ -472,6 +472,7 @@ void SessionView::rebuild()
 {
     removeAllChildren();
     mixerStrips_.clear();
+    nextScene_ = nullptr;
     visibleColumns_.clear();
     builtFor_ = ctx().song;
     builtStructure_ = ctx().trackStructure();
@@ -489,6 +490,26 @@ void SessionView::rebuild()
             strip->setActivatorLabel(std::string(1, (char) ('A' + (i - nTracks))));
         mixerStrips_.push_back(strip);
     }
+
+    nextScene_ = add<IconButton>(IconButton::Icon::NextScene);
+    nextScene_->midiTarget = midi::ControlTarget{midi::ControlTarget::Kind::NextScene, 0, 0, 0, {}};
+    nextScene_->tooltip = "Launch Next Scene  /  The one below the last scene launched";
+    nextScene_->isEnabled = [this] { return ctx().nextScene() >= 0; };
+    nextScene_->onClick = [this] { launchNextScene(); };
+}
+
+void SessionView::launchNextScene()
+{
+    auto& x = ctx();
+    if (x.nextScene() < 0) return;
+    x.launchNextScene();
+    // Bring the launched row into view.
+    const auto& m = x.theme.metrics;
+    const float top = (float) x.selectedSessionScene * m.sessionSlotHeight;
+    const float view = gridBottom() - m.sessionHeaderHeight - 1;
+    if (top < x.sessionScrollY) x.sessionScrollY = top;
+    else if (top + m.sessionSlotHeight > x.sessionScrollY + view) x.sessionScrollY = std::max(0.0f, top + m.sessionSlotHeight - view);
+    repaint();
 }
 
 float SessionView::mixerHeight() const
@@ -520,6 +541,11 @@ void SessionView::layout()
         mixerStrips_[i]->visible = columnVisible((int) i);
         if (mixerStrips_[i]->visible)
             mixerStrips_[i]->setBounds({columnX((int) i), height() - mh, columnWidth((int) i), mh});
+    }
+    if (nextScene_ != nullptr)
+    {
+        const Rect stop = stopRowBounds(ctx().numTracks() + ctx().numReturns());
+        nextScene_->setBounds({stop.right() - 26, stop.y + 1, 24, stop.h - 2});
     }
 }
 

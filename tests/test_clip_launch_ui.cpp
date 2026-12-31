@@ -7,6 +7,7 @@
 #include "midi/MidiManager.h"
 #include "ui/views/MainLayout.h"
 #include "ui/views/SessionView.h"
+#include "ui/widgets/Buttons.h"
 
 using namespace sonora;
 namespace
@@ -123,4 +124,49 @@ TEST_CASE("clip mapping UI: typing and modifiers take priority, focus/view/docum
     rig.ctx.song = nullptr; rig.root->layout();
     REQUIRE(rig.changes.size() == 6); CHECK(rig.changes.back().released);
     CHECK(rig.root->heldLaunchKeys().empty()); CHECK(! rig.ctx.mapSelection);
+}
+
+TEST_CASE("next scene: the Main column button launches the row below the last launched one and can be MIDI mapped")
+{
+    ClipMapUi rig;
+    while (rig.song.scenes.size() < 3) rig.song.scenes.push_back({});
+    rig.song.scenes.resize(3);
+    std::vector<int> launched;
+    rig.ctx.launchScene = [&](int scene) { launched.push_back(scene); rig.ctx.launchedScene = scene; }; // as the app does
+    ui::SessionView* session = nullptr;
+    for (const auto& child : rig.root->children())
+        if (auto* view = dynamic_cast<ui::SessionView*>(child.get())) session = view;
+    REQUIRE(session);
+    ui::IconButton* button = nullptr;
+    for (const auto& child : session->children())
+        if (auto* icon = dynamic_cast<ui::IconButton*>(child.get()); icon && icon->icon() == ui::IconButton::Icon::NextScene) button = icon;
+    REQUIRE(button);
+    auto click = [&] {
+        const auto b = button->boundsInRoot();
+        ui::MouseEvent e; e.x = b.centreX(); e.y = b.centreY();
+        rig.root->dispatchMouseDown(e); rig.root->dispatchMouseUp(e);
+    };
+    click(); click();
+    CHECK(launched == std::vector<int>({0, 1}));
+    CHECK(rig.ctx.selectedSessionScene == 1);
+    rig.ctx.launchScene(0); // any other launch moves the place it continues from
+    click();
+    CHECK(launched.back() == 1);
+    click();
+    CHECK(launched.back() == 2);
+    const auto count = launched.size();
+    CHECK(! button->isEnabled());
+    click(); // past the last row: nothing
+    CHECK(launched.size() == count);
+
+    CHECK(rig.key('M', true));
+    click();
+    REQUIRE(rig.ctx.mapSelection);
+    CHECK(rig.ctx.mapSelection->kind == midi::ControlTarget::Kind::NextScene);
+    CHECK(launched.size() == count); // mapping does not launch
+    rig.midi.handleMessage(juce::MidiMessage::noteOn(2, 41, (juce::uint8) 100), false, true);
+    REQUIRE(rig.midi.mappings().size() == 1);
+    const auto saved = midi::mappingsFromVar(midi::mappingsToVar(rig.midi.mappings()));
+    REQUIRE(saved.size() == 1);
+    CHECK(saved[0].target.kind == midi::ControlTarget::Kind::NextScene);
 }
